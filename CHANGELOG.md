@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Page Domaines : pagination de la liste et de la grille, 25, 50 ou 100 domaines par page (25 par défaut, dernier choix mémorisé). Page et taille sont dans l'adresse (`?page=2&par=50`) ; chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée.
+
 ## 1.2.2 (28 novembre 2026)
 
 - Liste des domaines triable : un clic sur l'en-tête d'une colonne (Domaine, En ligne, Historique, p95, Dispo., En panne, Lente) trie en ordre croissant, un second clic inverse. Le tri est dans l'adresse (`?tri=p95&ordre=desc`) ; les valeurs absentes passent en dernier.

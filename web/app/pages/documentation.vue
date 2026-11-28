@@ -93,6 +93,8 @@ const PARAMS = [
   { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche', role: 'Affichage des domaines' },
   { name: 'tri', where: 'Domaines (liste)', values: 'domaine (défaut), en-ligne, historique, p95, dispo, panne, lente', role: 'Colonne qui trie la liste' },
   { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
+  { name: 'page', where: 'Domaines (liste, grille)', values: 'numéro, 1 par défaut', role: 'Page affichée' },
+  { name: 'par', where: 'Domaines (liste, grille)', values: '25 (défaut), 50, 100', role: 'Nombre de domaines par page (le dernier choix est mémorisé)' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
@@ -150,7 +152,8 @@ const PARAMS = [
             <dd>
               Tous les domaines, en liste (affichage par défaut), en grille ou en ruche : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste, un clic sur
-              l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. « En ligne » trie sur la part des URL
+              l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. En liste et en grille, les domaines s'affichent
+              par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
               La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
               alvéole par domaine, avec ses deux premières lettres. Les domaines en difficulté sont au centre. L'intérieur

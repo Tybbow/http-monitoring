@@ -26,11 +26,11 @@ const view = computed<View>(() => {
 })
 function setView(v: View) {
   saved.value = v
-  router.replace({ query: { ...route.query, vue: v } })
+  router.replace({ query: { ...route.query, vue: v, page: undefined } })
 }
 const search = computed({
   get: () => (typeof route.query.domaine === 'string' ? route.query.domaine : ''),
-  set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined } }) },
+  set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined, page: undefined } }) },
 })
 // Tri de la liste : /?tri=p95&ordre=desc (partageable). Par défaut : domaine, croissant. Les valeurs absentes vont toujours en dernier.
 type SortKey = 'domaine' | 'en-ligne' | 'historique' | 'p95' | 'dispo' | 'panne' | 'lente'
@@ -48,7 +48,7 @@ const sortDir = computed<'asc' | 'desc'>(() => (route.query.ordre === 'desc' ? '
 function sortBy(key: SortKey) {
   const dir = key === sortKey.value && sortDir.value === 'asc' ? 'desc' : 'asc' // même colonne : on inverse
   const isDefault = key === 'domaine' && dir === 'asc'
-  router.replace({ query: { ...route.query, tri: isDefault ? undefined : key, ordre: isDefault || dir === 'asc' ? undefined : dir } })
+  router.replace({ query: { ...route.query, tri: isDefault ? undefined : key, ordre: isDefault || dir === 'asc' ? undefined : dir, page: undefined } })
 }
 const ariaSort = (key: SortKey) => (key !== sortKey.value ? 'none' : sortDir.value === 'asc' ? 'ascending' : 'descending')
 
@@ -76,6 +76,36 @@ const listed = computed(() => {
     return c ? c * sign : a.name.localeCompare(b.name, 'fr', { numeric: true })
   })
 })
+
+// Pagination de la liste et de la grille : /?page=2&par=50 (partageable). La taille choisie est mémorisée (cookie).
+// Chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée : elle montre tout.
+const PER_PAGE = [25, 50, 100] as const
+const isPerPage = (n: number) => (PER_PAGE as readonly number[]).includes(n)
+const savedPer = useCookie<number>('monitoring-par', { default: () => 25, maxAge: 60 * 60 * 24 * 365 })
+const perPage = computed(() => {
+  const q = Number(route.query.par)
+  return isPerPage(q) ? q : isPerPage(Number(savedPer.value)) ? Number(savedPer.value) : 25
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(shown.value.length / perPage.value)))
+const page = computed(() => { // page demandée, ramenée dans les bornes (un domaine peut disparaître entre deux actualisations)
+  const p = Math.floor(Number(route.query.page))
+  return Math.min(Number.isFinite(p) && p >= 1 ? p : 1, pageCount.value)
+})
+const onPage = <T>(items: T[]) => items.slice((page.value - 1) * perPage.value, page.value * perPage.value)
+const listedPage = computed(() => onPage(listed.value))
+const shownPage = computed(() => onPage(shown.value))
+
+const listTop = ref<HTMLElement>()
+function setPage(p: number) {
+  router.replace({ query: { ...route.query, page: p > 1 ? p : undefined } })
+  // La barre est sous la liste : on remonte au début de la page suivante.
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  nextTick(() => listTop.value?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' }))
+}
+function setPerPage(n: number) {
+  savedPer.value = n
+  router.replace({ query: { ...route.query, par: n === 25 ? undefined : n, page: undefined } })
+}
 
 // Infobulle de la disponibilité : d'où vient le chiffre et la moyenne des URL.
 const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
@@ -115,7 +145,7 @@ function tally(d: DomainSummary) {
         <p class="muted sub">{{ subline }}</p>
       </section>
 
-      <section v-if="domains?.length">
+      <section v-if="domains?.length" ref="listTop" class="domains">
         <div class="tools">
           <input v-model="search" type="search" class="search" placeholder="Rechercher un domaine" aria-label="Rechercher un domaine">
           <div class="toggle" role="group" aria-label="Affichage">
@@ -128,7 +158,7 @@ function tally(d: DomainSummary) {
         <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
         <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" />
         <ul v-else-if="view === 'grille'" class="cards">
-          <li v-for="d in shown" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+          <li v-for="d in shownPage" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
             <div class="card-head">
               <span class="dname">
                 <StatusDot :status="d.status" />
@@ -161,7 +191,7 @@ function tally(d: DomainSummary) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in listed" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+              <tr v-for="d in listedPage" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
                 <td>
                   <span class="dname">
                     <StatusDot :status="d.status" />
@@ -180,6 +210,10 @@ function tally(d: DomainSummary) {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          v-if="shown.length && view !== 'ruche'" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE"
+          @update:page="setPage" @update:per-page="setPerPage"
+        />
       </section>
 
       <LoadingSpinner v-else-if="!domains" />
@@ -193,6 +227,7 @@ function tally(d: DomainSummary) {
 
 <style scoped>
 .table-scroll { overflow-x: auto; }
+.domains { scroll-margin-top: 72px; } /* sous le bandeau collant, au changement de page */
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 20px; }
 .search {
   font: inherit; width: min(100%, 340px); margin: 0; padding: 9px 12px; color: var(--ink);
