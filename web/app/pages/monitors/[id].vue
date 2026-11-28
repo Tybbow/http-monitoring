@@ -3,7 +3,8 @@ import type { Bucket, Check, ErrorGroup, Monitor, Series, Stats } from '~/utils/
 import type { AlertForm } from '~/utils/alertForm'
 
 const route = useRoute()
-const id = computed(() => route.params.id as string)
+// Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
+const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
 const { range, label: rangeLabel } = useRange()
 const { now } = useLiveState()
 const q = computed(() => ({ range: range.value }))
@@ -104,13 +105,21 @@ function pick(name: string) {
 
 // ---- données brutes : une requête = un point, sans moyenne (1 h à 24 h) ----
 const RAW_MS: Record<string, number> = { '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000 }
-const raw = ref(false)
+// Choix conservé dans l'URL (?data=raw) pour pouvoir partager le lien ; ignoré au-delà de 24 h.
+const router = useRouter()
+const raw = computed({
+  get: () => route.query.data === 'raw',
+  set: (on: boolean) => router.replace({ query: { ...route.query, data: on ? 'raw' : undefined } }),
+})
 const canRaw = computed(() => range.value in RAW_MS)
 const rawOn = computed(() => raw.value && canRaw.value)
 const rawChecks = ref<Check[]>([]) // du plus ancien au plus récent
 const rawLoading = ref(false)
+// Fenêtre affichée : toute la période demandée, même là où il n'y a pas encore de requête (comme en mode moyenné).
+const rawWindow = ref<{ min: number; max: number } | null>(null)
 async function fetchRaw(full: boolean) {
-  const start = Date.now() - RAW_MS[range.value]!
+  const end = Date.now()
+  const start = end - RAW_MS[range.value]!
   const last = full ? undefined : rawChecks.value.at(-1)
   const from = last?.checked_at ?? new Date(start).toISOString()
   const rows: Check[] = []
@@ -124,6 +133,7 @@ async function fetchRaw(full: boolean) {
   const known = last?.id ?? 0
   const merged = [...(full ? [] : rawChecks.value), ...rows.reverse().filter(c => c.id > known)]
   rawChecks.value = merged.filter(c => Date.parse(c.checked_at) >= start)
+  rawWindow.value = { min: start, max: end }
 }
 async function refreshRaw() {
   if (!rawOn.value || rawLoading.value) return
@@ -131,10 +141,11 @@ async function refreshRaw() {
 }
 watch([rawOn, range, id], async ([on]) => {
   rawChecks.value = []
+  rawWindow.value = null
   if (!on) return
   rawLoading.value = true
   try { await fetchRaw(true) } finally { rawLoading.value = false }
-})
+}, { immediate: true }) // immédiat : une adresse ouverte avec ?data=raw charge tout de suite les données brutes
 const chartBuckets = computed<Bucket[]>(() => rawOn.value
   ? rawChecks.value.map(c => {
     // Une requête sans réponse (délai dépassé…) garde les phases atteintes : on voit où elle a bloqué.
@@ -316,6 +327,7 @@ const nextPoll = computed(() => {
                        :selected="only" @hover="hl = $event" @toggle="pick" />
         </div>
         <LatencyChart v-if="series" :buckets="chartBuckets" :threshold="m.max_total_ms" :highlight="hl" :only="only"
+                      :x-min="rawOn ? rawWindow?.min : undefined" :x-max="rawOn ? rawWindow?.max : undefined"
                       :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras" />
         <div class="strip-wrap">
           <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" fit />

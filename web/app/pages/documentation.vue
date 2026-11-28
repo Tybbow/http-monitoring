@@ -53,7 +53,7 @@ const RANGES_DOC = [
   { value: '24h', role: 'Les dernières 24 heures, jusqu\'à maintenant (valeur par défaut).' },
   { value: 'yesterday', role: 'Hier, de minuit à minuit.' },
   { value: 'week', role: 'La semaine en cours : depuis lundi minuit jusqu\'à maintenant.' },
-  { value: '1h, 7d, 90m…', role: 'Toute durée écoulée jusqu\'à maintenant : minutes (90m), heures (12h) ou jours (45d), 90 jours au plus.' },
+  { value: '1h, 7d, 90m…', role: 'Toute durée écoulée jusqu\'à maintenant : minutes (90m), heures (12h) ou jours (45d), 90 jours au plus. Toute autre valeur donne 24h.' },
 ]
 
 const READS = [
@@ -98,6 +98,7 @@ const PARAMS = [
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
+  { name: 'data', where: 'URL', values: 'raw', role: 'Graphique de latence en données brutes (de 1 h à 24 h)' },
 ]
 </script>
 
@@ -385,7 +386,14 @@ const PARAMS = [
             <dt>Données brutes</dt>
             <dd>
               De 1 h à 24 h : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne et Maximum
-              sont alors désactivés. Une requête en échec laisse un trou dans la courbe.
+              sont alors désactivés. Une requête en échec laisse un trou dans la courbe. Le graphique couvre
+              toute la période choisie, comme en mode moyenné. Le choix est gardé dans l'adresse (<code>?data=raw</code>).
+            </dd>
+            <dt>Zoom vertical</dt>
+            <dd>
+              La glissière grise à droite du graphique abaisse le haut de l'axe : en la descendant, on zoome sur la base, jusqu'à 5 ms en haut de l'axe. L'axe suit les séries affichées : en isolant une phase dans la légende, il part de cette phase.
+              Un timeout isolé de 10 s n'écrase plus les requêtes normales : il sort du cadre, et l'infobulle garde sa
+              valeur exacte. Pour tout afficher, remonter la glissière ou double-cliquer dessus.
             </dd>
             <dt>Légende</dt>
             <dd>
@@ -468,7 +476,7 @@ const PARAMS = [
             </dd>
             <dt>Période</dt><dd>Paramètre <code>range</code>, voir « Choisir la période » ci-dessous.</dd>
             <dt>Erreurs</dt>
-            <dd>Code HTTP 400 (paramètre invalide), 404 (introuvable) ou 502 (API indisponible), avec un message dans <code>statusMessage</code>.</dd>
+            <dd>Un paramètre non reconnu ne provoque pas d'erreur : il prend sa valeur par défaut (par exemple <code>range</code> → 24 h). Sinon, code HTTP 404 (introuvable) ou 503 (service indisponible), avec un message court dans <code>statusMessage</code>. À la création ou la modification d'une URL, un code 400 ou 409 indique le champ à corriger.</dd>
           </dl>
 
           <h3>Choisir la période</h3>

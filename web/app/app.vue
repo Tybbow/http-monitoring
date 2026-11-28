@@ -4,10 +4,10 @@
     <div class="body">
       <AppSidebar />
       <main class="main">
-        <div class="wrap">
+        <div class="wrap page">
           <NuxtPage />
         </div>
-        <footer class="wrap foot">
+        <footer class="foot">
           Fait avec <span class="heart">♥</span> par
           <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a>
         </footer>
@@ -20,10 +20,15 @@
 /* Bandeau en haut, état global à gauche, contenu à droite. Sur petit écran, la barre de gauche est masquée. */
 .shell { min-height: 100vh; }
 .body { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
-.main { min-width: 0; padding-top: 32px; padding-bottom: 24px; display: flex; flex-direction: column; min-height: calc(100vh - 57px); }
-.main > .wrap:first-child { flex: 1; width: 100%; padding-bottom: 56px; }
-/* Pied de page discret, collé en bas même sur une page courte. */
-.foot { width: 100%; padding-top: 20px; border-top: 1px solid var(--line-soft); color: var(--ink-3); font-size: var(--step--1); }
+/* La colonne de contenu fait au moins la hauteur de l'écran : le pied de page reste en bas sur une page courte,
+   sans faire défiler la page ni bouger la barre de gauche. */
+.main { min-width: 0; display: flex; flex-direction: column; min-height: calc(100vh - 57px); padding-top: 32px; }
+.page { flex: 1; width: 100%; padding-bottom: 80px; }
+/* Pied de page sur toute la largeur de la colonne, texte centré. */
+.foot {
+  padding: 20px var(--gutter); border-top: 1px solid var(--line); text-align: center;
+  color: var(--ink-3); font-size: var(--step--1);
+}
 .foot a { color: var(--ink-2); }
 .foot a:hover { color: var(--ink); }
 .heart { color: var(--down); }

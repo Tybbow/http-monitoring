@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.DB.PingContext(r.Context()); err != nil {
-			writeErr(w, http.StatusServiceUnavailable, "base de données injoignable")
+			writeErr(w, http.StatusServiceUnavailable, "service indisponible")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -74,7 +75,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			key := r.Header.Get("X-API-Key")
 			if subtle.ConstantTimeCompare([]byte(key), []byte(s.apiKey)) != 1 {
-				writeErr(w, http.StatusUnauthorized, "clé d'API manquante ou invalide (header X-API-Key)")
+				writeErr(w, http.StatusUnauthorized, "non autorisé")
 				return
 			}
 		}
@@ -133,7 +134,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 func dbErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		writeErr(w, http.StatusNotFound, "ressource introuvable")
+		writeErr(w, http.StatusNotFound, "introuvable")
 	case errors.Is(err, db.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	default:
@@ -142,10 +143,14 @@ func dbErr(w http.ResponseWriter, err error) {
 	}
 }
 
+// digits ne garde que les chiffres en tête d'un identifiant : « 109' » donne 109.
+var digits = regexp.MustCompile(`^[0-9]+`)
+
+// pathID lit l'identifiant du chemin ; sans chiffre exploitable, la ressource est introuvable (404).
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, err := strconv.ParseInt(digits.FindString(r.PathValue("id")), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "identifiant invalide")
+		writeErr(w, http.StatusNotFound, "introuvable")
 		return 0, false
 	}
 	return id, true
@@ -165,10 +170,10 @@ func decodeStrict(raw []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return errors.New("JSON invalide: " + err.Error())
+		return errors.New("requête invalide") // le détail du décodeur n'est pas exposé
 	}
 	if dec.More() {
-		return errors.New("JSON invalide: contenu après l'objet")
+		return errors.New("requête invalide")
 	}
 	return nil
 }
@@ -195,16 +200,12 @@ func queryInt(r *http.Request, key string, def, max int) int {
 	return def
 }
 
-// queryID lit un paramètre id optionnel (0 = absent).
-func queryID(w http.ResponseWriter, r *http.Request, key string) (int64, bool) {
-	v := r.URL.Query().Get(key)
-	if v == "" {
-		return 0, true
-	}
-	id, err := strconv.ParseInt(v, 10, 64)
+// queryID lit un paramètre id optionnel (0 = absent). Seuls les chiffres en tête comptent ;
+// une valeur sans chiffre est ignorée (pas de filtre).
+func queryID(_ http.ResponseWriter, r *http.Request, key string) (int64, bool) {
+	id, err := strconv.ParseInt(digits.FindString(r.URL.Query().Get(key)), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "paramètre "+key+" invalide")
-		return 0, false
+		return 0, true
 	}
 	return id, true
 }

@@ -150,11 +150,7 @@ func chooseStep(d time.Duration, points int, min time.Duration) time.Duration {
 
 // seriesParams lit la période (voir period) et points (défaut 120, max 500).
 func seriesParams(w http.ResponseWriter, r *http.Request) (from, to time.Time, points int, ok bool) {
-	from, to, err := period(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return from, to, 0, false
-	}
+	from, to = period(r)
 	return from, to, queryInt(r, "points", 120, 500), true
 }
 
@@ -299,11 +295,7 @@ func (s *Server) monitorErrors(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	from, to, err := period(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	from, to := period(r)
 	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
 		dbErr(w, err)
 		return

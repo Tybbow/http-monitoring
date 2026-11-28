@@ -86,12 +86,9 @@ func (s *Server) listMonitors(w http.ResponseWriter, r *http.Request) {
 	}
 	var enabled *bool
 	if v := r.URL.Query().Get("enabled"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, "paramètre enabled invalide")
-			return
+		if b, err := strconv.ParseBool(v); err == nil { // valeur illisible : filtre ignoré
+			enabled = &b
 		}
-		enabled = &b
 	}
 	ms, err := s.store.ListMonitors(r.Context(), domainID, enabled)
 	if err != nil {
@@ -183,7 +180,7 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 	orig := m
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &keys); err != nil {
-		writeErr(w, http.StatusBadRequest, "JSON invalide: objet attendu")
+		writeErr(w, http.StatusBadRequest, "requête invalide")
 		return
 	}
 	if _, present := keys["headers"]; present {
@@ -257,12 +254,9 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 	var from, to, before *time.Time
 	for key, dst := range map[string]**time.Time{"from": &from, "to": &to, "before": &before} {
 		if v := r.URL.Query().Get(key); v != "" {
-			t, err := time.Parse(time.RFC3339Nano, v)
-			if err != nil {
-				writeErr(w, http.StatusBadRequest, key+" doit être au format RFC3339 (ex. 2026-11-21T10:00:00Z)")
-				return
+			if t, err := time.Parse(time.RFC3339Nano, v); err == nil { // date illisible : paramètre ignoré
+				*dst = &t
 			}
-			*dst = &t
 		}
 	}
 	// range : durée (5m, 24h, 7d), yesterday ou week (voir period) ; incompatible avec from et to.
@@ -271,11 +265,7 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "utiliser range ou from/to, pas les deux")
 			return
 		}
-		f, t, err := period(r)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+		f, t := period(r)
 		from, to = &f, &t
 	}
 	checks, err := s.store.ListChecks(r.Context(), id, from, to, before, queryInt(r, "limit", 100, 1000))
@@ -286,40 +276,12 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, checks)
 }
 
-// parseRange accepte 90m, 24h, 7d… (maximum 90 jours).
-func parseRange(v string) (time.Duration, error) {
-	if v == "" {
-		return 24 * time.Hour, nil
-	}
-	var d time.Duration
-	if strings.HasSuffix(v, "d") {
-		n, err := strconv.Atoi(strings.TrimSuffix(v, "d"))
-		if err != nil {
-			return 0, errors.New("range invalide")
-		}
-		d = time.Duration(n) * 24 * time.Hour
-	} else {
-		var err error
-		if d, err = time.ParseDuration(v); err != nil {
-			return 0, errors.New("range invalide (exemples: 90m, 24h, 7d, yesterday, week)")
-		}
-	}
-	if d <= 0 || d > 90*24*time.Hour {
-		return 0, errors.New("range doit être entre 1 minute et 90d")
-	}
-	return d, nil
-}
-
 func (s *Server) monitorStats(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	from, to, err := period(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	from, to := period(r)
 	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
 		dbErr(w, err)
 		return
@@ -375,9 +337,8 @@ func (s *Server) putAlert(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
 	status := r.URL.Query().Get("status")
-	if status != "" && status != "open" && status != "resolved" {
-		writeErr(w, http.StatusBadRequest, "status doit valoir open ou resolved")
-		return
+	if status != "open" && status != "resolved" {
+		status = "" // liste blanche : open, resolved ; sinon tous les incidents (défaut)
 	}
 	monitorID, ok := queryID(w, r, "monitor_id")
 	if !ok {
@@ -389,11 +350,7 @@ func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
 	}
 	var since, until *time.Time
 	if r.URL.Query().Get("range") != "" {
-		f, t, err := period(r)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+		f, t := period(r)
 		since, until = &f, &t
 	}
 	list, err := s.store.ListIncidents(r.Context(), status, monitorID, domainID, since, until, queryInt(r, "limit", 100, 1000))

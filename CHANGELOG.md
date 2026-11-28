@@ -2,8 +2,12 @@
 
 ## Non publié
 
+- Erreurs : les messages ne décrivent plus le fonctionnement interne (« Introuvable », « Requête invalide », « Service momentanément indisponible »). Une adresse inconnue affiche une page « Page introuvable ». Les identifiants ne gardent que leurs chiffres en tête (`/monitors/109'` ouvre l'URL 109).
+- API : liste blanche pour les paramètres (`range`, `tz`, `format`, `status`, `enabled`, `from`, `to`, `before`, `domain_id`, `monitor_id`). Une valeur non reconnue prend la valeur par défaut au lieu de renvoyer une erreur (`range=..//` donne 24 h).
 - Ruche : remplie ligne par ligne, de haut en bas et de gauche à droite, au lieu d'une spirale depuis le centre. Les domaines en difficulté sont en haut à gauche ; les places libres restent en bas (avant, l'anneau incomplet se remplissait par le bas à gauche).
-- Pied de page discret sur toutes les pages : « Fait avec ♥ par Tybbow », avec un lien vers le profil GitHub.
+- Pied de page discret sur toutes les pages, sous le contenu : « Fait avec ♥ par Tybbow », centré, avec un lien vers le profil GitHub.
+- Page d'une URL, graphique « Latence par phase » : glissière grise à droite pour zoomer depuis la base. En la descendant, le haut de l'axe baisse jusqu'à 5 ms (échelle logarithmique, calée sur les séries affichées dans la légende), pour qu'un timeout isolé (10 s) n'écrase pas les valeurs normales ; l'infobulle garde la valeur exacte. Double clic ou remontée de la glissière pour tout afficher.
+- Page d'une URL, « Données brutes » : le graphique couvre toute la période choisie (1 h, 6 h ou 24 h), comme en mode moyenné, au lieu de commencer à la première requête. Le choix est gardé dans l'adresse (`?data=raw`).
 
 ## 1.2.3 (28 novembre 2026)
 

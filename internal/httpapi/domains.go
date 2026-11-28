@@ -51,7 +51,7 @@ func (s *Server) getDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(ds) == 0 {
-		writeErr(w, http.StatusNotFound, "ressource introuvable")
+		writeErr(w, http.StatusNotFound, "introuvable")
 		return
 	}
 	urls := byDomain[id]

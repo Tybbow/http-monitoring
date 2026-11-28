@@ -31,19 +31,11 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	format := r.URL.Query().Get("format")
-	if format == "" {
-		format = "csv"
+	format := "csv" // liste blanche : csv (défaut) ou json
+	if r.URL.Query().Get("format") == "json" {
+		format = "json"
 	}
-	if format != "csv" && format != "json" {
-		writeErr(w, http.StatusBadRequest, "format doit valoir csv ou json")
-		return
-	}
-	from, to, err := period(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	from, to := period(r)
 	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
 		dbErr(w, err)
 		return

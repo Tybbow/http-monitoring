@@ -12,8 +12,49 @@ const props = defineProps<{
   avg?: boolean; min?: boolean; max?: boolean; p95?: boolean; trim?: boolean
   highlight?: string | null // nom de la série à mettre en surbrillance
   only?: string[] // si non vide : n'afficher que ces séries
+  xMin?: number; xMax?: number // bornes de l'axe du temps (ms) : la période demandée, données ou pas
 }>()
 const c = useChartColors()
+
+// Zoom vertical, depuis la base : la glissière à droite abaisse le haut de l'axe. Un pic isolé (timeout de 10 s)
+// n'écrase plus les valeurs normales ; en remontant la glissière, tout redevient visible. Échelle logarithmique :
+// la glissière reste précise même quand le pic vaut 100 fois la valeur courante.
+const zoom = ref(1) // 1 = axe complet, 0 = zoom maximal
+const shows = (name: string) => !props.only?.length || props.only.includes(name)
+const values = computed(() => {
+  const vals: number[] = []
+  for (const b of props.buckets) {
+    if (!b.checks) continue
+    // Seules les séries affichées comptent : si la légende isole « Connexion », l'axe suit la connexion.
+    if (props.avg) vals.push(PHASES.filter(p => shows(p.label)).reduce((n, p) => n + (p.bucket(b) ?? 0), 0))
+    const lines: Array<[string, number | null | false | undefined]> = [
+      ['Minimum', props.min && b.min_total_ms], ['Maximum', props.max && b.max_total_ms],
+      ['p95', props.p95 && b.p95_total_ms], ['Moyenne tronquée', props.trim && b.trim_mean_total_ms],
+    ]
+    for (const [name, v] of lines) if (v && shows(name)) vals.push(v)
+  }
+  return vals.filter(v => v > 0).sort((a, b) => a - b)
+})
+const dataMax = computed(() => values.value.at(-1) ?? 0)
+const dataMin = computed(() => Math.min(5, dataMax.value / 2)) // zoom maximal : axe limité à 5 ms
+const canZoom = computed(() => dataMax.value >= 20 && values.value.length >= 10)
+const zoomed = computed(() => canZoom.value && zoom.value < 0.995)
+const yMax = computed(() => (zoomed.value ? dataMin.value * (dataMax.value / dataMin.value) ** zoom.value : undefined))
+
+const track = ref<HTMLElement>()
+const dragging = ref(false)
+function setFromY(clientY: number) {
+  const r = track.value!.getBoundingClientRect()
+  zoom.value = Math.min(1, Math.max(0, 1 - (clientY - r.top) / r.height)) // haut de la glissière = tout afficher
+}
+function startDrag(e: PointerEvent) {
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  dragging.value = true
+  setFromY(e.clientY)
+}
+const onMove = (e: PointerEvent) => { if (dragging.value) setFromY(e.clientY) }
+const stopDrag = () => { dragging.value = false }
+const nudge = (d: number) => { zoom.value = Math.min(1, Math.max(0, zoom.value + d)) }
 
 const option = computed(() => {
   const col = c.value
@@ -74,20 +115,43 @@ const option = computed(() => {
         return [head, ...rows, `<span style="color:${col['--ink-2']}">${plural(b.checks, 'check', 'checks')}${fails ? `, ${plural(fails, 'échec', 'échecs')}` : ''}</span>`].join('<br>')
       },
     },
-    yAxis: { ...base.yAxis, axisLabel: { color: col['--ink-2'], formatter: (v: number) => fmtMs(v) } },
+    xAxis: { ...base.xAxis, min: props.xMin, max: props.xMax },
+    yAxis: { ...base.yAxis, max: yMax.value, axisLabel: { color: col['--ink-2'], formatter: (v: number) => fmtMs(v) } },
     series,
   }
 })
 </script>
 
 <template>
-  <div class="chart" :style="{ height: `${height ?? 280}px` }">
-    <ClientOnly>
-      <VChart v-if="option" :option="option" autoresize />
-    </ClientOnly>
+  <div>
+    <div class="wrap">
+      <div class="chart" :style="{ height: `${height ?? 280}px` }">
+        <ClientOnly>
+          <VChart v-if="option" :option="option" autoresize />
+        </ClientOnly>
+      </div>
+      <div
+        v-if="canZoom" ref="track" class="zoom" :class="{ active: dragging }" role="slider" tabindex="0" aria-orientation="vertical"
+        aria-label="Zoom vertical, depuis la base du graphique" :aria-valuemin="0" :aria-valuemax="100" :aria-valuenow="Math.round(zoom * 100)"
+        title="Glisser vers le bas pour zoomer sur la base du graphique (double clic : tout afficher)"
+        @pointerdown.prevent="startDrag" @pointermove="onMove" @pointerup="stopDrag" @pointercancel="stopDrag" @dblclick="zoom = 1"
+        @keydown.down.prevent="nudge(-0.05)" @keydown.up.prevent="nudge(0.05)" @keydown.home.prevent="zoom = 1" @keydown.end.prevent="zoom = 0"
+      >
+        <span class="fill" :style="{ top: `${(1 - zoom) * 100}%` }" aria-hidden="true" />
+        <span class="grip" :style="{ top: `${(1 - zoom) * 100}%` }" aria-hidden="true" />
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr) 22px; }
 .chart { width: 100%; }
+/* Glissière : sa hauteur suit la zone de tracé du graphique (haut : marge de la grille ; bas : étiquettes de l'axe). */
+.zoom { position: relative; margin: 16px 0 30px; cursor: ns-resize; touch-action: none; }
+.zoom::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--line); }
+.zoom .fill { position: absolute; left: 50%; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--ink-3); }
+.zoom .grip { position: absolute; left: 1px; width: 20px; height: 8px; margin-top: -4px; border-radius: 4px; background: var(--ink-3); transition: background 120ms; }
+.zoom:hover .grip, .zoom:hover .fill, .zoom.active .grip, .zoom.active .fill, .zoom:focus-visible .grip { background: var(--ink); }
+.zoom:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 </style>

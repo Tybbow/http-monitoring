@@ -4,7 +4,8 @@ import type { Phase } from '~/utils/phases'
 import type { Bars } from '~/components/MultiLineChart.vue'
 
 const route = useRoute()
-const id = computed(() => route.params.id as string)
+// Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
+const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
 const { range, label: rangeLabel } = useRange()
 const { now } = useLiveState()
 
