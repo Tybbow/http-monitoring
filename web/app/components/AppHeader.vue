@@ -34,6 +34,7 @@ const section = computed(() =>
           >{{ r.label }}</button>
         </div>
         <LiveStatus class="live-small" />
+        <NotificationBell />
       </div>
     </div>
   </header>

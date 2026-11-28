@@ -158,14 +158,48 @@ func seriesParams(w http.ResponseWriter, r *http.Request) (from, to time.Time, p
 	return from, to, queryInt(r, "points", 120, 500), true
 }
 
+// minInterval : fréquence de requêtes la plus rapide parmi les URL actives (les URL en pause n'envoient rien).
 func minInterval(ms []model.Monitor) time.Duration {
-	min := time.Duration(0)
+	min, minAll := time.Duration(0), time.Duration(0)
 	for _, m := range ms {
-		if min == 0 || m.Interval() < min {
+		if minAll == 0 || m.Interval() < minAll {
+			minAll = m.Interval()
+		}
+		if m.Enabled && (min == 0 || m.Interval() < min) {
 			min = m.Interval()
 		}
 	}
+	if min == 0 {
+		return minAll
+	}
 	return min
+}
+
+// seriesPerStep calcule une série par id, chacune avec le pas qui convient à sa propre fréquence de requêtes.
+// Un pas plus court que l'intervalle des checks laisserait des tranches sans aucune requête, que l'interface
+// lirait comme « sans données » alors que l'URL est simplement interrogée moins souvent.
+func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []int64, interval map[int64]time.Duration,
+	from, to time.Time, points int) ([]model.Series, error) {
+	groups := map[time.Duration][]int64{}
+	for _, id := range ids {
+		step := chooseStep(to.Sub(from), points, interval[id])
+		groups[step] = append(groups[step], id)
+	}
+	byID := map[int64]model.Series{}
+	for step, g := range groups {
+		list, err := s.store.Series(ctx, by, g, from, to, step)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range list {
+			byID[x.ID] = x
+		}
+	}
+	out := make([]model.Series, len(ids))
+	for i, id := range ids {
+		out[i] = byID[id]
+	}
+	return out, nil
 }
 
 // GET /api/monitors/{id}/series?range=24h&points=120
@@ -212,11 +246,12 @@ func (s *Server) domainSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := make([]int64, len(ms))
+	interval := map[int64]time.Duration{}
 	for i, m := range ms {
 		ids[i] = m.ID
+		interval[m.ID] = m.Interval()
 	}
-	series, err := s.store.Series(r.Context(), db.ByMonitor, ids, from, to,
-		chooseStep(to.Sub(from), points, minInterval(ms)))
+	series, err := s.seriesPerStep(r.Context(), db.ByMonitor, ids, interval, from, to, points)
 	if err != nil {
 		dbErr(w, err)
 		return
@@ -241,11 +276,16 @@ func (s *Server) allDomainsSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := make([]int64, len(ds))
+	byDomain := map[int64][]model.Monitor{}
+	for _, m := range ms {
+		byDomain[m.DomainID] = append(byDomain[m.DomainID], m)
+	}
+	interval := map[int64]time.Duration{}
 	for i, x := range ds {
 		ids[i] = x.ID
+		interval[x.ID] = minInterval(byDomain[x.ID])
 	}
-	series, err := s.store.Series(r.Context(), db.ByDomain, ids, from, to,
-		chooseStep(to.Sub(from), points, minInterval(ms)))
+	series, err := s.seriesPerStep(r.Context(), db.ByDomain, ids, interval, from, to, points)
 	if err != nil {
 		dbErr(w, err)
 		return

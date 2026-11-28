@@ -1,5 +1,11 @@
 # Changelog
 
+## Non publié
+
+- Interface sombre « Veille » par défaut : bandeau en haut, état global à gauche.
+- Cloche de notifications : derniers incidents, lu / non lu, fenêtre temporaire (rouge pour une panne, jaune pour une lenteur).
+- Historique des domaines : le pas des tranches suit la fréquence de requêtes de chaque domaine et de chaque URL, ce qui supprime les faux « sans données » sur les URL interrogées peu souvent.
+
 ## 1.0.0
 
 Première version complète.

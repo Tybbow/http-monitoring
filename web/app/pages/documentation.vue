@@ -371,8 +371,14 @@ const PARAMS = [
             incident en cours.
           </p>
           <p>
-            Les notifications (Discord, webhook…) ne sont pas encore envoyées : la page Incidents est pour
-            l'instant le seul endroit où les consulter.
+            La cloche, en haut à droite, liste les derniers incidents. Un nouvel incident fait aussi apparaître une
+            fenêtre pendant 8 secondes : rouge pour une panne, jaune pour une lenteur. Elle se met en pause tant que la
+            souris est dessus. Chaque notification se marque comme lue, une par une ou toutes ensemble ; cet état est
+            gardé dans le navigateur utilisé, pas partagé entre les personnes ni entre les appareils.
+            « Voir toutes les notifications » ouvre la page Incidents.
+          </p>
+          <p>
+            Les envois vers l'extérieur (Discord, webhook, e-mail) ne sont pas encore en place.
           </p>
         </section>
 

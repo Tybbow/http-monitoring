@@ -97,6 +97,15 @@ func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to ti
 	if len(ids) == 0 {
 		return out, nil
 	}
+	// La tranche en cours n'est pas terminée : sans requête pour l'instant, elle n'est pas « sans données ».
+	defer func() {
+		for i := range out {
+			b := out[i].Buckets
+			if n := len(b); n > 0 && b[n-1].Checks == 0 && b[n-1].T.Add(step).After(to) {
+				out[i].Buckets = b[:n-1]
+			}
+		}
+	}()
 
 	key := string(by)
 	// x : checks de la période avec leur tranche ; y : rang des checks réussis dans leur tranche
