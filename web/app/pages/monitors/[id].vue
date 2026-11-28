@@ -300,7 +300,7 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
         <LatencyChart v-if="series" :buckets="chartBuckets" :threshold="m.max_total_ms" :highlight="hl" :only="only"
                       :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras" />
         <div class="strip-wrap">
-          <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" />
+          <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" fit />
           <div class="strip-axis faint" v-if="series?.buckets.length">
             <LocalTime :iso="series.buckets[0]!.t" /><span>maintenant</span>
           </div>
