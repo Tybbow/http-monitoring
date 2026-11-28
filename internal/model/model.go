@@ -1,0 +1,242 @@
+// Package model contient les types partagés entre le checker et l'API.
+package model
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+type Monitor struct {
+	ID              int64             `json:"id"`
+	DomainID        int64             `json:"domain_id"`
+	Domain          string            `json:"domain"`
+	Name            string            `json:"name"`
+	URL             string            `json:"url"`
+	Method          string            `json:"method"`
+	Headers         map[string]string `json:"headers"`
+	Body            string            `json:"body"`
+	IntervalSeconds int               `json:"interval_seconds"`
+	TimeoutSeconds  int               `json:"timeout_seconds"`
+	ExpectedStatus  int               `json:"expected_status"`
+	ExpectedBody    string            `json:"expected_body"`
+	MaxBodyBytes    int64             `json:"max_body_bytes"`
+	FollowRedirects bool              `json:"follow_redirects"`
+	Enabled         bool              `json:"enabled"`
+
+	// Alertes : seuils en ms par phase (nil = non surveillé).
+	AlertEnabled     bool     `json:"alert_enabled"`
+	FailureThreshold int      `json:"failure_threshold"`
+	MaxDNSMs         *float64 `json:"max_dns_ms"`
+	MaxConnectMs     *float64 `json:"max_connect_ms"`
+	MaxTLSMs         *float64 `json:"max_tls_ms"`
+	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
+	MaxDownloadMs    *float64 `json:"max_download_ms"`
+	MaxTotalMs       *float64 `json:"max_total_ms"`
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (m Monitor) Interval() time.Duration { return time.Duration(m.IntervalSeconds) * time.Second }
+func (m Monitor) Timeout() time.Duration  { return time.Duration(m.TimeoutSeconds) * time.Second }
+
+// Check est le résultat d'une requête. Les durées sont en millisecondes.
+type Check struct {
+	ID         int64      `json:"id"`
+	MonitorID  int64      `json:"monitor_id"`
+	CheckedAt  time.Time  `json:"checked_at"`
+	Success    bool       `json:"success"`
+	StatusCode int        `json:"status_code"`
+	Error      string     `json:"error,omitempty"`
+	DNSMs      float64    `json:"dns_ms"`
+	ConnectMs  float64    `json:"connect_ms"`
+	TLSMs      float64    `json:"tls_ms"`
+	TTFBMs     float64    `json:"ttfb_ms"`
+	DownloadMs float64    `json:"download_ms"`
+	TotalMs    float64    `json:"total_ms"`
+	SizeBytes  int64      `json:"size_bytes"`
+	TLSExpiry  *time.Time `json:"tls_expiry,omitempty"`
+	IP         string     `json:"ip,omitempty"`         // adresse du serveur contacté (résolue par le DNS)
+	DNSServer  string     `json:"dns_server,omitempty"` // serveur DNS interrogé pour la résolution
+}
+
+// Report retourne un résumé lisible du check (utilisé par la CLI et les tests).
+func (c Check) Report() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Succès     %v\n", c.Success)
+	fmt.Fprintf(&b, "Statut     %d\n", c.StatusCode)
+	if c.Error != "" {
+		fmt.Fprintf(&b, "Erreur     %s\n", c.Error)
+	}
+	fmt.Fprintf(&b, "DNS        %8.2f ms\n", c.DNSMs)
+	fmt.Fprintf(&b, "Connexion  %8.2f ms\n", c.ConnectMs)
+	fmt.Fprintf(&b, "TLS        %8.2f ms\n", c.TLSMs)
+	fmt.Fprintf(&b, "TTFB       %8.2f ms\n", c.TTFBMs)
+	fmt.Fprintf(&b, "Download   %8.2f ms\n", c.DownloadMs)
+	fmt.Fprintf(&b, "Total      %8.2f ms\n", c.TotalMs)
+	fmt.Fprintf(&b, "Taille     %d octets\n", c.SizeBytes)
+	if c.IP != "" {
+		fmt.Fprintf(&b, "IP         %s\n", c.IP)
+	}
+	if c.DNSServer != "" {
+		fmt.Fprintf(&b, "Serveur DNS %s\n", c.DNSServer)
+	}
+	if c.TLSExpiry != nil {
+		fmt.Fprintf(&b, "Cert exp.  %s (%d j)\n", c.TLSExpiry.Format("2006-01-02"),
+			int(time.Until(*c.TLSExpiry).Hours()/24))
+	}
+	return b.String()
+}
+
+// MonitorView est un monitor accompagné de son dernier résultat.
+type MonitorView struct {
+	Monitor
+	LastCheck   *Check     `json:"last_check"`
+	Status      string     `json:"status"`
+	Violations  []string   `json:"violations"`   // phases au-delà du seuil sur le dernier check
+	StatusSince *time.Time `json:"status_since"` // début de la série réussite/échec en cours (détail uniquement)
+	Uptime24h   *float64   `json:"uptime_24h"`
+	P95Total24h *float64   `json:"p95_total_24h"`
+}
+
+// DomainSummary résume l'état d'un domaine (agrégé sur ses monitors).
+type DomainSummary struct {
+	ID            int64      `json:"id"`
+	Name          string     `json:"name"`
+	CreatedAt     time.Time  `json:"created_at"`
+	Monitors      int        `json:"monitors"`
+	Status        string     `json:"status"` // pire état parmi ses URL
+	Counts        Counts     `json:"counts"`
+	OpenIncidents int        `json:"open_incidents"`
+	Uptime24h     *float64   `json:"uptime_24h"` // en %, nil si aucun check
+	P95Total24h   *float64   `json:"p95_total_24h"`
+	TLSExpiry     *time.Time `json:"tls_expiry"` // certificat le plus proche de l'expiration
+}
+
+// Counts : nombre de monitors par état.
+type Counts struct {
+	Up       int `json:"up"`
+	Degraded int `json:"degraded"`
+	Down     int `json:"down"`
+	NoData   int `json:"nodata"`
+	Paused   int `json:"paused"`
+}
+
+func (c *Counts) Add(status string) {
+	switch status {
+	case StatusUp:
+		c.Up++
+	case StatusDegraded:
+		c.Degraded++
+	case StatusDown:
+		c.Down++
+	case StatusNoData:
+		c.NoData++
+	case StatusPaused:
+		c.Paused++
+	}
+}
+
+type Incident struct {
+	ID          int64      `json:"id"`
+	MonitorID   int64      `json:"monitor_id"`
+	MonitorName string     `json:"monitor_name"`
+	URL         string     `json:"url"`
+	Domain      string     `json:"domain"`
+	StartedAt   time.Time  `json:"started_at"`
+	ResolvedAt  *time.Time `json:"resolved_at"`
+	LastError   string     `json:"last_error"`
+	Kind        string     `json:"kind"` // "down" (échecs) ou "slow" (seuil de temps dépassé)
+}
+
+// Stats agrège les checks d'un monitor sur une période.
+// Les moyennes et percentiles ne portent que sur les checks réussis (en ms).
+type Stats struct {
+	Since        time.Time `json:"since"`
+	Until        time.Time `json:"until"`
+	Checks       int       `json:"checks"`
+	Successes    int       `json:"successes"`
+	UptimePct    *float64  `json:"uptime_pct"`
+	AvgDNSMs     *float64  `json:"avg_dns_ms"`
+	AvgConnectMs *float64  `json:"avg_connect_ms"`
+	AvgTLSMs     *float64  `json:"avg_tls_ms"`
+	AvgTTFBMs    *float64  `json:"avg_ttfb_ms"`
+	AvgDownload  *float64  `json:"avg_download_ms"`
+	AvgTotalMs   *float64  `json:"avg_total_ms"`
+	MinTotalMs   *float64  `json:"min_total_ms"`
+	P50TotalMs   *float64  `json:"p50_total_ms"`
+	P95TotalMs   *float64  `json:"p95_total_ms"`
+	P99TotalMs   *float64  `json:"p99_total_ms"`
+	TrimMeanMs   *float64  `json:"trim_mean_total_ms"` // moyenne sans les 5 % les plus lents
+	MaxTotalMs   *float64  `json:"max_total_ms"`
+	AvgSizeBytes *float64  `json:"avg_size_bytes"`
+}
+
+// Bucket : agrégat des checks sur une tranche de temps [T, T+step[.
+// Les moyennes ne portent que sur les checks réussis.
+type Bucket struct {
+	T           time.Time `json:"t"`
+	Checks      int       `json:"checks"`
+	Successes   int       `json:"successes"`
+	Violations  int       `json:"violations"` // checks réussis mais au-delà d'un seuil
+	AvgDNSMs    *float64  `json:"avg_dns_ms"`
+	AvgConnect  *float64  `json:"avg_connect_ms"`
+	AvgTLSMs    *float64  `json:"avg_tls_ms"`
+	AvgTTFBMs   *float64  `json:"avg_ttfb_ms"`
+	AvgDownload *float64  `json:"avg_download_ms"`
+	AvgTotalMs  *float64  `json:"avg_total_ms"`
+	P95TotalMs  *float64  `json:"p95_total_ms"`
+	TrimMeanMs  *float64  `json:"trim_mean_total_ms"` // moyenne sans les 5 % les plus lents
+	MinTotalMs  *float64  `json:"min_total_ms"`
+	MaxTotalMs  *float64  `json:"max_total_ms"`
+	AvgSize     *float64  `json:"avg_size_bytes"`
+}
+
+// Series : série temporelle d'un monitor ou d'un domaine.
+type Series struct {
+	ID          int64    `json:"id"` // monitor_id ou domain_id selon l'endpoint
+	StepSeconds int      `json:"step_seconds"`
+	Buckets     []Bucket `json:"buckets"`
+}
+
+// ErrorGroup : erreurs identiques regroupées.
+type ErrorGroup struct {
+	Error      string    `json:"error"`
+	StatusCode int       `json:"status_code"`
+	Count      int       `json:"count"`
+	First      time.Time `json:"first"`
+	Last       time.Time `json:"last"`
+}
+
+// AlertSettings : réglages d'alerte d'un monitor (par URL).
+type AlertSettings struct {
+	AlertEnabled     bool     `json:"alert_enabled"`
+	FailureThreshold int      `json:"failure_threshold"`
+	MaxDNSMs         *float64 `json:"max_dns_ms"`
+	MaxConnectMs     *float64 `json:"max_connect_ms"`
+	MaxTLSMs         *float64 `json:"max_tls_ms"`
+	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
+	MaxDownloadMs    *float64 `json:"max_download_ms"`
+	MaxTotalMs       *float64 `json:"max_total_ms"`
+	ChannelIDs       []int64  `json:"channel_ids"`
+}
+
+type Channel struct {
+	ID        int64           `json:"id"`
+	Name      string          `json:"name"`
+	Type      string          `json:"type"`
+	Config    json.RawMessage `json:"config"`
+	Enabled   bool            `json:"enabled"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+type Overview struct {
+	Domains       int      `json:"domains"`
+	Monitors      int      `json:"monitors"`
+	Status        string   `json:"status"` // pire état global
+	Counts        Counts   `json:"counts"`
+	OpenIncidents int      `json:"open_incidents"`
+	Uptime24h     *float64 `json:"uptime_24h"`
+}

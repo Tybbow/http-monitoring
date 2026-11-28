@@ -1,0 +1,45 @@
+// Couleurs des graphiques lues dans les variables CSS, mises à jour si le thème (clair/sombre) change.
+const NAMES = ['--ink', '--ink-2', '--ink-3', '--line', '--line-soft', '--surface', '--paper',
+  '--phase-dns', '--phase-connect', '--phase-tls', '--phase-ttfb', '--phase-download',
+  '--up', '--degraded', '--down'] as const
+
+export function useChartColors() {
+  const colors = ref<Record<string, string>>({})
+  const read = () => { colors.value = Object.fromEntries(NAMES.map(n => [n, cssVar(n)])) }
+  let mq: MediaQueryList | undefined
+  onMounted(() => {
+    read()
+    mq = window.matchMedia('(prefers-color-scheme: dark)')
+    mq.addEventListener('change', read)
+  })
+  onBeforeUnmount(() => mq?.removeEventListener('change', read))
+  return colors
+}
+
+/** Base commune des options ECharts (axes, grille, police). */
+export function baseOption(c: Record<string, string>) {
+  return {
+    animation: false,
+    textStyle: { fontFamily: 'Instrument Sans, system-ui, sans-serif', color: c['--ink-2'] },
+    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: c['--surface'],
+      borderColor: c['--line'],
+      textStyle: { color: c['--ink'], fontSize: 13 },
+      axisPointer: { type: 'line', lineStyle: { color: c['--ink-3'] } },
+    },
+    xAxis: {
+      type: 'time',
+      axisLine: { lineStyle: { color: c['--line'] } },
+      axisTick: { show: false },
+      axisLabel: { color: c['--ink-2'], hideOverlap: true },
+      splitLine: { show: false },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { color: c['--ink-2'] },
+      splitLine: { lineStyle: { color: c['--line-soft'] } },
+    },
+  }
+}

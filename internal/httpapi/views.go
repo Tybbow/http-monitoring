@@ -1,0 +1,277 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"sort"
+	"time"
+
+	"monitoring/internal/db"
+	"monitoring/internal/model"
+)
+
+// views complète les monitors avec leur état, dernier check et agrégats 24 h.
+// detail=true calcule aussi status_since (une requête par monitor).
+func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail bool) ([]model.MonitorView, error) {
+	ids := make([]int64, len(monitors))
+	n := 1
+	for i, m := range monitors {
+		ids[i] = m.ID
+		if m.FailureThreshold > n {
+			n = m.FailureThreshold
+		}
+	}
+	if n > 20 {
+		n = 20
+	}
+	recent, err := s.store.RecentChecks(ctx, ids, n)
+	if err != nil {
+		return nil, err
+	}
+	agg, err := s.store.Stats24h(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	out := make([]model.MonitorView, len(monitors))
+	for i, m := range monitors {
+		v := model.MonitorView{Monitor: m, Violations: []string{}}
+		rc := recent[m.ID]
+		if len(rc) > 0 {
+			c := rc[0]
+			v.LastCheck = &c
+			v.Violations = m.Violations(c)
+		}
+		v.Status = model.ComputeStatus(m, rc, now)
+		v.Uptime24h, v.P95Total24h = agg[m.ID].Uptime, agg[m.ID].P95
+		if detail && v.LastCheck != nil {
+			if v.StatusSince, err = s.store.StatusSince(ctx, m.ID, v.LastCheck.Success); err != nil {
+				return nil, err
+			}
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+// sortViews : les plus graves d'abord, puis par domaine et nom.
+func sortViews(v []model.MonitorView) {
+	sort.SliceStable(v, func(i, j int) bool {
+		si, sj := model.Severity(v[i].Status), model.Severity(v[j].Status)
+		if si != sj {
+			return si < sj
+		}
+		if v[i].Domain != v[j].Domain {
+			return v[i].Domain < v[j].Domain
+		}
+		return v[i].Name < v[j].Name
+	})
+}
+
+// worst retourne l'état le plus grave ; "paused" seulement si tout est en pause.
+func worst(counts model.Counts) string {
+	switch {
+	case counts.Down > 0:
+		return model.StatusDown
+	case counts.Degraded > 0:
+		return model.StatusDegraded
+	case counts.NoData > 0:
+		return model.StatusNoData
+	case counts.Up > 0:
+		return model.StatusUp
+	case counts.Paused > 0:
+		return model.StatusPaused
+	}
+	return model.StatusNoData
+}
+
+// domainSummaries retourne les domaines (id 0 = tous) complétés de leurs états,
+// et les vues de leurs monitors indexées par domaine.
+func (s *Server) domainSummaries(ctx context.Context, id int64) ([]model.DomainSummary, map[int64][]model.MonitorView, error) {
+	ds, err := s.store.ListDomains(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	ms, err := s.store.ListMonitors(ctx, id, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	vs, err := s.views(ctx, ms, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	byDomain := map[int64][]model.MonitorView{}
+	for _, v := range vs {
+		byDomain[v.DomainID] = append(byDomain[v.DomainID], v)
+	}
+	for i := range ds {
+		d := &ds[i]
+		for _, v := range byDomain[d.ID] {
+			d.Counts.Add(v.Status)
+			if v.LastCheck != nil && v.LastCheck.TLSExpiry != nil && v.Enabled &&
+				(d.TLSExpiry == nil || v.LastCheck.TLSExpiry.Before(*d.TLSExpiry)) {
+				d.TLSExpiry = v.LastCheck.TLSExpiry
+			}
+		}
+		d.Status = worst(d.Counts)
+		sortViews(byDomain[d.ID])
+	}
+	sort.SliceStable(ds, func(i, j int) bool {
+		si, sj := model.Severity(ds[i].Status), model.Severity(ds[j].Status)
+		if si != sj {
+			return si < sj
+		}
+		return ds[i].Name < ds[j].Name
+	})
+	return ds, byDomain, nil
+}
+
+// ---------- séries temporelles ----------
+
+var niceSteps = []time.Duration{
+	time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 30 * time.Minute,
+	time.Hour, 2 * time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour,
+}
+
+// chooseStep : tranche « ronde » donnant au plus `points` points, jamais plus fine que `min`
+// (inutile de découper plus finement que l'intervalle des checks).
+func chooseStep(d time.Duration, points int, min time.Duration) time.Duration {
+	target := d / time.Duration(points)
+	if target < min {
+		target = min
+	}
+	for _, s := range niceSteps {
+		if s >= target {
+			return s
+		}
+	}
+	return niceSteps[len(niceSteps)-1]
+}
+
+// seriesParams lit la période (voir period) et points (défaut 120, max 500).
+func seriesParams(w http.ResponseWriter, r *http.Request) (from, to time.Time, points int, ok bool) {
+	from, to, err := period(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return from, to, 0, false
+	}
+	return from, to, queryInt(r, "points", 120, 500), true
+}
+
+func minInterval(ms []model.Monitor) time.Duration {
+	min := time.Duration(0)
+	for _, m := range ms {
+		if min == 0 || m.Interval() < min {
+			min = m.Interval()
+		}
+	}
+	return min
+}
+
+// GET /api/monitors/{id}/series?range=24h&points=120
+func (s *Server) monitorSeries(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	from, to, points, ok := seriesParams(w, r)
+	if !ok {
+		return
+	}
+	m, err := s.store.GetMonitor(r.Context(), id)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	series, err := s.store.Series(r.Context(), db.ByMonitor, []int64{id}, from, to,
+		chooseStep(to.Sub(from), points, m.Interval()))
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, series[0])
+}
+
+// GET /api/domains/{id}/series : une série par URL du domaine.
+func (s *Server) domainSeries(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	from, to, points, ok := seriesParams(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.store.GetDomain(r.Context(), id); err != nil {
+		dbErr(w, err)
+		return
+	}
+	ms, err := s.store.ListMonitors(r.Context(), id, nil)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	ids := make([]int64, len(ms))
+	for i, m := range ms {
+		ids[i] = m.ID
+	}
+	series, err := s.store.Series(r.Context(), db.ByMonitor, ids, from, to,
+		chooseStep(to.Sub(from), points, minInterval(ms)))
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, series)
+}
+
+// GET /api/domains/series : une série agrégée par domaine (toutes ses URL).
+func (s *Server) allDomainsSeries(w http.ResponseWriter, r *http.Request) {
+	from, to, points, ok := seriesParams(w, r)
+	if !ok {
+		return
+	}
+	ds, err := s.store.ListDomains(r.Context(), 0)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	ms, err := s.store.ListMonitors(r.Context(), 0, nil)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	ids := make([]int64, len(ds))
+	for i, x := range ds {
+		ids[i] = x.ID
+	}
+	series, err := s.store.Series(r.Context(), db.ByDomain, ids, from, to,
+		chooseStep(to.Sub(from), points, minInterval(ms)))
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, series)
+}
+
+// GET /api/monitors/{id}/errors?range=24h
+func (s *Server) monitorErrors(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	from, to, err := period(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
+		dbErr(w, err)
+		return
+	}
+	groups, err := s.store.ErrorGroups(r.Context(), id, from, to)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, groups)
+}

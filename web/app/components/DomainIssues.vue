@@ -1,0 +1,113 @@
+<script setup lang="ts">
+// Nombre d'URL en panne ou lentes d'un domaine. Au survol (ou au focus clavier), une fenêtre
+// liste ces URL avec ce qui compte pour comprendre : depuis quand, code ou erreur, temps hors seuil.
+import type { Monitor } from '~/utils/types'
+
+const props = defineProps<{ domainId: number; kind: 'down' | 'degraded'; count: number }>()
+const { now } = useLiveState()
+const MAX = 4
+
+const open = ref(false)
+const items = ref<Monitor[] | null>(null)
+const failed = ref(false)
+const pos = reactive({ left: 0, top: 0, above: false })
+const anchor = ref<HTMLElement | null>(null)
+
+async function show() {
+  const el = anchor.value
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  const W = 340
+  pos.left = Math.max(8, Math.min(r.right - W, window.innerWidth - W - 8))
+  pos.above = r.bottom + 300 > window.innerHeight && r.top > 300
+  pos.top = pos.above ? r.top - 8 : r.bottom + 8
+  open.value = true
+  try {
+    const all = await $fetch<Monitor[]>('/api/monitors', { query: { domain_id: props.domainId } })
+    const hit = all.filter(m => m.status === props.kind)
+    // La liste n'indique pas depuis quand l'état dure : le détail de chaque URL affichée le donne.
+    const shown = await Promise.all(hit.slice(0, MAX).map(m => $fetch<Monitor>(`/api/monitors/${m.id}`).catch(() => m)))
+    items.value = [...shown, ...hit.slice(MAX)]
+    failed.value = false
+  } catch {
+    failed.value = true
+  }
+}
+const hide = () => { open.value = false }
+
+const title = computed(() => props.kind === 'down' ? 'URL en panne' : 'URL lentes')
+
+/** Phases au-delà du seuil sur le dernier check : « TTFB 1,28 s (seuil 500 ms) ». */
+function slowPhases(m: Monitor) {
+  const c = m.last_check
+  if (!c) return []
+  return m.violations.map(k => {
+    const p = PHASES.find(x => x.key === k)
+    return p
+      ? { label: p.label, value: p.check(c), limit: p.limit(m) }
+      : { label: 'Temps total', value: c.total_ms, limit: m.max_total_ms }
+  })
+}
+function reason(m: Monitor) {
+  const c = m.last_check
+  if (!c) return 'Aucun résultat'
+  return c.error || (c.status_code ? `Code ${c.status_code}` : 'Échec')
+}
+</script>
+
+<template>
+  <span ref="anchor" class="issue" :class="[kind, { on: count > 0 }]" :tabindex="count > 0 ? 0 : undefined"
+        @mouseenter="count > 0 && show()" @mouseleave="hide" @focus="count > 0 && show()" @blur="hide" @click.stop>
+    {{ count }}
+    <ClientOnly>
+      <Teleport to="body">
+        <div v-if="open" class="pop" role="tooltip" :class="{ above: pos.above }" :style="{ left: `${pos.left}px`, top: `${pos.top}px` }">
+          <p class="pop-title">{{ title }}</p>
+          <p v-if="failed" class="muted">Chargement impossible.</p>
+          <p v-else-if="!items" class="muted">Chargement…</p>
+          <p v-else-if="!items.length" class="muted">Plus aucune URL dans cet état.</p>
+          <ul v-else>
+            <li v-for="m in items.slice(0, MAX)" :key="m.id">
+              <strong>{{ m.name }}</strong>
+              <span class="url">{{ readableUrl(m.url) }}</span>
+              <template v-if="kind === 'down'">
+                <span :class="kind">{{ reason(m) }}</span>
+                <span class="muted">En panne depuis {{ fmtDuration(m.status_since ?? m.last_check?.checked_at, now) }}. Dispo. 24 h : {{ fmtPct(m.uptime_24h) }}</span>
+              </template>
+              <template v-else>
+                <span v-for="s in slowPhases(m)" :key="s.label" class="degraded">
+                  {{ s.label }} {{ fmtMs(s.value) }} <span class="muted">(seuil {{ fmtMs(s.limit) }})</span>
+                </span>
+                <span class="muted">Total {{ fmtMs(m.last_check?.total_ms) }}. p95 24 h : {{ fmtMs(m.p95_total_24h) }}</span>
+              </template>
+              <span class="muted">Dernière requête {{ fmtAgo(m.last_check?.checked_at, now) }}</span>
+            </li>
+          </ul>
+          <p v-if="items && items.length > MAX" class="muted more">+ {{ items.length - MAX }} autres : ouvrez le domaine pour tout voir.</p>
+        </div>
+      </Teleport>
+    </ClientOnly>
+  </span>
+</template>
+
+<style scoped>
+.issue.on { cursor: help; text-decoration: underline dotted; text-underline-offset: 4px; }
+.issue.on.down { color: var(--down); font-weight: 600; }
+.issue.on.degraded { color: var(--degraded); font-weight: 600; }
+.issue:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.pop {
+  position: fixed; z-index: 50; width: 340px; padding: 12px 14px; text-align: left; font-weight: 400; font-size: var(--step--1);
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); pointer-events: none;
+}
+.pop.above { transform: translateY(-100%); }
+.pop-title { margin: 0 0 8px; font-weight: 650; font-size: var(--step-0); }
+.pop ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pop li { display: grid; gap: 1px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.pop li:first-child { padding-top: 0; border-top: 0; }
+.url { color: var(--ink-2); overflow-wrap: anywhere; }
+.down { color: var(--down); font-weight: 600; }
+.degraded { color: var(--degraded); font-weight: 600; }
+.muted { color: var(--ink-2); font-weight: 400; }
+.more { margin: 8px 0 0; }
+</style>

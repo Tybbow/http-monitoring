@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # Mémoire du conteneur (DB_MEMORY, ex. 512m, 2g). PostgreSQL est réglé d'après cette valeur : voir db/tune.sh.
+    mem_limit: ${DB_MEMORY:-1g}
+    shm_size: 256mb               # mémoire partagée des requêtes parallèles (64 Mo par défaut)
+    entrypoint: ["/tune.sh"]
+    environment:
+      POSTGRES_USER: monitoring
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      POSTGRES_DB: monitoring
+    ports:
+      - "127.0.0.1:5432:5432"   # local uniquement (développement) ; retirer en production
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/tune.sh:/tune.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitoring"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
+      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    ports:
+      - "${API_PORT:-8080}:8080"
+
+  checker:
+    build: { context: ., target: checker }
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
+      DNS_SERVER: ${DNS_SERVER:-cloudflare}   # cloudflare (1.1.1.1) ou google (8.8.8.8) ; vide = DNS du système
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      # La clé reste côté serveur Nuxt : le navigateur ne la voit jamais.
+      NUXT_API_BASE: http://api:8080
+      NUXT_API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  pgdata:

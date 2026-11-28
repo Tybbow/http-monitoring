@@ -1,0 +1,151 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"monitoring/internal/db"
+	"monitoring/internal/model"
+	"monitoring/internal/probe"
+)
+
+// Scheduler garde une goroutine par monitor actif et la redémarre
+// quand la configuration change en base (comparaison sur updated_at).
+type Scheduler struct {
+	store     *db.Store
+	syncEvery time.Duration
+	retention time.Duration
+
+	wg      sync.WaitGroup
+	running map[int64]*job
+}
+
+type job struct {
+	monitor model.Monitor
+	cancel  context.CancelFunc
+}
+
+func NewScheduler(s *db.Store, syncEvery, retention time.Duration) *Scheduler {
+	return &Scheduler{store: s, syncEvery: syncEvery, retention: retention, running: map[int64]*job{}}
+}
+
+func (s *Scheduler) Run(ctx context.Context) {
+	s.sync(ctx)
+	s.purge(ctx)
+
+	syncT := time.NewTicker(s.syncEvery)
+	purgeT := time.NewTicker(time.Hour)
+	defer syncT.Stop()
+	defer purgeT.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			for _, j := range s.running {
+				j.cancel()
+			}
+			s.wg.Wait()
+			return
+		case <-syncT.C:
+			s.sync(ctx)
+		case <-purgeT.C:
+			s.purge(ctx)
+		}
+	}
+}
+
+func (s *Scheduler) sync(ctx context.Context) {
+	monitors, err := s.store.ListEnabledMonitors(ctx)
+	if err != nil {
+		slog.Error("lecture des monitors", "err", err)
+		return
+	}
+	seen := map[int64]bool{}
+	for _, m := range monitors {
+		seen[m.ID] = true
+		if j, ok := s.running[m.ID]; ok {
+			if j.monitor.UpdatedAt.Equal(m.UpdatedAt) {
+				continue
+			}
+			slog.Info("monitor modifié, redémarrage", "id", m.ID, "name", m.Name)
+			j.cancel()
+		} else {
+			slog.Info("monitor démarré", "id", m.ID, "name", m.Name, "interval", m.Interval())
+		}
+		s.start(ctx, m)
+	}
+	for id, j := range s.running {
+		if !seen[id] {
+			slog.Info("monitor arrêté", "id", id, "name", j.monitor.Name)
+			j.cancel()
+			delete(s.running, id)
+			// Plus de checks : l'incident ouvert ne pourrait jamais se fermer (URL en pause).
+			if inc, err := s.store.OpenIncident(ctx, id); err == nil && inc != nil {
+				_ = s.store.ResolveIncident(ctx, inc.ID, time.Now())
+			}
+		}
+	}
+}
+
+func (s *Scheduler) start(parent context.Context, m model.Monitor) {
+	ctx, cancel := context.WithCancel(parent)
+	s.running[m.ID] = &job{monitor: m, cancel: cancel}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.loop(ctx, m)
+	}()
+}
+
+func (s *Scheduler) loop(ctx context.Context, m model.Monitor) {
+	// Décalage initial pseudo-aléatoire pour étaler les checks dans le temps.
+	jitter := time.Duration(m.ID%10) * 200 * time.Millisecond
+	select {
+	case <-time.After(jitter):
+	case <-ctx.Done():
+		return
+	}
+
+	t := time.NewTicker(m.Interval())
+	defer t.Stop()
+	for {
+		s.check(ctx, m)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
+	c := probe.Run(ctx, m)
+	if ctx.Err() != nil { // arrêt en cours : résultat non fiable
+		return
+	}
+	// Contexte dédié : l'écriture ne doit pas être annulée par un changement de config.
+	wctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.store.InsertCheck(wctx, &c); err != nil {
+		slog.Error("écriture du check", "monitor", m.Name, "err", err)
+		return
+	}
+	slog.Info("check", "monitor", m.Name, "ok", c.Success, "status", c.StatusCode,
+		"total_ms", round(c.TotalMs), "dl_ms", round(c.DownloadMs), "err", c.Error)
+	s.trackIncident(wctx, m, c)
+}
+
+func (s *Scheduler) purge(ctx context.Context) {
+	n, err := s.store.PurgeChecks(ctx, s.retention)
+	if err != nil {
+		slog.Error("purge", "err", err)
+		return
+	}
+	if n > 0 {
+		slog.Info("purge des anciens checks", "supprimés", n)
+	}
+}
+
+func round(f float64) float64 { return float64(int(f*100)) / 100 }

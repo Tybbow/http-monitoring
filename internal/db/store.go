@@ -1,0 +1,151 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/url"
+	"strings"
+	"time"
+
+	"monitoring/internal/model"
+)
+
+type Store struct{ DB *sql.DB }
+
+func NewStore(d *sql.DB) *Store { return &Store{DB: d} }
+
+const monitorCols = `m.id, m.domain_id, d.name, m.name, m.url, m.method, m.headers, m.body,
+	m.interval_seconds, m.timeout_seconds, m.expected_status, m.expected_body, m.max_body_bytes,
+	m.follow_redirects, m.enabled, m.alert_enabled, m.failure_threshold,
+	m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms,
+	m.created_at, m.updated_at`
+
+const monitorFrom = ` FROM monitors m JOIN domains d ON d.id = m.domain_id`
+
+func scanMonitor(sc interface{ Scan(...any) error }) (model.Monitor, error) {
+	var (
+		m       model.Monitor
+		headers []byte
+	)
+	err := sc.Scan(&m.ID, &m.DomainID, &m.Domain, &m.Name, &m.URL, &m.Method, &headers, &m.Body,
+		&m.IntervalSeconds, &m.TimeoutSeconds, &m.ExpectedStatus, &m.ExpectedBody, &m.MaxBodyBytes,
+		&m.FollowRedirects, &m.Enabled, &m.AlertEnabled, &m.FailureThreshold,
+		&m.MaxDNSMs, &m.MaxConnectMs, &m.MaxTLSMs, &m.MaxTTFBMs, &m.MaxDownloadMs, &m.MaxTotalMs,
+		&m.CreatedAt, &m.UpdatedAt)
+	if err != nil {
+		return m, err
+	}
+	m.Headers = map[string]string{}
+	_ = json.Unmarshal(headers, &m.Headers)
+	return m, nil
+}
+
+// ListEnabledMonitors retourne les monitors actifs (utilisé par le checker).
+func (s *Store) ListEnabledMonitors(ctx context.Context) ([]model.Monitor, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+monitorCols+monitorFrom+` WHERE m.enabled ORDER BY m.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Monitor
+	for rows.Next() {
+		m, err := scanMonitor(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// DomainOf extrait le nom de domaine (hôte, sans port) d'une URL.
+func DomainOf(rawURL string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", &url.Error{Op: "parse", URL: rawURL, Err: errString("schéma http ou https requis")}
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "" {
+		return "", &url.Error{Op: "parse", URL: rawURL, Err: errString("hôte manquant")}
+	}
+	return h, nil
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+// CreateMonitor insère un monitor ; le domaine est créé automatiquement
+// à partir de l'URL s'il n'existe pas.
+func (s *Store) CreateMonitor(ctx context.Context, m *model.Monitor) error {
+	domain, err := DomainOf(m.URL)
+	if err != nil {
+		return err
+	}
+	if m.Method == "" {
+		m.Method = "GET"
+	}
+	if m.IntervalSeconds == 0 {
+		m.IntervalSeconds = 300
+	}
+	if m.FailureThreshold == 0 {
+		m.FailureThreshold = 3
+	}
+	if m.TimeoutSeconds == 0 {
+		m.TimeoutSeconds = 10
+	}
+	if m.MaxBodyBytes == 0 {
+		m.MaxBodyBytes = 10 << 20
+	}
+	headers := []byte("{}")
+	if m.Headers != nil {
+		headers, _ = json.Marshal(m.Headers)
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if m.DomainID, err = upsertDomain(ctx, tx, domain); err != nil {
+		return err
+	}
+	m.Domain = domain
+	err = tx.QueryRowContext(ctx, `INSERT INTO monitors
+		(domain_id,name,url,method,headers,body,interval_seconds,timeout_seconds,expected_status,expected_body,
+		 max_body_bytes,follow_redirects,enabled,alert_enabled,failure_threshold,
+		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+		RETURNING id, created_at, updated_at`,
+		m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds, m.TimeoutSeconds,
+		m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes, m.FollowRedirects, m.Enabled,
+		m.AlertEnabled, m.FailureThreshold,
+		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// InsertCheck enregistre le résultat d'un check.
+func (s *Store) InsertCheck(ctx context.Context, c *model.Check) error {
+	return s.DB.QueryRowContext(ctx, `INSERT INTO checks
+		(monitor_id,checked_at,success,status_code,error,dns_ms,connect_ms,tls_ms,ttfb_ms,download_ms,total_ms,size_bytes,tls_expiry,ip,dns_server)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+		c.MonitorID, c.CheckedAt, c.Success, c.StatusCode, c.Error,
+		c.DNSMs, c.ConnectMs, c.TLSMs, c.TTFBMs, c.DownloadMs, c.TotalMs, c.SizeBytes, c.TLSExpiry, c.IP, c.DNSServer).Scan(&c.ID)
+}
+
+// PurgeChecks supprime les checks plus anciens que `olderThan`.
+func (s *Store) PurgeChecks(ctx context.Context, olderThan time.Duration) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM checks WHERE checked_at < $1`, time.Now().Add(-olderThan))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

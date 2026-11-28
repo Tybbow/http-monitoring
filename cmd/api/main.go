@@ -1,0 +1,70 @@
+// API : expose les données de monitoring en JSON.
+//
+//	API_KEY=secret api -addr :8080 -db postgres://user:pass@host/db
+package main
+
+import (
+	"context"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"monitoring/internal/db"
+	"monitoring/internal/httpapi"
+)
+
+func main() {
+	var (
+		addr = flag.String("addr", envOr("API_ADDR", ":8080"), "adresse d'écoute")
+		dsn  = flag.String("db", envOr("DATABASE_URL", "postgres://monitoring:monitoring@localhost:5432/monitoring?sslmode=disable"), "URL de connexion PostgreSQL")
+		cors = flag.String("cors-origin", envOr("CORS_ORIGIN", "*"), "origine autorisée par CORS ('' pour désactiver)")
+	)
+	flag.Parse()
+
+	apiKey := os.Getenv("API_KEY") // uniquement par variable d'environnement (visible sinon dans `ps`)
+	if apiKey == "" {
+		slog.Error("la variable d'environnement API_KEY est obligatoire")
+		os.Exit(1)
+	}
+
+	conn, err := db.Open(*dsn)
+	if err != nil {
+		slog.Error("base de données", "err", err)
+		os.Exit(1)
+	}
+	defer conn.Close()
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           httpapi.New(db.NewStore(conn), apiKey, *cors).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      90 * time.Second, // > durée max d'un /api/probe
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+
+	slog.Info("API démarrée", "addr", *addr)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		slog.Error("serveur", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("API arrêtée")
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

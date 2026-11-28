@@ -1,0 +1,625 @@
+<script setup lang="ts">
+// Documentation de l'outil : fonctionnement, mesures, lecture des écrans et gestion des URL.
+// Page statique : aucun appel à l'API.
+import type { Check, Monitor } from '~/utils/types'
+import { API_SCRIPTS, LANGS, type Lang } from '~/utils/apiScripts'
+
+useHead({ title: 'Documentation · Monitoring' })
+
+const SECTIONS = [
+  { id: 'fonctionnement', label: 'Fonctionnement' },
+  { id: 'etats', label: 'États' },
+  { id: 'requete', label: 'Une requête, phase par phase' },
+  { id: 'reussite', label: 'Réussite ou échec' },
+  { id: 'indicateurs', label: 'Indicateurs' },
+  { id: 'graphiques', label: 'Graphiques' },
+  { id: 'incidents', label: 'Seuils et incidents' },
+  { id: 'gestion', label: 'Gérer les URL' },
+  { id: 'api', label: 'API' },
+  { id: 'donnees', label: 'Données et accès' },
+]
+
+// Requête d'exemple pour la cascade : le TTFB dépasse son seuil de 100 ms.
+const exampleCheck = {
+  dns_ms: 18, connect_ms: 22, tls_ms: 41, ttfb_ms: 132, download_ms: 35, total_ms: 250,
+} as Check
+const exampleMonitor = {
+  max_dns_ms: null, max_connect_ms: null, max_tls_ms: null, max_ttfb_ms: 100, max_download_ms: null, max_total_ms: null,
+} as unknown as Monitor
+
+const STATES = [
+  { status: 'up', rule: 'La dernière requête a réussi.' },
+  { status: 'degraded', rule: 'Les N dernières requêtes ont réussi, mais chacune a dépassé au moins un seuil de temps. N se règle par URL (3 par défaut).' },
+  { status: 'down', rule: 'La dernière requête a échoué. Un seul échec suffit pour cet état ; l\'incident, lui, attend N échecs de suite.' },
+  { status: 'nodata', rule: 'Aucune requête depuis plus de deux fois la fréquence, plus le délai maximum, plus 30 s. Le checker est probablement arrêté.' },
+  { status: 'paused', rule: 'L\'URL a été mise en pause : plus aucune requête n\'est envoyée.' },
+] as const
+
+// ---- API ----
+const lang = ref<Lang>('curl')
+const origin = ref('http://localhost:3000') // remplacé par l'adresse réelle une fois dans le navigateur
+onMounted(() => { origin.value = location.origin })
+const code = (c: Record<Lang, string>) => c[lang.value].replaceAll('http://localhost:3000', origin.value)
+const copied = ref('')
+async function copy(id: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = id
+    setTimeout(() => { if (copied.value === id) copied.value = '' }, 1500)
+  } catch { /* presse-papiers indisponible (page non sécurisée) : le code reste sélectionnable */ }
+}
+
+const RANGES_DOC = [
+  { value: '24h', role: 'Les dernières 24 heures, jusqu\'à maintenant (valeur par défaut).' },
+  { value: 'yesterday', role: 'Hier, de minuit à minuit.' },
+  { value: 'week', role: 'La semaine en cours : depuis lundi minuit jusqu\'à maintenant.' },
+  { value: '1h, 7d, 90m…', role: 'Toute durée écoulée jusqu\'à maintenant : minutes (90m), heures (12h) ou jours (45d), 90 jours au plus.' },
+]
+
+const READS = [
+  { path: '/api/overview', params: '', role: 'Vue d\'ensemble : nombre de domaines et d\'URL, état global, incidents ouverts, disponibilité 24 h.' },
+  { path: '/api/domains', params: '', role: 'Tous les domaines avec état, compteurs (en ligne, lent, en panne…), disponibilité et p95 sur 24 h.' },
+  { path: '/api/domains/{id}', params: '', role: 'Un domaine et la liste de ses URL (champ urls).' },
+  { path: '/api/domains/series', params: 'range, tz, points', role: 'Historique (tranches de temps) de tous les domaines.' },
+  { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
+  { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h.' },
+  { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
+  { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
+  { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json).' },
+  { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max.' },
+  { path: '/api/monitors/{id}/series', params: 'range, tz, points', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max.' },
+  { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
+  { path: '/api/monitors/{id}/alert', params: '', role: 'Réglages d\'alerte de l\'URL.' },
+  { path: '/api/incidents', params: 'status, domain_id, monitor_id, range, tz, limit', role: 'Incidents (panne ou lenteur).' },
+]
+const WRITES = [
+  { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
+  { call: 'POST /api/monitors', role: 'Ajoute une URL. Corps JSON : url (obligatoire), name, method, interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
+  { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause).' },
+  { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
+]
+const FIELDS = [
+  { name: 'status', role: 'up, degraded, down, nodata ou paused (voir États).' },
+  { name: 'uptime_24h', role: 'Disponibilité sur 24 h, en %. null s\'il n\'y a aucune requête.' },
+  { name: 'p95_total_24h', role: 'p95 du temps total sur 24 h, en ms.' },
+  { name: 'violations', role: 'Phases au-delà de leur seuil sur la dernière requête (dns, connect, tls, ttfb, download, total).' },
+  { name: 'last_check', role: 'Dernière requête : success, status_code, error, dns_ms, connect_ms, tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server.' },
+]
+
+const PARAMS = [
+  { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
+  { name: 'vue', where: 'Domaines', values: 'liste, grille', role: 'Affichage de la liste des domaines' },
+  { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
+  { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
+  { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
+]
+</script>
+
+<template>
+  <div>
+    <header class="intro">
+      <h1 class="headline">Documentation</h1>
+      <p class="lead muted">
+        Ce que mesure l'outil, comment lire chaque écran et comment gérer les URL surveillées.
+      </p>
+    </header>
+
+    <div class="doc">
+      <nav class="toc" aria-label="Sommaire">
+        <ul>
+          <li v-for="s in SECTIONS" :key="s.id"><a :href="`#${s.id}`">{{ s.label }}</a></li>
+        </ul>
+      </nav>
+
+      <article class="prose">
+        <!-- ------------------------------------------------------------------ -->
+        <section id="fonctionnement">
+          <h2>Fonctionnement</h2>
+          <p>
+            L'outil interroge des URL à intervalle régulier et chronomètre chaque étape de la réponse.
+            Quatre services travaillent ensemble.
+          </p>
+          <dl class="defs">
+            <dt>Checker</dt>
+            <dd>Envoie les requêtes à la fréquence de chaque URL, mesure les phases, enregistre le résultat et ouvre ou ferme les incidents.</dd>
+            <dt>Base de données</dt>
+            <dd>PostgreSQL. Conserve chaque requête pendant 30 jours.</dd>
+            <dt>API</dt>
+            <dd>Calcule les états, les statistiques et les courbes à partir de la base.</dd>
+            <dt>Interface</dt>
+            <dd>Affiche ces données et les actualise toutes les 30 secondes.</dd>
+          </dl>
+
+          <h3>Domaines et URL</h3>
+          <p>
+            Chaque URL surveillée appartient à un domaine, déduit de son nom d'hôte :
+            <code>www.example.com</code> et <code>api.example.com</code> sont deux domaines distincts.
+            Un domaine apparaît avec sa première URL et disparaît avec sa dernière.
+          </p>
+
+          <h3>Les pages</h3>
+          <dl class="defs">
+            <dt>Domaines</dt>
+            <dd>
+              Tous les domaines, en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
+              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées.
+            </dd>
+            <dt>Domaine</dt>
+            <dd>Chaque URL du domaine avec le détail de sa dernière requête, et la latence p95 des URL comparées sur un même graphique.</dd>
+            <dt>URL</dt>
+            <dd>
+              Indicateurs, latence par phase, dernière requête, configuration, erreurs, taille de la réponse
+              et journal des requêtes, avec export CSV.
+            </dd>
+            <dt>Incidents</dt>
+            <dd>Pannes et lenteurs, filtrables par état, par domaine et par période.</dd>
+          </dl>
+
+          <h3>Période et actualisation</h3>
+          <p>
+            Le sélecteur en haut de page (1 h à 30 j) s'applique aux graphiques, aux historiques, aux indicateurs
+            de la page URL et à la liste des incidents. Les colonnes marquées « 24 h » restent calculées sur
+            les dernières 24 heures, quelle que soit la période choisie.
+          </p>
+          <p>
+            Les données se rafraîchissent toutes les 30 secondes. Cliquer sur « Mis à jour il y a… » suspend
+            l'actualisation ; cliquer de nouveau la relance.
+          </p>
+
+          <h3>Liens directs</h3>
+          <p>
+            Les filtres sont repris dans l'adresse de la page : un lien copié rouvre exactement le même affichage.
+            Par exemple <code>/?vue=grille&amp;domaine=wiki&amp;range=7d</code> ou <code>/incidents?status=all</code>.
+          </p>
+          <div class="table-scroll">
+            <table class="grid-table params">
+              <thead><tr><th>Paramètre</th><th>Page</th><th>Valeurs</th><th>Effet</th></tr></thead>
+              <tbody>
+                <tr v-for="p in PARAMS" :key="p.name + p.where">
+                  <td><code>{{ p.name }}</code></td><td>{{ p.where }}</td><td class="muted">{{ p.values }}</td><td>{{ p.role }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="etats">
+          <h2>États</h2>
+          <p>Chaque URL est dans l'un de ces cinq états, recalculé à chaque requête.</p>
+          <ul class="states">
+            <li v-for="s in STATES" :key="s.status">
+              <StatusDot :status="s.status" label />
+              <span>{{ s.rule }}</span>
+            </li>
+          </ul>
+          <p>
+            Un domaine prend l'état le plus grave de ses URL. Il n'est « en pause » que si toutes ses URL le sont.
+          </p>
+
+          <h3>Barres d'historique</h3>
+          <p>
+            Chaque barre représente une tranche de temps. Survoler une barre affiche l'heure et le nombre de requêtes.
+          </p>
+          <ul class="swatches">
+            <li><span class="sw" style="background: var(--down)" aria-hidden="true" />Au moins une requête en échec</li>
+            <li><span class="sw" style="background: var(--degraded)" aria-hidden="true" />Au moins une requête au-delà d'un seuil</li>
+            <li><span class="sw" style="background: var(--up)" aria-hidden="true" />Toutes les requêtes normales</li>
+            <li><span class="sw" style="background: var(--nodata-soft)" aria-hidden="true" />Aucune requête</li>
+          </ul>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="requete">
+          <h2>Une requête, phase par phase</h2>
+          <p>
+            Une requête HTTPS passe par cinq étapes successives. L'outil mesure chacune séparément : c'est ce
+            qui permet de savoir si la lenteur vient du réseau, du chiffrement ou du serveur.
+          </p>
+          <figure class="example">
+            <Waterfall :check="exampleCheck" :monitor="exampleMonitor" />
+            <figcaption class="muted">Exemple : seul le TTFB dépasse son seuil de 100 ms, le serveur met trop de temps à répondre.</figcaption>
+          </figure>
+
+          <ol class="phases">
+            <li v-for="p in PHASES" :key="p.key">
+              <span class="phase-name"><span class="sw" :style="{ background: p.color }" aria-hidden="true" />{{ p.label }}</span>
+              <span v-if="p.key === 'dns'">
+                Traduction du nom de domaine en adresse IP, auprès du serveur DNS configuré (Cloudflare 1.1.1.1 ou Google 8.8.8.8).
+                Une valeur élevée désigne le serveur DNS ou la configuration de la zone.
+              </span>
+              <span v-else-if="p.key === 'connect'">
+                Ouverture de la connexion TCP (SYN / SYN-ACK). Reflète surtout la distance réseau jusqu'au serveur.
+              </span>
+              <span v-else-if="p.key === 'tls'">
+                Négociation du chiffrement HTTPS ; nulle pour une adresse en HTTP. Augmente avec la charge du serveur
+                ou une chaîne de certificats longue.
+              </span>
+              <span v-else-if="p.key === 'ttfb'">
+                <em>Time To First Byte</em> : de l'envoi de la requête au premier octet reçu. C'est le temps de travail
+                du serveur (application, base de données). La phase la plus souvent en cause.
+              </span>
+              <span v-else>
+                Du premier au dernier octet de la réponse. Dépend de la taille de la page et du débit.
+              </span>
+            </li>
+          </ol>
+          <p>
+            Le <strong>temps total</strong> va du début à la fin de la requête. Chaque requête ouvre une connexion
+            neuve : DNS, connexion et TLS sont donc mesurés à chaque fois, comme pour un premier visiteur.
+            Quand l'URL redirige, DNS, connexion et TLS additionnent tous les sauts ; TTFB et Download concernent la
+            dernière réponse ; le total couvre l'ensemble.
+          </p>
+
+          <h3>Également relevé</h3>
+          <dl class="defs">
+            <dt>Code HTTP</dt><dd>Code de la réponse (200, 301, 404, 503…).</dd>
+            <dt>Taille</dt><dd>Octets reçus, lus jusqu'à 10 Mo au maximum.</dd>
+            <dt>Adresse IP</dt><dd>Adresse du serveur contacté, résolue par le DNS (dernier saut en cas de redirection).</dd>
+            <dt>Serveur DNS</dt><dd>Serveur qui a répondu à la résolution.</dd>
+            <dt>Certificat</dt><dd>Date d'expiration du certificat HTTPS. Affichée en orange à moins de 30 jours, en rouge à moins de 7.</dd>
+          </dl>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="reussite">
+          <h2>Réussite ou échec</h2>
+          <p>Une requête réussit si les trois conditions sont remplies :</p>
+          <ul>
+            <li>la réponse arrive avant le délai maximum de l'URL (10 s par défaut) ;</li>
+            <li>le code HTTP est celui attendu : n'importe quel 2xx ou 3xx par défaut, ou un code précis si l'URL en impose un ;</li>
+            <li>le texte attendu, s'il est défini, figure dans la réponse.</li>
+          </ul>
+          <p>
+            Sinon elle échoue, avec un message qui en donne la raison : <code>statut 503</code>, texte attendu
+            introuvable, délai dépassé, nom de domaine inconnu, connexion refusée, certificat invalide…
+            Les redirections sont suivies (10 au maximum), sauf si l'option est désactivée : un code 3xx compte
+            alors comme une réponse normale.
+          </p>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="indicateurs">
+          <h2>Indicateurs</h2>
+          <p>
+            Les temps ne portent que sur les requêtes réussies : une requête en échec n'a pas de durée significative.
+          </p>
+          <dl class="defs">
+            <dt>Disponibilité</dt>
+            <dd>
+              Part des requêtes réussies. Pour un domaine, c'est la moyenne des disponibilités de ses URL :
+              chaque URL pèse autant, quelle que soit sa fréquence. La disponibilité globale suit la même règle.
+            </dd>
+            <dt>Médiane</dt><dd>La moitié des requêtes est plus rapide, l'autre moitié plus lente.</dd>
+            <dt>Moyenne</dt><dd>Somme des temps divisée par le nombre de requêtes. Un seul pic la tire vers le haut.</dd>
+            <dt>Moyenne tronquée</dt>
+            <dd>
+              Moyenne après avoir écarté les 5 % de requêtes les plus lentes. Elle ignore les pics isolés.
+              En dessous de 20 requêtes, 5 % fait moins d'une requête : elle égale alors la moyenne.
+            </dd>
+            <dt>p95</dt>
+            <dd>
+              95 % des requêtes sont plus rapides que cette valeur. Elle décrit les cas défavorables, ceux que
+              ressent un visiteur sur vingt.
+            </dd>
+            <dt>p99</dt><dd>Seule une requête sur cent est plus lente.</dd>
+            <dt>Minimum, maximum</dt><dd>La requête la plus rapide et la plus lente.</dd>
+            <dt>Échecs</dt><dd>Requêtes en échec sur le nombre total de requêtes de la période.</dd>
+            <dt>Taille de la réponse</dt>
+            <dd>
+              Taille moyenne et sa variation entre le début et la fin de la période. Une chute brutale signale
+              souvent une page d'erreur servie avec un code 200.
+            </dd>
+          </dl>
+          <aside class="note">
+            <p><strong>p95 ou moyenne tronquée ?</strong></p>
+            <p>
+              Sur 100 requêtes, le p95 est la 95<sup>e</sup> plus rapide : une valeur haute, au-dessus de la moyenne.
+              La moyenne tronquée fait la moyenne des 95 plus rapides : elle reste proche de la moyenne, sans les pics.
+              Le premier dit « à quel point ça peut être lent », la seconde « combien de temps ça prend d'habitude ».
+            </p>
+          </aside>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="graphiques">
+          <h2>Graphiques</h2>
+          <dl class="defs">
+            <dt>Tranches</dt>
+            <dd>
+              Sur une période, les requêtes sont regroupées en tranches de durée ronde (1 min, 5 min, 1 h…) pour
+              afficher environ 120 points. Une tranche n'est jamais plus courte que la fréquence de l'URL.
+            </dd>
+            <dt>Minimum, Moyenne, Maximum</dt>
+            <dd>
+              Moyenne affiche les phases empilées, en aires. Minimum et Maximum tracent le temps total de la
+              requête la plus rapide et la plus lente de chaque tranche. Les trois se combinent.
+            </dd>
+            <dt>p95 et moyenne tronquée</dt>
+            <dd>
+              Tracés seulement quand chaque tranche contient assez de requêtes : période de 24 h ou plus, URL
+              vérifiée au moins une fois par minute, et pas quand Minimum et Maximum sont affichés ensemble.
+            </dd>
+            <dt>Données brutes</dt>
+            <dd>
+              De 1 h à 24 h : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne et Maximum
+              sont alors désactivés. Une requête en échec laisse un trou dans la courbe.
+            </dd>
+            <dt>Légende</dt>
+            <dd>
+              Survoler un élément le met en avant. Cliquer n'affiche plus que lui ; cliquer sur d'autres les
+              ajoute, cliquer de nouveau les retire. Le comportement est le même sur la page d'un domaine.
+            </dd>
+            <dt>Ligne orange</dt><dd>Seuil du temps total, s'il est défini.</dd>
+          </dl>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="incidents">
+          <h2>Seuils et incidents</h2>
+          <p>
+            Chaque URL peut avoir un temps maximum par phase et pour le total. Un seuil laissé vide n'est pas
+            surveillé. Le réglage « incident après N vérifications de suite » évite de réagir à un échec ou à un ralentissement isolé.
+          </p>
+          <dl class="defs">
+            <dt>Panne</dt><dd>S'ouvre après N échecs de suite. Se ferme à la première réussite.</dd>
+            <dt>Lenteur</dt><dd>S'ouvre après N requêtes réussies de suite au-delà d'un seuil. Se ferme à la première requête normale.</dd>
+          </dl>
+          <p>
+            Le début d'un incident est l'heure de la première requête de la série. Une URL n'a qu'un incident
+            ouvert à la fois, et aucun si ses alertes sont désactivées. Mettre une URL en pause ferme son
+            incident en cours.
+          </p>
+          <p>
+            Les notifications (Discord, webhook…) ne sont pas encore envoyées : la page Incidents est pour
+            l'instant le seul endroit où les consulter.
+          </p>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="gestion">
+          <h2>Gérer les URL</h2>
+          <dl class="defs">
+            <dt>Ajouter</dt>
+            <dd>
+              Bouton « Ajouter une URL » sur la page Domaines, ou sur la page d'un domaine pour préremplir son adresse.
+              « Tester sans enregistrer » envoie une vraie requête et compare ses phases aux seuils saisis : pratique
+              pour choisir des seuils réalistes.
+            </dd>
+            <dt>Modifier</dt>
+            <dd>Sur la page de l'URL : texte attendu, activation des alertes, nombre de vérifications et seuils.</dd>
+            <dt>Mettre en pause</dt>
+            <dd>Les requêtes s'arrêtent dans les 10 secondes, l'historique est conservé. « Reprendre » relance la surveillance.</dd>
+            <dt>Supprimer</dt>
+            <dd>
+              Définitif, après confirmation : l'URL, toutes ses requêtes et ses incidents. Le domaine est supprimé
+              avec sa dernière URL.
+            </dd>
+            <dt>Exporter</dt>
+            <dd>
+              Journal des requêtes de la dernière heure, des 6 ou des 24 dernières heures, en CSV : heure (UTC),
+              réussite, code, erreur, temps de chaque phase et total en ms, taille en octets, IP et serveur DNS.
+            </dd>
+          </dl>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="api">
+          <h2>API</h2>
+          <p>
+            L'interface lit ses données dans une API JSON, accessible à la même adresse qu'elle, sous
+            <code>/api/</code>. Les mêmes appels servent à interroger les données depuis un script ou un autre outil.
+          </p>
+          <dl class="defs">
+            <dt>Adresse</dt><dd><code>{{ origin }}/api/…</code> : celle de l'interface, port 3000.</dd>
+            <dt>Authentification</dt><dd>Aucune. Pas de clé à fournir : toute personne qui atteint l'interface atteint aussi l'API.</dd>
+            <dt>Format</dt>
+            <dd>
+              JSON. Durées en millisecondes, tailles en octets, pourcentages de 0 à 100, dates au format
+              ISO 8601 en UTC (<code>2026-11-28T02:49:57Z</code>).
+            </dd>
+            <dt>Période</dt><dd>Paramètre <code>range</code>, voir « Choisir la période » ci-dessous.</dd>
+            <dt>Erreurs</dt>
+            <dd>Code HTTP 400 (paramètre invalide), 404 (introuvable) ou 502 (API indisponible), avec un message dans <code>statusMessage</code>.</dd>
+          </dl>
+
+          <h3>Choisir la période</h3>
+          <p>Le paramètre <code>range</code> s'utilise de la même façon sur tous les appels qui portent sur une période.</p>
+          <div class="table-scroll">
+            <table class="grid-table params">
+              <thead><tr><th>Valeur</th><th>Période</th></tr></thead>
+              <tbody>
+                <tr v-for="r in RANGES_DOC" :key="r.value">
+                  <td class="nowrap"><code>{{ r.value }}</code></td><td>{{ r.role }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="after">
+            « Hier » et « semaine » se calculent dans un fuseau horaire : ajoute <code>tz=Europe/Paris</code>
+            (nom IANA ; UTC par défaut). Sans cela, « hier » va de minuit à minuit UTC, soit 1 h ou 2 h de
+            décalage avec l'heure française. Les bornes sont <code>from</code> incluse et <code>to</code> exclue.
+          </p>
+          <p class="after">
+            Les stats, la série, les erreurs, le journal, l'export et les incidents acceptent ces valeurs.
+            <code>range</code> ne se combine pas avec <code>from</code> et <code>to</code> sur le journal
+            (<code>/checks</code>). Pour les incidents, une période retient ceux qui étaient actifs pendant ce temps,
+            y compris un incident commencé plus tôt et toujours ouvert.
+          </p>
+          <pre class="inline-code" tabindex="0"><code>{{ origin }}/api/monitors/34/stats?range=yesterday&amp;tz=Europe/Paris
+{{ origin }}/api/monitors/34/checks?range=week&amp;tz=Europe/Paris&amp;limit=1000
+{{ origin }}/api/incidents?range=yesterday&amp;tz=Europe/Paris</code></pre>
+
+          <h3>Lecture</h3>
+          <p>Tous ces appels sont des GET.</p>
+          <div class="table-scroll">
+            <table class="grid-table params">
+              <thead><tr><th>Appel</th><th>Paramètres</th><th>Renvoie</th></tr></thead>
+              <tbody>
+                <tr v-for="r in READS" :key="r.path">
+                  <td class="nowrap"><code>{{ r.path }}</code></td>
+                  <td class="muted">{{ r.params || '—' }}</td>
+                  <td>{{ r.role }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="after">
+            <code>/checks</code> est paginé : <code>limit</code> vaut 100 par défaut, 1000 au maximum, et
+            <code>before</code> (date de la dernière requête reçue) donne la page suivante. Pour récupérer toute une
+            période sans paginer, utilise <code>/export</code>, qui parcourt la base à ta place. <code>points</code> fixe
+            le nombre approximatif de tranches d'une série (120 par défaut, 500 au maximum).
+          </p>
+
+          <h3>Champs principaux</h3>
+          <dl class="defs">
+            <template v-for="f in FIELDS" :key="f.name">
+              <dt><code>{{ f.name }}</code></dt><dd>{{ f.role }}</dd>
+            </template>
+          </dl>
+
+          <h3>Écriture</h3>
+          <div class="table-scroll">
+            <table class="grid-table params">
+              <thead><tr><th>Appel</th><th>Effet</th></tr></thead>
+              <tbody>
+                <tr v-for="w in WRITES" :key="w.call">
+                  <td class="nowrap"><code>{{ w.call }}</code></td><td>{{ w.role }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="after">
+            Seuls ces appels d'écriture sont acceptés à cette adresse ; les autres reçoivent une erreur 405.
+          </p>
+
+          <h3>Scripts d'exemple</h3>
+          <p>
+            Trois scripts courts, dans le langage de ton choix. Pour changer de période, modifie la variable
+            <code>PERIODE</code> du script d'export. Ils n'utilisent que des outils déjà présents :
+            curl avec jq, Python sans module à installer, PowerShell avec <code>Invoke-RestMethod</code>.
+          </p>
+          <div class="langs" role="group" aria-label="Langage des exemples">
+            <button v-for="l in LANGS" :key="l.value" type="button" :aria-pressed="lang === l.value" @click="lang = l.value">{{ l.label }}</button>
+          </div>
+          <figure v-for="s in API_SCRIPTS" :key="s.id" class="script">
+            <figcaption>
+              <strong>{{ s.title }}</strong>
+              <span class="muted">{{ s.intro }}</span>
+            </figcaption>
+            <div class="code">
+              <button type="button" class="copy" @click="copy(s.id, code(s.code))">{{ copied === s.id ? 'Copié' : 'Copier' }}</button>
+              <pre tabindex="0"><code>{{ code(s.code) }}</code></pre>
+            </div>
+          </figure>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="donnees">
+          <h2>Données et accès</h2>
+          <p>
+            Les requêtes sont conservées 30 jours, puis supprimées automatiquement chaque heure. Les incidents
+            sont conservés.
+          </p>
+          <p>
+            Le serveur DNS utilisé pour les résolutions se choisit au démarrage du checker, avec la variable
+            <code>DNS_SERVER</code> : <code>cloudflare</code> (par défaut) ou <code>google</code>.
+          </p>
+          <p>
+            L'interface n'a pas de connexion : toute personne qui y accède peut consulter toutes les données
+            (y compris par l'API) et ajouter, modifier, mettre en pause ou supprimer des URL.
+          </p>
+        </section>
+      </article>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.intro { margin: 16px 0 48px; }
+.lead { margin: 12px 0 0; max-width: 60ch; font-size: var(--step-1); }
+
+.doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
+.toc { position: sticky; top: 92px; }
+.toc ul { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 1px solid var(--line); display: grid; gap: 8px; }
+.toc a { color: var(--ink-2); text-decoration: none; font-size: var(--step--1); }
+.toc a:hover { color: var(--ink); }
+
+.prose { max-width: 72ch; }
+.prose section { scroll-margin-top: 84px; padding-bottom: 40px; margin-bottom: 40px; border-bottom: 1px solid var(--line-soft); }
+.prose section:last-child { border-bottom: 0; }
+.prose h2 { font-size: var(--step-3); font-weight: 700; font-stretch: 80%; letter-spacing: -0.005em; margin-bottom: 16px; }
+.prose h3 { font-size: var(--step-1); margin: 32px 0 8px; }
+.prose p { margin: 0 0 14px; line-height: 1.6; }
+.prose ul { margin: 0 0 14px; padding-left: 20px; line-height: 1.6; }
+.prose code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 0.86em;
+  background: var(--surface); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 5px;
+}
+
+/* Définitions : terme à gauche, explication à droite. */
+.defs { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 10px 24px; margin: 0 0 14px; line-height: 1.6; }
+.defs dt { font-weight: 650; }
+.defs dd { margin: 0; color: var(--ink); }
+
+.table-scroll { overflow-x: auto; margin: 4px 0 0; }
+.params td { padding-top: 8px; padding-bottom: 8px; font-size: var(--step--1); }
+
+.prose .states { list-style: none; padding: 0; display: grid; gap: 12px; margin-bottom: 18px; }
+.states li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 16px; align-items: baseline; }
+
+.prose .swatches { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: var(--step--1); color: var(--ink-2); }
+.swatches li, .phase-name { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 14px; height: 10px; border-radius: 2px; flex: none; }
+
+.example { margin: 8px 0 24px; padding: 18px 20px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.example figcaption { margin-top: 12px; font-size: var(--step--1); }
+
+/* Les phases forment une séquence : liste numérotée, nom en couleur de phase. */
+.prose .phases { padding-left: 22px; display: grid; gap: 12px; margin-bottom: 18px; }
+.phases li { padding-left: 4px; }
+.phases li::marker { color: var(--ink-3); font-weight: 600; }
+.phase-name { font-weight: 650; margin-right: 8px; }
+
+.nowrap { white-space: nowrap; }
+.inline-code {
+  margin: 0 0 14px; padding: 12px 16px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; font-size: 0.82rem; line-height: 1.6;
+}
+.inline-code code { background: none; border: 0; padding: 0; font-size: inherit; }
+.prose .after { margin-top: 12px; font-size: var(--step--1); color: var(--ink-2); }
+.langs { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); margin: 4px 0 18px; }
+.langs button {
+  border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);
+  padding: 5px 14px; border-radius: 6px; cursor: pointer;
+}
+.langs button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.langs button:hover:not([aria-pressed='true']) { color: var(--ink); }
+.script { margin: 0 0 24px; }
+.script figcaption { display: grid; gap: 2px; margin-bottom: 8px; }
+.script figcaption span { font-size: var(--step--1); }
+.code { position: relative; }
+.code pre {
+  margin: 0; padding: 14px 16px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; font-size: 0.82rem; line-height: 1.55; tab-size: 4;
+}
+.code pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.copy {
+  position: absolute; top: 8px; right: 8px; z-index: 1; font: inherit; font-size: var(--step--1); color: var(--ink-2);
+  background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+.copy:hover { color: var(--ink); border-color: var(--ink-2); }
+.note { margin: 18px 0 0; padding: 14px 18px; border-left: 3px solid var(--phase-ttfb); background: var(--surface); border-radius: 0 8px 8px 0; }
+.note p:last-child { margin-bottom: 0; }
+
+@media (max-width: 900px) {
+  .doc { grid-template-columns: 1fr; gap: 24px; }
+  .toc { position: static; }
+  .toc ul { display: flex; flex-wrap: wrap; gap: 6px 18px; border-left: 0; padding: 0; }
+}
+@media (max-width: 600px) {
+  .defs, .states li { grid-template-columns: 1fr; gap: 2px; }
+  .defs dd { margin-bottom: 10px; }
+  .prose h2 { font-size: var(--step-2); }
+}
+</style>

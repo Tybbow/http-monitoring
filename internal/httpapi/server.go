@@ -1,0 +1,210 @@
+// Package httpapi expose l'API REST JSON (protégée par une clé dans X-API-Key).
+package httpapi
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"monitoring/internal/db"
+)
+
+type Server struct {
+	store      *db.Store
+	apiKey     string
+	corsOrigin string
+}
+
+func New(store *db.Store, apiKey, corsOrigin string) *Server {
+	return &Server{store: store, apiKey: apiKey, corsOrigin: corsOrigin}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.store.DB.PingContext(r.Context()); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "base de données injoignable")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	mux.HandleFunc("GET /api/overview", s.overview)
+	mux.HandleFunc("POST /api/probe", s.probe)
+
+	mux.HandleFunc("GET /api/domains", s.listDomains)
+	mux.HandleFunc("GET /api/domains/series", s.allDomainsSeries)
+	mux.HandleFunc("GET /api/domains/{id}", s.getDomain)
+	mux.HandleFunc("GET /api/domains/{id}/series", s.domainSeries)
+
+	mux.HandleFunc("GET /api/monitors", s.listMonitors)
+	mux.HandleFunc("POST /api/monitors", s.createMonitor)
+	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
+	mux.HandleFunc("PATCH /api/monitors/{id}", s.patchMonitor)
+	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
+	mux.HandleFunc("GET /api/monitors/{id}/checks", s.listChecks)
+	mux.HandleFunc("GET /api/monitors/{id}/export", s.exportChecks)
+	mux.HandleFunc("GET /api/monitors/{id}/stats", s.monitorStats)
+	mux.HandleFunc("GET /api/monitors/{id}/series", s.monitorSeries)
+	mux.HandleFunc("GET /api/monitors/{id}/errors", s.monitorErrors)
+	mux.HandleFunc("GET /api/monitors/{id}/alert", s.getAlert)
+	mux.HandleFunc("PUT /api/monitors/{id}/alert", s.putAlert)
+
+	mux.HandleFunc("GET /api/incidents", s.listIncidents)
+
+	mux.HandleFunc("GET /api/channels", s.listChannels)
+	mux.HandleFunc("POST /api/channels", s.createChannel)
+	mux.HandleFunc("DELETE /api/channels/{id}", s.deleteChannel)
+
+	return logging(s.cors(s.auth(mux)))
+}
+
+// ---------- middlewares ----------
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			key := r.Header.Get("X-API-Key")
+			if subtle.ConstantTimeCompare([]byte(key), []byte(s.apiKey)) != 1 {
+				writeErr(w, http.StatusUnauthorized, "clé d'API manquante ou invalide (header X-API-Key)")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.corsOrigin != "" {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", s.corsOrigin)
+			h.Set("Access-Control-Allow-Headers", "X-API-Key, Content-Type")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+
+func logging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		slog.Info("requête", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+			"duration", time.Since(start).Round(time.Microsecond))
+	})
+}
+
+// ---------- helpers ----------
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// dbErr traduit une erreur de base en réponse HTTP (le détail interne n'est pas exposé).
+func dbErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeErr(w, http.StatusNotFound, "ressource introuvable")
+	case errors.Is(err, db.ErrInvalid):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	default:
+		slog.Error("erreur base de données", "err", err)
+		writeErr(w, http.StatusInternalServerError, "erreur interne")
+	}
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "identifiant invalide")
+		return 0, false
+	}
+	return id, true
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "corps de requête illisible ou trop volumineux")
+		return nil, false
+	}
+	return raw, true
+}
+
+// decodeStrict remplit v depuis du JSON ; un champ inconnu est refusé (détecte les fautes de frappe).
+func decodeStrict(raw []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return errors.New("JSON invalide: " + err.Error())
+	}
+	if dec.More() {
+		return errors.New("JSON invalide: contenu après l'objet")
+	}
+	return nil
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	raw, ok := readBody(w, r)
+	if !ok {
+		return false
+	}
+	if err := decodeStrict(raw, v); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return false
+	}
+	return true
+}
+
+func queryInt(r *http.Request, key string, def, max int) int {
+	if v, err := strconv.Atoi(r.URL.Query().Get(key)); err == nil && v > 0 {
+		if v > max {
+			return max
+		}
+		return v
+	}
+	return def
+}
+
+// queryID lit un paramètre id optionnel (0 = absent).
+func queryID(w http.ResponseWriter, r *http.Request, key string) (int64, bool) {
+	v := r.URL.Query().Get(key)
+	if v == "" {
+		return 0, true
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "paramètre "+key+" invalide")
+		return 0, false
+	}
+	return id, true
+}

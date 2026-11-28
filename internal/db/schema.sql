@@ -1,0 +1,120 @@
+-- Schéma PostgreSQL. Idempotent : exécuté à chaque démarrage (checker et API).
+
+-- Un domaine = un nom d'hôte (www.example.com, api.example.com…).
+CREATE TABLE IF NOT EXISTS domains (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       TEXT        NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Un monitor = une URL surveillée, rattachée à un domaine.
+CREATE TABLE IF NOT EXISTS monitors (
+    id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    domain_id        BIGINT  NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+    name             TEXT    NOT NULL,
+    url              TEXT    NOT NULL,
+    method           TEXT    NOT NULL DEFAULT 'GET',
+    headers          JSONB   NOT NULL DEFAULT '{}',
+    body             TEXT    NOT NULL DEFAULT '',
+    interval_seconds INTEGER NOT NULL DEFAULT 300 CHECK (interval_seconds >= 5),
+    timeout_seconds  INTEGER NOT NULL DEFAULT 10 CHECK (timeout_seconds > 0),
+    expected_status  INTEGER NOT NULL DEFAULT 0,      -- 0 = tout 2xx/3xx accepté
+    expected_body    TEXT    NOT NULL DEFAULT '',     -- texte à retrouver dans la réponse ('' = pas de test)
+    max_body_bytes   BIGINT  NOT NULL DEFAULT 10485760,
+    follow_redirects BOOLEAN NOT NULL DEFAULT true,
+    enabled          BOOLEAN NOT NULL DEFAULT true,
+    -- Alertes : seuils en ms par phase (NULL = phase non surveillée)
+    alert_enabled     BOOLEAN NOT NULL DEFAULT true,
+    failure_threshold INTEGER NOT NULL DEFAULT 3 CHECK (failure_threshold >= 1),
+    max_dns_ms        DOUBLE PRECISION,
+    max_connect_ms    DOUBLE PRECISION,   -- connexion TCP (SYN / SYN-ACK)
+    max_tls_ms        DOUBLE PRECISION,   -- handshake SSL/TLS
+    max_ttfb_ms       DOUBLE PRECISION,
+    max_download_ms   DOUBLE PRECISION,
+    max_total_ms      DOUBLE PRECISION,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_monitors_domain ON monitors(domain_id);
+
+CREATE TABLE IF NOT EXISTS checks (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    monitor_id  BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    checked_at  TIMESTAMPTZ NOT NULL,
+    success     BOOLEAN     NOT NULL,
+    status_code INTEGER     NOT NULL DEFAULT 0,
+    error       TEXT        NOT NULL DEFAULT '',
+    dns_ms      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    connect_ms  DOUBLE PRECISION NOT NULL DEFAULT 0,
+    tls_ms      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ttfb_ms     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    download_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_ms    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    size_bytes  BIGINT      NOT NULL DEFAULT 0,
+    tls_expiry  TIMESTAMPTZ,
+    ip          TEXT        NOT NULL DEFAULT '',
+    dns_server  TEXT        NOT NULL DEFAULT ''
+);
+-- Index « couvrant » : les calculs sur 24 h (dispo, p95) et les derniers checks se lisent dans l'index
+-- seul, sans toucher à la table (success et total_ms y sont inclus).
+CREATE INDEX IF NOT EXISTS idx_checks_monitor_time ON checks(monitor_id, checked_at DESC) INCLUDE (success, total_ms);
+-- Les checks sont insérés dans l'ordre du temps : un index BRIN (quelques Ko) suffit pour les requêtes
+-- sans monitor (disponibilité globale) et pour la purge des anciens checks.
+CREATE INDEX IF NOT EXISTS idx_checks_time ON checks USING brin(checked_at);
+
+CREATE TABLE IF NOT EXISTS incidents (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    monitor_id  BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    started_at  TIMESTAMPTZ NOT NULL,
+    resolved_at TIMESTAMPTZ,
+    last_error  TEXT        NOT NULL DEFAULT '',
+    kind        TEXT        NOT NULL DEFAULT 'down'   -- down (échecs) ou slow (seuil de temps dépassé)
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_monitor ON incidents(monitor_id, started_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_incidents_one_open ON incidents(monitor_id) WHERE resolved_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS notification_channels (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       TEXT    NOT NULL,
+    type       TEXT    NOT NULL,                      -- webhook, discord, slack, email
+    config     JSONB   NOT NULL DEFAULT '{}',
+    enabled    BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Canaux de notification utilisés par un monitor.
+CREATE TABLE IF NOT EXISTS monitor_channels (
+    monitor_id BIGINT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    channel_id BIGINT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
+    PRIMARY KEY (monitor_id, channel_id)
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_channels_channel ON monitor_channels(channel_id); -- suppression d'un canal
+
+-- Mise à niveau d'une base créée avec une version précédente du schéma.
+ALTER TABLE monitors ALTER COLUMN interval_seconds SET DEFAULT 300;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_body     TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS alert_enabled     BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS failure_threshold INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_dns_ms        DOUBLE PRECISION;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_connect_ms    DOUBLE PRECISION;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_tls_ms        DOUBLE PRECISION;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_ttfb_ms       DOUBLE PRECISION;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_download_ms   DOUBLE PRECISION;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS max_total_ms      DOUBLE PRECISION;
+ALTER TABLE checks   ADD COLUMN IF NOT EXISTS ip                TEXT    NOT NULL DEFAULT '';
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS kind              TEXT    NOT NULL DEFAULT 'down';
+ALTER TABLE checks   ADD COLUMN IF NOT EXISTS dns_server        TEXT    NOT NULL DEFAULT '';
+
+-- Table qui ne fait que grossir : nettoyage et statistiques plus fréquents (2 % de nouvelles lignes au lieu de 20 %).
+-- Les lectures dans l'index seul (voir idx_checks_monitor_time) restent ainsi rapides et le planificateur bien informé.
+ALTER TABLE checks SET (autovacuum_vacuum_insert_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
+
+-- Un index créé avec l'ancienne définition (sans INCLUDE) est remplacé par le nouveau.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+               WHERE c.relname = 'idx_checks_monitor_time' AND i.indnkeyatts = i.indnatts) THEN
+        DROP INDEX idx_checks_monitor_time;
+        CREATE INDEX idx_checks_monitor_time ON checks(monitor_id, checked_at DESC) INCLUDE (success, total_ms);
+    END IF;
+END $$;

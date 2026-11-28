@@ -1,0 +1,134 @@
+// Types des réponses de l'API Go (voir internal/model).
+export type Status = 'up' | 'degraded' | 'down' | 'nodata' | 'paused'
+
+export interface Check {
+  id: number
+  monitor_id: number
+  checked_at: string
+  success: boolean
+  status_code: number
+  error?: string
+  dns_ms: number
+  connect_ms: number
+  tls_ms: number
+  ttfb_ms: number
+  download_ms: number
+  total_ms: number
+  size_bytes: number
+  tls_expiry?: string
+  ip?: string
+  dns_server?: string
+}
+
+export interface Monitor {
+  id: number
+  domain_id: number
+  domain: string
+  name: string
+  url: string
+  method: string
+  headers: Record<string, string>
+  interval_seconds: number
+  timeout_seconds: number
+  expected_status: number
+  expected_body: string
+  max_body_bytes: number
+  follow_redirects: boolean
+  enabled: boolean
+  alert_enabled: boolean
+  failure_threshold: number
+  max_dns_ms: number | null
+  max_connect_ms: number | null
+  max_tls_ms: number | null
+  max_ttfb_ms: number | null
+  max_download_ms: number | null
+  max_total_ms: number | null
+  created_at: string
+  updated_at: string
+  last_check: Check | null
+  status: Status
+  violations: string[]
+  status_since: string | null
+  uptime_24h: number | null
+  p95_total_24h: number | null
+}
+
+export interface Counts { up: number; degraded: number; down: number; nodata: number; paused: number }
+
+export interface DomainSummary {
+  id: number
+  name: string
+  created_at: string
+  monitors: number
+  status: Status
+  counts: Counts
+  open_incidents: number
+  uptime_24h: number | null
+  p95_total_24h: number | null
+  tls_expiry: string | null
+}
+
+export interface DomainDetail extends DomainSummary { urls: Monitor[] }
+
+export interface Overview {
+  domains: number
+  monitors: number
+  status: Status
+  counts: Counts
+  open_incidents: number
+  uptime_24h: number | null
+}
+
+export interface Bucket {
+  t: string
+  checks: number
+  successes: number
+  violations: number
+  avg_dns_ms: number | null
+  avg_connect_ms: number | null
+  avg_tls_ms: number | null
+  avg_ttfb_ms: number | null
+  avg_download_ms: number | null
+  avg_total_ms: number | null
+  p95_total_ms: number | null
+  trim_mean_total_ms: number | null
+  min_total_ms: number | null
+  max_total_ms: number | null
+  avg_size_bytes: number | null
+}
+
+export interface Series { id: number; step_seconds: number; buckets: Bucket[] }
+
+export interface Stats {
+  since: string
+  checks: number
+  successes: number
+  uptime_pct: number | null
+  avg_dns_ms: number | null
+  avg_connect_ms: number | null
+  avg_tls_ms: number | null
+  avg_ttfb_ms: number | null
+  avg_download_ms: number | null
+  avg_total_ms: number | null
+  min_total_ms: number | null
+  p50_total_ms: number | null
+  p95_total_ms: number | null
+  p99_total_ms: number | null
+  trim_mean_total_ms: number | null
+  max_total_ms: number | null
+  avg_size_bytes: number | null
+}
+
+export interface ErrorGroup { error: string; status_code: number; count: number; first: string; last: string }
+
+export interface Incident {
+  id: number
+  monitor_id: number
+  monitor_name: string
+  url: string
+  domain: string
+  started_at: string
+  resolved_at: string | null
+  last_error: string
+  kind: 'down' | 'slow'
+}
