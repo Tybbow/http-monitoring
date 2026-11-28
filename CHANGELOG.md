@@ -5,6 +5,9 @@
 - Interface sombre « Veille » par défaut : bandeau en haut, état global à gauche.
 - Cloche de notifications : derniers incidents, lu / non lu, fenêtre temporaire (rouge pour une panne, jaune pour une lenteur).
 - Historique des domaines : le pas des tranches suit la fréquence de requêtes de chaque domaine et de chaque URL, ce qui supprime les faux « sans données » sur les URL interrogées peu souvent.
+- Requête sans réponse (délai dépassé, connexion qui n'aboutit pas) : on affiche les phases atteintes et celle où ça bloque, au lieu de « sans données ». « Sans données » ne reste que pour un manque réel de requêtes.
+- Disponibilité d'un domaine = celle de sa page d'accueil (chemin `/`) ; sans page d'accueil surveillée, moyenne des URL. La page du domaine affiche aussi la moyenne des URL. API : `uptime_24h` du domaine suit cette règle, nouveaux champs `uptime_source` et `uptime_urls_24h`. La disponibilité globale est la moyenne des sites.
+- Méthodes HTTP limitées à GET et POST (HEAD, PUT, PATCH, DELETE et OPTIONS retirées de l'ajout d'URL et refusées par l'API).
 
 ## 1.0.0
 

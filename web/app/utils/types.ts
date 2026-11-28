@@ -63,7 +63,9 @@ export interface DomainSummary {
   status: Status
   counts: Counts
   open_incidents: number
-  uptime_24h: number | null
+  uptime_24h: number | null // disponibilité du site (page d'accueil)
+  uptime_source: 'home' | 'urls' // « urls » : aucune page d'accueil surveillée, moyenne des URL
+  uptime_urls_24h: number | null // moyenne des disponibilités de toutes les URL
   p95_total_24h: number | null
   tls_expiry: string | null
 }

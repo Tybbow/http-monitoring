@@ -33,7 +33,12 @@ const sublines = computed(() => {
   const d = domain.value
   if (!d) return []
   const lines = [`${plural(d.monitors, 'URL', 'URL')}, ${d.counts.up} en ligne.`]
-  if (d.uptime_24h != null) lines.push(`Disponibilité sur 24 h : ${fmtPct(d.uptime_24h)}`)
+  if (d.uptime_24h != null) {
+    lines.push(d.uptime_source === 'home'
+      ? `Disponibilité du site sur 24 h : ${fmtPct(d.uptime_24h)} (page d'accueil)`
+      : `Disponibilité du site sur 24 h : ${fmtPct(d.uptime_24h)} (aucune page d'accueil surveillée, moyenne des URL)`)
+    if (d.uptime_source === 'home' && d.uptime_urls_24h != null) lines.push(`Disponibilité moyenne des URL sur 24 h : ${fmtPct(d.uptime_urls_24h)}`)
+  }
   if (certDays.value != null) lines.push(`Certificat valable ${certDays.value} j.`)
   if (d.open_incidents) lines.push(`${plural(d.open_incidents, 'incident ouvert', 'incidents ouverts')}.`)
   return lines

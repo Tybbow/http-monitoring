@@ -110,7 +110,9 @@ type DomainSummary struct {
 	Status        string     `json:"status"` // pire état parmi ses URL
 	Counts        Counts     `json:"counts"`
 	OpenIncidents int        `json:"open_incidents"`
-	Uptime24h     *float64   `json:"uptime_24h"` // en %, nil si aucun check
+	Uptime24h     *float64   `json:"uptime_24h"`      // disponibilité du site (page d'accueil), en %, nil si aucun check
+	UptimeSource  string     `json:"uptime_source"`   // "home" (page d'accueil) ou "urls" (aucune page d'accueil surveillée)
+	UptimeURLs24h *float64   `json:"uptime_urls_24h"` // moyenne des disponibilités de toutes les URL
 	P95Total24h   *float64   `json:"p95_total_24h"`
 	TLSExpiry     *time.Time `json:"tls_expiry"` // certificat le plus proche de l'expiration
 }

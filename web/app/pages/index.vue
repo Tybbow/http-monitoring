@@ -31,6 +31,10 @@ const search = computed({
   get: () => (typeof route.query.domaine === 'string' ? route.query.domaine : ''),
   set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined } }) },
 })
+// Infobulle de la disponibilité : d'où vient le chiffre et la moyenne des URL.
+const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
+  ? `Page d'accueil. Moyenne des URL : ${fmtPct(d.uptime_urls_24h)}`
+  : 'Aucune page d\'accueil surveillée : moyenne des URL'
 // Les liens vers les autres pages ne gardent que la période.
 const carry = computed(() => (route.query.range ? { range: route.query.range } : {}))
 const shown = computed(() => {
@@ -85,7 +89,7 @@ function tally(d: DomainSummary) {
               <span class="muted tally">{{ tally(d) }} en ligne</span>
             </div>
             <dl class="figures">
-              <div><dt>Dispo. (24 h)</dt><dd class="num">{{ fmtPct(d.uptime_24h) }}</dd></div>
+              <div><dt>Dispo. (24 h)</dt><dd class="num" :title="uptimeHint(d)">{{ fmtPct(d.uptime_24h) }}</dd></div>
               <div><dt>p95 (24 h)</dt><dd class="num">{{ fmtMs(d.p95_total_24h) }}</dd></div>
               <div><dt>En panne</dt><dd class="num"><DomainIssues :domain-id="d.id" kind="down" :count="d.counts.down" /></dd></div>
               <div><dt>Lente</dt><dd class="num"><DomainIssues :domain-id="d.id" kind="degraded" :count="d.counts.degraded" /></dd></div>
@@ -122,7 +126,7 @@ function tally(d: DomainSummary) {
                   <HistoryStrip v-if="seriesById.get(d.id)" :buckets="seriesById.get(d.id)!.buckets" />
                 </td>
                 <td class="r num">{{ fmtMs(d.p95_total_24h) }}</td>
-                <td class="r num">{{ fmtPct(d.uptime_24h) }}</td>
+                <td class="r num" :title="uptimeHint(d)">{{ fmtPct(d.uptime_24h) }}</td>
                 <td class="r num"><DomainIssues :domain-id="d.id" kind="down" :count="d.counts.down" /></td>
                 <td class="r num"><DomainIssues :domain-id="d.id" kind="degraded" :count="d.counts.degraded" /></td>
               </tr>

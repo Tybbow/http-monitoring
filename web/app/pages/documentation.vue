@@ -74,13 +74,15 @@ const READS = [
 ]
 const WRITES = [
   { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
-  { call: 'POST /api/monitors', role: 'Ajoute une URL. Corps JSON : url (obligatoire), name, method, interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
+  { call: 'POST /api/monitors', role: 'Ajoute une URL. Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
   { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
 ]
 const FIELDS = [
   { name: 'status', role: 'up, degraded, down, nodata ou paused (voir États).' },
-  { name: 'uptime_24h', role: 'Disponibilité sur 24 h, en %. null s\'il n\'y a aucune requête.' },
+  { name: 'uptime_24h', role: 'Disponibilité sur 24 h, en %. null s\'il n\'y a aucune requête. Pour un domaine : disponibilité du site (page d\'accueil).' },
+  { name: 'uptime_source', role: 'Domaine seulement. home : uptime_24h vient de la page d\'accueil ; urls : aucune page d\'accueil surveillée, c\'est la moyenne des URL.' },
+  { name: 'uptime_urls_24h', role: 'Domaine seulement. Moyenne des disponibilités de toutes ses URL, en %.' },
   { name: 'p95_total_24h', role: 'p95 du temps total sur 24 h, en ms.' },
   { name: 'violations', role: 'Phases au-delà de leur seuil sur la dernière requête (dns, connect, tls, ttfb, download, total).' },
   { name: 'last_check', role: 'Dernière requête : success, status_code, error, dns_ms, connect_ms, tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server.' },
@@ -293,8 +295,12 @@ const PARAMS = [
           <dl class="defs">
             <dt>Disponibilité</dt>
             <dd>
-              Part des requêtes réussies. Pour un domaine, c'est la moyenne des disponibilités de ses URL :
-              chaque URL pèse autant, quelle que soit sa fréquence. La disponibilité globale suit la même règle.
+              Part des requêtes réussies. Pour un domaine, deux chiffres : la <strong>disponibilité du site</strong>, celle de sa page
+              d'accueil (l'URL dont le chemin est <code>/</code>), répond à « le site est-il ouvert ? » ; la
+              <strong>disponibilité moyenne des URL</strong> montre l'état de l'ensemble. Une page secondaire en panne baisse
+              la seconde, pas la première : elle apparaît dans les colonnes En panne et Lente. Sans page d'accueil surveillée,
+              le site prend la moyenne des URL, et la page du domaine le précise. Chaque URL pèse autant, quelle que soit sa
+              fréquence. La disponibilité globale (barre de gauche) est la moyenne des disponibilités des sites.
             </dd>
             <dt>Médiane</dt><dd>La moitié des requêtes est plus rapide, l'autre moitié plus lente.</dd>
             <dt>Moyenne</dt><dd>Somme des temps divisée par le nombre de requêtes. Un seul pic la tire vers le haut.</dd>

@@ -182,21 +182,36 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID int64, from, to time
 
 // ---------- domains ----------
 
+// uptimeCTE calcule la disponibilité 24 h de chaque URL (mu), puis de chaque domaine (dm) :
+// home = moyenne des URL dont le chemin est « / » (la page d'accueil), urls = moyenne de toutes les URL.
+// Chaque URL pèse autant, quelle que soit sa fréquence.
+const uptimeCTE = `WITH mu AS (
+		SELECT m.domain_id, m.url ~ '^https?://[^/?#]+/?([?#].*)?$' AS home,
+			100.0 * COUNT(*) FILTER (WHERE ch.success) / COUNT(*) AS uptime
+		FROM checks ch JOIN monitors m ON m.id = ch.monitor_id
+		WHERE ch.checked_at > now() - interval '24 hours'
+		GROUP BY m.id),
+	dm AS (
+		SELECT domain_id, AVG(uptime) FILTER (WHERE home) AS home, AVG(uptime) AS urls
+		FROM mu GROUP BY domain_id)`
+
+// hasHomeSQL : le domaine surveille au moins une page d'accueil (chemin « / »).
+const hasHomeSQL = `EXISTS (SELECT 1 FROM monitors mh WHERE mh.domain_id = d.id AND mh.url ~ '^https?://[^/?#]+/?([?#].*)?$')`
+
 // ListDomains retourne les domaines avec leurs agrégats SQL (id 0 = tous).
+// Disponibilité du site = celle de sa page d'accueil ; sans page d'accueil surveillée, moyenne des URL.
 // Les états (Status, Counts, TLSExpiry) sont complétés par l'API à partir des monitors.
 func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummary, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT d.id, d.name, d.created_at,
+	rows, err := s.DB.QueryContext(ctx, uptimeCTE+`
+		SELECT d.id, d.name, d.created_at,
 		(SELECT COUNT(*) FROM monitors m WHERE m.domain_id = d.id),
 		(SELECT COUNT(*) FROM incidents i JOIN monitors mi ON mi.id = i.monitor_id
 			WHERE mi.domain_id = d.id AND i.resolved_at IS NULL),
-		u.uptime, c.p95
+		CASE WHEN `+hasHomeSQL+` THEN dm.home ELSE dm.urls END,
+		CASE WHEN `+hasHomeSQL+` THEN 'home' ELSE 'urls' END,
+		dm.urls, c.p95
 		FROM domains d
-		LEFT JOIN LATERAL ( -- dispo du domaine = moyenne des dispos de ses URL (chaque URL pèse autant)
-			SELECT AVG(x.uptime) AS uptime FROM (
-				SELECT 100.0 * COUNT(*) FILTER (WHERE ch.success) / COUNT(*) AS uptime
-				FROM checks ch JOIN monitors mc ON mc.id = ch.monitor_id
-				WHERE mc.domain_id = d.id AND ch.checked_at > now() - interval '24 hours'
-				GROUP BY ch.monitor_id) x) u ON true
+		LEFT JOIN dm ON dm.domain_id = d.id
 		LEFT JOIN LATERAL (
 			SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY ch.total_ms) FILTER (WHERE ch.success) AS p95
 			FROM checks ch JOIN monitors mc ON mc.id = ch.monitor_id
@@ -210,7 +225,8 @@ func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummar
 	out := []model.DomainSummary{}
 	for rows.Next() {
 		var d model.DomainSummary
-		if err := rows.Scan(&d.ID, &d.Name, &d.CreatedAt, &d.Monitors, &d.OpenIncidents, &d.Uptime24h, &d.P95Total24h); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.CreatedAt, &d.Monitors, &d.OpenIncidents,
+			&d.Uptime24h, &d.UptimeSource, &d.UptimeURLs24h, &d.P95Total24h); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -380,14 +396,15 @@ func (s *Store) DeleteChannel(ctx context.Context, id int64) error {
 
 // ---------- vue d'ensemble ----------
 
-// OverviewCounts retourne le nombre de domaines, d'incidents ouverts et l'uptime 24 h (moyenne des uptimes de chaque URL).
+// OverviewCounts retourne le nombre de domaines, d'incidents ouverts et la disponibilité 24 h :
+// moyenne des disponibilités des sites (chaque domaine pèse autant).
 func (s *Store) OverviewCounts(ctx context.Context) (domains, openIncidents int, uptime24h *float64, err error) {
-	err = s.DB.QueryRowContext(ctx, `SELECT
+	err = s.DB.QueryRowContext(ctx, uptimeCTE+`
+		SELECT
 		(SELECT COUNT(*) FROM domains),
 		(SELECT COUNT(*) FROM incidents WHERE resolved_at IS NULL),
-		(SELECT AVG(x.uptime) FROM (
-			SELECT 100.0 * COUNT(*) FILTER (WHERE success) / COUNT(*) AS uptime
-			FROM checks WHERE checked_at > now() - interval '24 hours' GROUP BY monitor_id) x)`).Scan(&domains, &openIncidents, &uptime24h)
+		(SELECT AVG(CASE WHEN `+hasHomeSQL+` THEN dm.home ELSE dm.urls END) FROM domains d JOIN dm ON dm.domain_id = d.id)`).
+		Scan(&domains, &openIncidents, &uptime24h)
 	return
 }
 

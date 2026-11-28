@@ -22,7 +22,8 @@ func defaultMonitor() model.Monitor {
 	}
 }
 
-var validMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "OPTIONS": true}
+// Une sonde synthétique ne fait que GET ou POST.
+var validMethods = map[string]bool{"GET": true, "POST": true}
 
 func positive(name string, v *float64) error {
 	if v != nil && *v <= 0 {
@@ -56,7 +57,7 @@ func validateMonitor(m *model.Monitor) error {
 		return errors.New("url invalide (http:// ou https:// et un hôte requis)")
 	}
 	if !validMethods[m.Method] {
-		return errors.New("method invalide")
+		return errors.New("method invalide (GET ou POST)")
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		m.Name = m.URL
