@@ -1,0 +1,134 @@
+# HTTP Monitoring
+
+[Français](README.md) · **English**
+
+A self-hosted, real-time HTTP/HTTPS monitoring dashboard.
+
+Every request is broken down phase by phase (**DNS, TCP connection, TLS, server wait, download**): when a site slows down, you can see right away whether the cause is DNS, the network, encryption or the server itself.
+
+> The user interface is in French for now. Labels are short and the screens are visual, so it stays easy to use.
+
+![Domain list](docs/captures/liste.png)
+
+## Why this tool
+
+- **Simple.** One URL, one interval, and you're done. No dozens of options to tune.
+- **Detailed.** Each request measures separately:
+  - DNS resolution time;
+  - TCP connection time;
+  - encryption time (TLS handshake);
+  - server response time (TTFB, up to the first byte);
+  - data download time.
+
+  It also records the HTTP status code, response size, IP address reached, DNS server used and certificate expiry date.
+- **Readable.** URLs are grouped by domain, with three views: list, grid and honeycomb.
+- **Lightweight.** A Go checker and API, PostgreSQL, a Nuxt interface. Everything starts with Docker Compose.
+
+## Features
+
+- HTTP and HTTPS probes using `GET` or `POST`, with custom headers and body.
+- Success checked on three criteria: maximum delay, expected HTTP status (any 2xx/3xx by default, or a specific code) and expected text in the response. Expected text lets you monitor a database, for example, through a page that connects to it and replies "OK".
+- Requests look like a browser (Chrome, HTTP/2) to avoid 403 or 429 rejections from some sites.
+- Choice of DNS server: Cloudflare, Google, the host's own resolver (for internal company names) or an IP address.
+- Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
+- Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days.
+- Per-phase slowness thresholds, incidents opened and closed automatically.
+- Certificate expiry flagged in orange under 30 days, in red under 7.
+- "Test" button to try a URL before saving it.
+- Measurement export and a JSON API for your own scripts.
+- Duplicate detection (`www.` included).
+
+| Honeycomb | URL page |
+|---|---|
+| ![Honeycomb view](docs/captures/ruche.png) | ![URL detail](docs/captures/url.png) |
+
+## Quick start
+
+You need Docker and Docker Compose.
+
+```sh
+git clone https://github.com/Tybbow/http-monitoring.git
+cd http-monitoring
+cp .env.example .env
+docker compose up -d --build
+```
+
+Then open <http://localhost:3000> and add your first URL.
+
+The **Documentation** page in the interface explains every indicator, every chart and the API.
+
+## Configuration
+
+Settings live in the `.env` file:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `API_KEY` | *(required)* | Key shared between the interface and the API, never sent to the browser. |
+| `WEB_PORT` | `3000` | Interface port. |
+| `API_PORT` | `8080` | API port. |
+| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). |
+| `POSTGRES_PASSWORD` | `monitoring` | Database password. |
+| `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
+| `CORS_ORIGIN` | `*` | Origin allowed to call the API directly. |
+
+## PostgreSQL tuning
+
+PostgreSQL ignores the memory given to its container: left alone, it keeps its defaults (128 MB of cache), even on a large machine. Here, the [`db/tune.sh`](db/tune.sh) script reads the container's memory at startup and derives the settings from it.
+
+To change the memory, set `DB_MEMORY` in `.env` (`512m`, `1g`, `2g`, `4g`…), then restart the database:
+
+```sh
+docker compose up -d db
+```
+
+The value feeds `mem_limit` of the `db` service in `docker-compose.yml`:
+
+```yaml
+db:
+  mem_limit: ${DB_MEMORY:-1g}
+  shm_size: 256mb
+```
+
+Settings derived from that memory:
+
+| Parameter | Value | Purpose |
+|---|---|---|
+| `shared_buffers` | 25 % of memory | PostgreSQL's own cache. |
+| `effective_cache_size` | 70 % of memory | Estimate of total cache (OS included), used to choose query plans. |
+| `work_mem` | 40 % of memory ÷ 40 connections (4 to 64 MB) | Memory per sort or aggregate: p95 and series computations sort many rows. |
+| `maintenance_work_mem` | 1/16 of memory (32 to 512 MB) | Cleanup (`VACUUM`) and index creation. |
+| `max_connections` | 40 | API and checker, with headroom. |
+| `random_page_cost`, `effective_io_concurrency` | 1.1, 200 | Suited to SSD storage. |
+| `wal_compression` | `on` | More compact transaction log. |
+
+To see the values in use:
+
+```sh
+docker compose logs db | grep tune.sh
+```
+
+The logs show a line like `tune.sh : 1024 Mo -> shared_buffers=256MB …`. Increase the memory if the 7- or 30-day pages get slow with many URLs.
+
+## Architecture
+
+```
+browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreSQL 17
+                                                         ▲
+                                   checker (Go) ─────────┘
+                                   polls the URLs and stores the measurements
+```
+
+- `cmd/checker`: schedules and runs the requests.
+- `cmd/api`: JSON API read by the interface.
+- `internal/probe`: the phase-by-phase measurement (`net/http` + `httptrace`).
+- `web/`: the Nuxt 4 interface.
+
+## Limitations of this version
+
+- **No authentication.** Anyone who can reach the interface sees everything and can add URLs. The tool is meant for an internal network: do not expose it to the Internet as is.
+- **No notifications yet** (email, Slack, webhook…). Incidents are only visible in the interface.
+- HTTP probes only: no ping, raw TCP or direct database checks.
+
+## License
+
+[MIT](LICENSE)

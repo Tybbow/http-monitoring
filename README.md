@@ -1,5 +1,7 @@
 # Monitoring HTTP
 
+**Français** · [English](README.en.md)
+
 Un tableau de bord de supervision HTTP/HTTPS, en temps réel, à héberger soi-même.
 
 Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, attente du serveur, téléchargement**) : quand un site ralentit, on voit tout de suite si la cause est le DNS, le réseau, le chiffrement ou le serveur lui-même.
