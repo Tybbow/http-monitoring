@@ -15,11 +15,13 @@ useLive(r1, r2)
 useHead({ title: computed(() => domain.value ? `${domain.value.name} · Monitoring` : 'Monitoring') })
 
 const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s])))
-// Temps d'une phase pour la dernière requête (« — » si elle n'a pas obtenu de réponse HTTP).
+// Temps d'une phase pour la dernière requête. Sans réponse HTTP (délai dépassé…), on garde les phases atteintes :
+// celle où ça bloque est en rouge, les suivantes restent à « — ».
 function phaseMs(u: Monitor, p: Phase) {
   const c = u.last_check
-  return c && c.status_code ? fmtMs(p.check(c)) : '—'
+  return c ? phaseText(c, p) : '—'
 }
+const stalled = (u: Monitor, p: Phase) => !!u.last_check && stalledPhase(u.last_check) === p.key
 const slow = (u: Monitor, p: Phase) => {
   const c = u.last_check, lim = p.limit(u)
   return !!c && c.status_code > 0 && lim != null && p.check(c) > lim
@@ -88,8 +90,9 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
                   <div class="path muted"><span class="method">{{ u.method }}</span> {{ pathOf(u.url) }}</div>
                 </td>
                 <td class="r num" :class="{ 'down-t': u.last_check && !u.last_check.success }">{{ u.last_check?.status_code || '—' }}</td>
-                <td v-for="p in PHASES" :key="p.key" class="r num hide-sm" :class="{ 'deg-t': slow(u, p) }">{{ phaseMs(u, p) }}</td>
-                <td class="r num hide-sm">{{ u.last_check && u.last_check.status_code ? fmtMs(u.last_check.total_ms) : '—' }}</td>
+                <td v-for="p in PHASES" :key="p.key" class="r num hide-sm" :class="{ 'deg-t': slow(u, p), 'down-t': stalled(u, p) }"
+                    :title="stalled(u, p) ? `Bloqué ici : ${u.last_check?.error}` : undefined">{{ phaseMs(u, p) }}</td>
+                <td class="r num hide-sm" :class="{ 'down-t': u.last_check && !u.last_check.status_code }">{{ u.last_check?.total_ms ? fmtMs(u.last_check.total_ms) : '—' }}</td>
                 <td class="r num">{{ fmtMs(u.p95_total_24h) }}</td>
                 <td class="r num hide-md">{{ fmtBytes(u.last_check?.size_bytes) }}</td>
                 <td class="muted hide-md nowrap"><ClientOnly>{{ fmtAgo(u.last_check?.checked_at, now) }}</ClientOnly></td>

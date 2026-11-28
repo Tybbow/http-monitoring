@@ -162,6 +162,25 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	if err != nil {
 		chk.TotalMs = ms(time.Since(start))
 		chk.Error = cleanErr(err)
+		// Requête envoyée mais aucun octet reçu : l'attente est du TTFB. Sans cela, un serveur qui ne répond
+		// pas ferait disparaître le temps passé à attendre, et on ne verrait pas où ça bloque.
+		mu.Lock()
+		if !wroteReq.IsZero() && firstByte.IsZero() {
+			chk.TTFBMs = ms(time.Since(wroteReq))
+		}
+		// Une phase commencée mais jamais terminée (connexion qui n'aboutit pas, handshake sans réponse…) :
+		// le temps écoulé depuis son début est le temps passé à attendre dans cette phase.
+		at := time.Now()
+		if !dnsStart.IsZero() && !dnsDone.After(dnsStart) {
+			dnsTotal += at.Sub(dnsStart)
+		}
+		if !connStart.IsZero() && connDone.IsZero() {
+			connTotal += at.Sub(connStart)
+		}
+		if !tlsStart.IsZero() && !tlsDone.After(tlsStart) {
+			tlsTotal += at.Sub(tlsStart)
+		}
+		mu.Unlock()
 		fill()
 		return chk
 	}

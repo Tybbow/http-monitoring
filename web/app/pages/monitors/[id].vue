@@ -137,9 +137,10 @@ watch([rawOn, range, id], async ([on]) => {
 })
 const chartBuckets = computed<Bucket[]>(() => rawOn.value
   ? rawChecks.value.map(c => {
-    const ok = c.success
+    // Une requête sans réponse (délai dépassé…) garde les phases atteintes : on voit où elle a bloqué.
+    const ok = c.success || c.total_ms > 0
     return {
-      t: c.checked_at, checks: 1, successes: ok ? 1 : 0, violations: 0,
+      t: c.checked_at, checks: 1, successes: c.success ? 1 : 0, violations: 0,
       avg_dns_ms: ok ? c.dns_ms : null, avg_connect_ms: ok ? c.connect_ms : null, avg_tls_ms: ok ? c.tls_ms : null,
       avg_ttfb_ms: ok ? c.ttfb_ms : null, avg_download_ms: ok ? c.download_ms : null, avg_total_ms: ok ? c.total_ms : null,
       p95_total_ms: null, trim_mean_total_ms: null, min_total_ms: null, max_total_ms: null, avg_size_bytes: c.size_bytes,
@@ -315,8 +316,8 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
               <ClientOnly>{{ fmtAgo(m.last_check.checked_at, now) }}</ClientOnly>,
               code {{ m.last_check.status_code || 'aucun' }}, {{ fmtBytes(m.last_check.size_bytes) }}.
             </p>
-            <Waterfall v-if="m.last_check.status_code" :check="m.last_check" :monitor="m" />
-            <p v-else class="down-t">{{ m.last_check.error }}</p>
+            <p v-if="!m.last_check.status_code" class="down-t fail">{{ m.last_check.error }}</p>
+            <Waterfall v-if="m.last_check.total_ms" :check="m.last_check" :monitor="m" />
           </template>
           <p v-else class="empty">Pas encore de requête. Le premier check arrive dans {{ m.interval_seconds }} s au plus.</p>
         </section>
@@ -433,7 +434,7 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
                 <td class="nowrap"><LocalTime :iso="c.checked_at" /></td>
                 <td class="r num" :class="{ 'down-t': !c.success }">{{ c.status_code || '—' }}</td>
                 <td v-for="p in PHASES" :key="p.key" class="r num hide-sm"
-                    :class="{ 'deg-t': p.limit(m) != null && p.check(c) > p.limit(m)! }">{{ fmtMs(p.check(c)) }}</td>
+                    :class="{ 'deg-t': p.limit(m) != null && p.check(c) > p.limit(m)!, 'down-t': stalledPhase(c) === p.key }">{{ phaseText(c, p) }}</td>
                 <td class="r num">{{ fmtMs(c.total_ms) }}</td>
                 <td class="r num hide-sm">{{ fmtBytes(c.size_bytes) }}</td>
                 <td :class="c.success ? 'muted' : 'down-t'">{{ c.success ? 'OK' : c.error }}</td>
@@ -499,6 +500,7 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
 .conf dd { margin: 0; }
 .thr { display: inline-block; margin-right: 14px; white-space: nowrap; }
 .down-t { color: var(--down); }
+.fail { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }
 .deg-t { color: var(--degraded); font-weight: 600; }
 .table-scroll { overflow-x: auto; }
 .checks td, .checks th { font-size: var(--step--1); padding-top: 9px; padding-bottom: 9px; }

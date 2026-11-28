@@ -1,6 +1,7 @@
 // Les cinq phases d'une requête HTTP, dans l'ordre où elles se produisent.
 // Elles forment une séquence : une seule teinte, du plus clair au plus profond.
 import type { Bucket, Check, Monitor } from './types'
+import { fmtMs } from './format'
 
 export interface Phase {
   key: 'dns' | 'connect' | 'tls' | 'ttfb' | 'download'
@@ -29,4 +30,21 @@ export const PHASES: Phase[] = [
 export function cssVar(name: string): string {
   if (import.meta.server) return '#888'
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888'
+}
+
+/**
+ * Requête sans réponse HTTP (délai dépassé, connexion refusée…) : la dernière phase atteinte,
+ * c'est-à-dire celle où elle s'est arrêtée. null si la requête a obtenu une réponse.
+ */
+export function stalledPhase(c: Check): Phase['key'] | null {
+  if (c.status_code) return null
+  let last: Phase['key'] | null = null
+  for (const p of PHASES) if (p.check(c) > 0) last = p.key
+  return last
+}
+
+/** Durée d'une phase à afficher : « — » pour une phase jamais atteinte par une requête sans réponse. */
+export function phaseText(c: Check, p: Phase): string {
+  const v = p.check(c)
+  return !c.status_code && v <= 0 ? '—' : fmtMs(v)
 }

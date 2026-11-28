@@ -276,6 +276,12 @@ const PARAMS = [
             Les redirections sont suivies (10 au maximum), sauf si l'option est désactivée : un code 3xx compte
             alors comme une réponse normale.
           </p>
+          <p>
+            Une requête sans réponse (délai dépassé, connexion qui n'aboutit pas, connexion refusée…) garde les temps
+            des phases atteintes. La dernière, en rouge et marquée « bloqué ici », indique où ça coince : pendant la
+            connexion, la négociation TLS ou l'attente du premier octet (TTFB). Les phases qui n'ont pas été
+            atteintes restent à « — ».
+          </p>
         </section>
 
         <!-- ------------------------------------------------------------------ -->

@@ -4,6 +4,10 @@
 import type { Check, Monitor } from '~/utils/types'
 const props = defineProps<{ check: Check; monitor: Monitor }>()
 
+// Requête sans réponse (délai dépassé, connexion refusée…) : la dernière phase atteinte est celle où ça bloque.
+const stalled = computed(() => stalledPhase(props.check))
+const failed = computed(() => !props.check.status_code)
+
 const rows = computed(() => {
   const c = props.check
   const total = c.total_ms || 1
@@ -11,7 +15,11 @@ const rows = computed(() => {
   return PHASES.map(p => {
     const ms = p.check(c)
     const limit = p.limit(props.monitor)
-    const row = { ...p, ms, limit, over: limit != null && ms > limit, left: (start / total) * 100, width: (ms / total) * 100 }
+    const row = {
+      ...p, ms, limit, over: limit != null && ms > limit, left: (start / total) * 100, width: (ms / total) * 100,
+      stuck: stalled.value === p.key,
+      unreached: failed.value && ms <= 0, // jamais atteinte : la requête s'est arrêtée avant
+    }
     start += ms
     return row
   })
@@ -20,17 +28,18 @@ const rows = computed(() => {
 
 <template>
   <div class="wf">
-    <div v-for="r in rows" :key="r.key" class="row" :class="{ over: r.over }">
+    <div v-for="r in rows" :key="r.key" class="row" :class="{ over: r.over, stuck: r.stuck, unreached: r.unreached }">
       <span class="name" :title="r.hint">{{ r.label }}</span>
       <span class="track">
         <span class="seg" :style="{ left: `${r.left}%`, width: `max(2px, ${r.width}%)`, background: r.color }" />
       </span>
-      <span class="ms num">{{ fmtMs(r.ms) }}</span>
-      <span class="limit" :class="{ faint: !r.over }">
-        <template v-if="r.limit != null">{{ r.over ? 'au-delà de' : 'seuil' }} {{ fmtMs(r.limit) }}</template>
+      <span class="ms num">{{ r.unreached ? '—' : fmtMs(r.ms) }}</span>
+      <span class="limit" :class="{ faint: !r.over && !r.stuck }">
+        <template v-if="r.stuck">bloqué ici</template>
+        <template v-else-if="r.limit != null && !r.unreached">{{ r.over ? 'au-delà de' : 'seuil' }} {{ fmtMs(r.limit) }}</template>
       </span>
     </div>
-    <div class="row total">
+    <div class="row total" :class="{ stuck: failed }">
       <span class="name">Total</span>
       <span class="track" />
       <span class="ms num">{{ fmtMs(check.total_ms) }}</span>
@@ -53,6 +62,11 @@ const rows = computed(() => {
 .limit { font-size: var(--step--1); }
 .over .limit { color: var(--degraded); font-weight: 600; }
 .over .ms { color: var(--degraded); }
+/* Phase où une requête sans réponse s'est arrêtée : en rouge, comme l'erreur. */
+.stuck .limit, .stuck .ms { color: var(--down); font-weight: 600; }
+.stuck .track { outline: 1px solid var(--down); outline-offset: 1px; }
+.total.stuck .track { outline: 0; }
+.unreached .name { color: var(--ink-3); }
 .total { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
 .total .track { background: none; }
 .total .name { color: var(--ink); font-weight: 600; }
