@@ -67,6 +67,44 @@ Les réglages se font dans le fichier `.env` :
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
 | `CORS_ORIGIN` | `*` | Origine autorisée à appeler l'API directement. |
 
+## Optimisation de PostgreSQL
+
+PostgreSQL ne tient pas compte de la mémoire accordée à son conteneur : sans réglage, il garde ses valeurs par défaut (128 Mo de cache), même sur une grosse machine. Ici, le script [`db/tune.sh`](db/tune.sh) lit la mémoire du conteneur au démarrage et en déduit les réglages.
+
+Pour changer la mémoire, il suffit de modifier `DB_MEMORY` dans `.env` (`512m`, `1g`, `2g`, `4g`…), puis de redémarrer la base :
+
+```sh
+docker compose up -d db
+```
+
+La valeur alimente `mem_limit` du service `db` dans `docker-compose.yml` :
+
+```yaml
+db:
+  mem_limit: ${DB_MEMORY:-1g}
+  shm_size: 256mb
+```
+
+Réglages calculés à partir de cette mémoire :
+
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `shared_buffers` | 25 % de la mémoire | Cache propre à PostgreSQL. |
+| `effective_cache_size` | 70 % de la mémoire | Estimation du cache total (système compris), utilisée pour choisir les plans de requête. |
+| `work_mem` | 40 % de la mémoire ÷ 40 connexions (4 à 64 Mo) | Mémoire par tri ou agrégat : les calculs de p95 et des séries trient beaucoup de lignes. |
+| `maintenance_work_mem` | 1/16 de la mémoire (32 à 512 Mo) | Nettoyage (`VACUUM`) et création d'index. |
+| `max_connections` | 40 | API et checker, avec de la marge. |
+| `random_page_cost`, `effective_io_concurrency` | 1.1, 200 | Adaptés à un disque SSD. |
+| `wal_compression` | `on` | Journal de transactions plus compact. |
+
+Pour voir les valeurs retenues :
+
+```sh
+docker compose logs db | grep tune.sh
+```
+
+Les journaux affichent une ligne de la forme `tune.sh : 1024 Mo -> shared_buffers=256MB …`. Augmentez la mémoire si les pages sur 7 ou 30 jours deviennent lentes avec beaucoup d'URL.
+
 ## Architecture
 
 ```
