@@ -59,7 +59,8 @@ func (s *Store) ListEnabledMonitors(ctx context.Context) ([]model.Monitor, error
 	return out, rows.Err()
 }
 
-// DomainOf extrait le nom de domaine (hôte, sans port) d'une URL.
+// DomainOf extrait le nom de domaine (hôte, sans port ni « www. » au début) d'une URL :
+// www.exemple.fr et exemple.fr vont dans le même domaine. L'URL surveillée, elle, ne change pas.
 func DomainOf(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -72,7 +73,49 @@ func DomainOf(rawURL string) (string, error) {
 	if h == "" {
 		return "", &url.Error{Op: "parse", URL: rawURL, Err: errString("hôte manquant")}
 	}
+	if rest, ok := strings.CutPrefix(h, "www."); ok && strings.Contains(rest, ".") {
+		h = rest
+	}
 	return h, nil
+}
+
+// canonicalURL met une URL sous une forme comparable : schéma et hôte en minuscules, chemin « / » par défaut, sans ancre.
+func canonicalURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return raw
+	}
+	u.Scheme, u.Host, u.Fragment = strings.ToLower(u.Scheme), strings.ToLower(u.Host), ""
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String()
+}
+
+// FindDuplicate cherche un autre monitor qui surveille déjà la même URL avec la même méthode et le même corps.
+// m.ID est ignoré (cas d'une modification).
+func (s *Store) FindDuplicate(ctx context.Context, m *model.Monitor) (id int64, name string, found bool, err error) {
+	domain, err := DomainOf(m.URL)
+	if err != nil {
+		return 0, "", false, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT mo.id, mo.name, mo.url FROM monitors mo JOIN domains d ON d.id = mo.domain_id
+		WHERE d.name = $1 AND mo.method = $2 AND mo.body = $3 AND mo.id <> $4`, domain, m.Method, m.Body, m.ID)
+	if err != nil {
+		return 0, "", false, err
+	}
+	defer rows.Close()
+	want := canonicalURL(m.URL)
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&id, &name, &other); err != nil {
+			return 0, "", false, err
+		}
+		if canonicalURL(other) == want {
+			return id, name, true, nil
+		}
+	}
+	return 0, "", false, rows.Err()
 }
 
 type errString string

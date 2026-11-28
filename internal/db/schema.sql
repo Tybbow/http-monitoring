@@ -1,6 +1,6 @@
 -- Schéma PostgreSQL. Idempotent : exécuté à chaque démarrage (checker et API).
 
--- Un domaine = un nom d'hôte (www.example.com, api.example.com…).
+-- Un domaine = un nom d'hôte sans « www. » au début (example.com, api.example.com…).
 CREATE TABLE IF NOT EXISTS domains (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name       TEXT        NOT NULL UNIQUE,
@@ -117,4 +117,19 @@ BEGIN
         DROP INDEX idx_checks_monitor_time;
         CREATE INDEX idx_checks_monitor_time ON checks(monitor_id, checked_at DESC) INCLUDE (success, total_ms);
     END IF;
+END $$;
+
+-- Le « www. » n'est plus pris en compte dans le nom d'un domaine : on renomme ou on fusionne les anciens domaines.
+DO $$
+DECLARE d RECORD; t BIGINT;
+BEGIN
+    FOR d IN SELECT id, substr(name, 5) AS short FROM domains WHERE name LIKE 'www.%' AND position('.' IN substr(name, 5)) > 0 LOOP
+        SELECT id INTO t FROM domains WHERE name = d.short;
+        IF t IS NULL THEN
+            UPDATE domains SET name = d.short WHERE id = d.id;
+        ELSE
+            UPDATE monitors SET domain_id = t WHERE domain_id = d.id;
+            DELETE FROM domains WHERE id = d.id;
+        END IF;
+    END LOOP;
 END $$;

@@ -74,7 +74,7 @@ const READS = [
 ]
 const WRITES = [
   { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
-  { call: 'POST /api/monitors', role: 'Ajoute une URL. Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
+  { call: 'POST /api/monitors', role: 'Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
   { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
 ]
@@ -135,7 +135,10 @@ const PARAMS = [
           <h3>Domaines et URL</h3>
           <p>
             Chaque URL surveillée appartient à un domaine, déduit de son nom d'hôte :
-            <code>www.example.com</code> et <code>api.example.com</code> sont deux domaines distincts.
+            <code>example.com</code> et <code>api.example.com</code> sont deux domaines distincts. Le <code>www.</code> du
+            début est ignoré : <code>www.example.com</code> et <code>example.com</code> vont dans le même domaine (l'URL
+            surveillée, elle, reste celle que vous avez saisie). Une URL déjà surveillée (même adresse, même méthode) est
+            refusée à l'ajout, par l'interface comme par l'API (réponse 409).
             Un domaine apparaît avec sa première URL et disparaît avec sa dernière.
           </p>
 

@@ -125,6 +125,20 @@ func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, views[0])
 }
 
+// rejectDuplicate répond 409 si la même URL (même méthode, même corps) est déjà surveillée ; false = réponse envoyée.
+func (s *Server) rejectDuplicate(w http.ResponseWriter, r *http.Request, m *model.Monitor) bool {
+	id, name, found, err := s.store.FindDuplicate(r.Context(), m)
+	if err != nil {
+		dbErr(w, err)
+		return false
+	}
+	if found {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("Cette URL est déjà surveillée : « %s » (n° %d)", name, id))
+		return false
+	}
+	return true
+}
+
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	m := defaultMonitor()
 	if !decodeBody(w, r, &m) {
@@ -133,6 +147,9 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	m.ID = 0
 	if err := validateMonitor(&m); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.rejectDuplicate(w, r, &m) {
 		return
 	}
 	if err := s.store.CreateMonitor(r.Context(), &m); err != nil {
@@ -179,6 +196,9 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 	m.ID, m.DomainID, m.Domain, m.CreatedAt = orig.ID, orig.DomainID, orig.Domain, orig.CreatedAt
 	if err := validateMonitor(&m); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.rejectDuplicate(w, r, &m) {
 		return
 	}
 	if err := s.store.UpdateMonitor(r.Context(), &m); err != nil {

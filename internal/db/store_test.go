@@ -54,3 +54,35 @@ func TestDomainGrouping(t *testing.T) {
 		t.Error("ftp:// devrait être refusé")
 	}
 }
+
+func TestDomainOfIgnoreWWW(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://www.microsoft.com/":      "microsoft.com",
+		"https://Microsoft.com:8443/x":    "microsoft.com",
+		"https://www.learn.microsoft.com": "learn.microsoft.com",
+		"https://api.exemple.fr/":         "api.exemple.fr",
+		"https://www.com/":                "www.com", // « www » seul reste un nom
+	} {
+		if got, err := DomainOf(in); err != nil || got != want {
+			t.Errorf("DomainOf(%q) = %q, %v ; attendu %q", in, got, err, want)
+		}
+	}
+}
+
+func TestCanonicalURL(t *testing.T) {
+	same := [][2]string{
+		{"https://Exemple.fr", "https://exemple.fr/"},
+		{"HTTPS://exemple.fr/a?x=1#haut", "https://exemple.fr/a?x=1"},
+	}
+	for _, p := range same {
+		if canonicalURL(p[0]) != canonicalURL(p[1]) {
+			t.Errorf("%q et %q devraient être identiques", p[0], p[1])
+		}
+	}
+	if canonicalURL("https://exemple.fr/a") == canonicalURL("https://exemple.fr/b") {
+		t.Error("deux chemins différents ne sont pas des doublons")
+	}
+	if canonicalURL("https://exemple.fr/") == canonicalURL("https://www.exemple.fr/") {
+		t.Error("www.exemple.fr et exemple.fr restent deux URL distinctes")
+	}
+}

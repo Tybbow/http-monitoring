@@ -27,6 +27,11 @@ const slow = (u: Monitor, p: Phase) => {
   return !!c && c.status_code > 0 && lim != null && p.check(c) > lim
 }
 
+// Adresse proposée pour « Ajouter une URL » : l'hôte réellement surveillé (avec ou sans www), pas le nom du domaine.
+const newUrlStart = computed(() => {
+  const first = domain.value?.urls[0]?.url
+  try { return first ? `${new URL(first).origin}/` : `https://${domain.value?.name}/` } catch { return `https://${domain.value?.name}/` }
+})
 const certDays = computed(() => daysUntil(domain.value?.tls_expiry, now.value))
 // Une ligne par information.
 const sublines = computed(() => {
@@ -67,7 +72,7 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
       <section class="block">
         <div class="block-head">
           <h2 class="section-title">URL surveillées</h2>
-          <NuxtLink :to="{ path: '/monitors/new', query: { url: `https://${domain.name}/`, ...(route.query.range ? { range: route.query.range } : {}) } }" class="btn">Ajouter une URL</NuxtLink>
+          <NuxtLink :to="{ path: '/monitors/new', query: { url: newUrlStart, ...(route.query.range ? { range: route.query.range } : {}) } }" class="btn">Ajouter une URL</NuxtLink>
         </div>
         <div class="table-scroll">
           <table class="grid-table urls">
