@@ -32,6 +32,51 @@ const search = computed({
   get: () => (typeof route.query.domaine === 'string' ? route.query.domaine : ''),
   set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined } }) },
 })
+// Tri de la liste : /?tri=p95&ordre=desc (partageable). Par défaut : domaine, croissant. Les valeurs absentes vont toujours en dernier.
+type SortKey = 'domaine' | 'en-ligne' | 'historique' | 'p95' | 'dispo' | 'panne' | 'lente'
+const COLUMNS: Array<{ key: SortKey, label: string, cls: string }> = [
+  { key: 'domaine', label: 'Domaine', cls: '' },
+  { key: 'en-ligne', label: 'En ligne', cls: 'r' },
+  { key: 'historique', label: 'Historique', cls: 'hist' },
+  { key: 'p95', label: 'p95 (24 h)', cls: 'r' },
+  { key: 'dispo', label: 'Dispo. (24 h)', cls: 'r' },
+  { key: 'panne', label: 'En panne', cls: 'r' },
+  { key: 'lente', label: 'Lente', cls: 'r' },
+]
+const sortKey = computed<SortKey>(() => COLUMNS.find(c => c.key === route.query.tri)?.key ?? 'domaine')
+const sortDir = computed<'asc' | 'desc'>(() => (route.query.ordre === 'desc' ? 'desc' : 'asc'))
+function sortBy(key: SortKey) {
+  const dir = key === sortKey.value && sortDir.value === 'asc' ? 'desc' : 'asc' // même colonne : on inverse
+  const isDefault = key === 'domaine' && dir === 'asc'
+  router.replace({ query: { ...route.query, tri: isDefault ? undefined : key, ordre: isDefault || dir === 'asc' ? undefined : dir } })
+}
+const ariaSort = (key: SortKey) => (key !== sortKey.value ? 'none' : sortDir.value === 'asc' ? 'ascending' : 'descending')
+
+// Valeur triée de chaque colonne. « En ligne » : part des URL en ligne (3 / 4 passe avant 1 / 1 en ordre croissant, c'est le plus malade).
+// « Historique » : nombre de tranches de la période où il y a eu une panne ou une lenteur.
+const sortValue: Record<SortKey, (d: DomainSummary) => string | number | null> = {
+  'domaine': d => d.name,
+  'en-ligne': (d) => { const active = d.monitors - d.counts.paused; return active > 0 ? d.counts.up / active : null },
+  'historique': (d) => {
+    const s = seriesById.value.get(d.id)
+    return s ? s.buckets.filter(b => b.checks - b.successes > 0 || b.violations > 0).length : null
+  },
+  'p95': d => d.p95_total_24h,
+  'dispo': d => d.uptime_24h,
+  'panne': d => d.counts.down,
+  'lente': d => d.counts.degraded,
+}
+const listed = computed(() => {
+  const get = sortValue[sortKey.value]
+  const sign = sortDir.value === 'asc' ? 1 : -1
+  return [...shown.value].sort((a, b) => {
+    const x = get(a), y = get(b)
+    if (x == null || y == null) return x == null && y == null ? a.name.localeCompare(b.name) : x == null ? 1 : -1
+    const c = typeof x === 'string' ? x.localeCompare(y as string, 'fr', { numeric: true }) : x - (y as number)
+    return c ? c * sign : a.name.localeCompare(b.name, 'fr', { numeric: true })
+  })
+})
+
 // Infobulle de la disponibilité : d'où vient le chiffre et la moyenne des URL.
 const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
   ? `Page d'accueil. Moyenne des URL : ${fmtPct(d.uptime_urls_24h)}`
@@ -107,17 +152,16 @@ function tally(d: DomainSummary) {
           <table class="grid-table">
             <thead>
               <tr>
-                <th>Domaine</th>
-                <th class="r">En ligne</th>
-                <th class="hist">Historique ({{ rangeLabel }})</th>
-                <th class="r">p95 (24 h)</th>
-                <th class="r">Dispo. (24 h)</th>
-                <th class="r">En panne</th>
-                <th class="r">Lente</th>
+                <th v-for="c in COLUMNS" :key="c.key" :class="c.cls" :aria-sort="ariaSort(c.key)">
+                  <button type="button" class="sort" :class="{ on: sortKey === c.key }" @click="sortBy(c.key)">
+                    {{ c.key === 'historique' ? `Historique (${rangeLabel})` : c.label }}
+                    <span class="arrow" aria-hidden="true">{{ sortKey === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '▲' }}</span>
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in shown" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+              <tr v-for="d in listed" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
                 <td>
                   <span class="dname">
                     <StatusDot :status="d.status" />
@@ -188,6 +232,16 @@ function tally(d: DomainSummary) {
 .dname a { text-decoration: none; }
 .dname a:hover { text-decoration: underline; }
 .hist { width: 34%; min-width: 180px; }
+/* En-têtes triables : un bouton qui garde l'aspect d'un titre de colonne. */
+.sort {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; white-space: nowrap;
+}
+.sort:hover, .sort.on { color: var(--ink); }
+.sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.arrow { font-size: 0.6em; opacity: 0; }
+.sort:hover .arrow, .sort:focus-visible .arrow { opacity: 0.4; }
+.sort.on .arrow { opacity: 1; }
 /* Liste des domaines compacte : cellules resserrées, texte à 1 rem. */
 .table-scroll .grid-table td { padding-top: 5px; padding-bottom: 5px; font-size: 1rem; }
 </style>

@@ -91,6 +91,8 @@ const FIELDS = [
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
   { name: 'vue', where: 'Domaines', values: 'ruche (défaut), liste, grille', role: 'Affichage des domaines' },
+  { name: 'tri', where: 'Domaines (liste)', values: 'domaine (défaut), en-ligne, historique, p95, dispo, panne, lente', role: 'Colonne qui trie la liste' },
+  { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
@@ -147,7 +149,9 @@ const PARAMS = [
             <dt>Domaines</dt>
             <dd>
               Tous les domaines, en ruche (affichage par défaut), en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
-              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées.
+              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste, un clic sur
+              l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. « En ligne » trie sur la part des URL
+              en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
               La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
               alvéole par domaine, avec ses deux premières lettres. Les domaines en difficulté sont au centre. L'intérieur
               est vert quand le site est disponible (au moins 99 % sur 24 h), le contour est rouge si une URL au moins

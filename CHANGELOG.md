@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié (1.2.2)
+
+- Liste des domaines triable : un clic sur l'en-tête d'une colonne (Domaine, En ligne, Historique, p95, Dispo., En panne, Lente) trie en ordre croissant, un second clic inverse. Le tri est dans l'adresse (`?tri=p95&ordre=desc`) ; les valeurs absentes passent en dernier.
+
 ## 1.2.1 (28 novembre 2026)
 
 - La page Domaines (`/`) s'ouvre par défaut sur la vue Ruche. Le dernier affichage choisi (Liste, Grille ou Ruche) reste mémorisé, et `?vue=` l'emporte.
