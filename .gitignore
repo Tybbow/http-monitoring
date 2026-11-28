@@ -10,3 +10,8 @@ node_modules/
 
 __pycache__/
 *.pyc
+
+# Outils de l'assistant (skills locaux)
+.agents/
+.claude/
+skills-lock.json
