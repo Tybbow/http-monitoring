@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.2.4 (28 novembre 2026)
 
 - Erreurs : les messages ne décrivent plus le fonctionnement interne (« Introuvable », « Requête invalide », « Service momentanément indisponible »). Une adresse inconnue affiche une page « Page introuvable ». Les identifiants ne gardent que leurs chiffres en tête (`/monitors/109'` ouvre l'URL 109).
 - API : liste blanche pour les paramètres (`range`, `tz`, `format`, `status`, `enabled`, `from`, `to`, `before`, `domain_id`, `monitor_id`). Une valeur non reconnue prend la valeur par défaut au lieu de renvoyer une erreur (`range=..//` donne 24 h).
