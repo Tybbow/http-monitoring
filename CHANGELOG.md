@@ -6,6 +6,7 @@
 - Page d'une URL, configuration : ligne « Prochain poll » sous « Fréquence », avec un compte à rebours et l'heure prévue. « Aucun » quand l'URL est en pause ; en retard au-delà du délai maximum, la ligne le signale en jaune (le checker est peut-être arrêté).
 - Graphiques de latence : un point isolé (par exemple le premier poll d'une URL, seul dans sa tranche) s'affiche en rond au lieu de disparaître, sur la page d'un domaine comme sur celle d'une URL.
 - Ruche : l'intérieur d'une alvéole reste vert tant que le domaine répond. Avant, une disponibilité 24 h sous 99 % la teintait en rouge sombre jusqu'à 24 h après un retour à la normale ; la valeur reste dans l'infobulle.
+- Lectures de l'API : fin des requêtes `NS_BINDING_ABORTED` visibles dans la console réseau (`/api/overview`, `/api/incidents`). Plusieurs composants lisaient la même adresse et chaque actualisation annulait la requête en cours des autres ; ils partagent maintenant la requête en cours.
 
 ## 1.2.2 (28 novembre 2026)
 
