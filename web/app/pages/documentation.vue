@@ -90,7 +90,7 @@ const FIELDS = [
 
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
-  { name: 'vue', where: 'Domaines', values: 'liste, grille', role: 'Affichage de la liste des domaines' },
+  { name: 'vue', where: 'Domaines', values: 'liste, grille, ruche', role: 'Affichage de la liste des domaines' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
@@ -148,6 +148,12 @@ const PARAMS = [
             <dd>
               Tous les domaines, en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées.
+              La vue <strong>Ruche</strong> montre un domaine par alvéole, avec ses deux premières lettres, pour repérer
+              les problèmes d'un coup d'œil : l'intérieur est vert quand le site est disponible (au moins 99 % sur 24 h),
+              le contour est rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne
+              l'emporte sur une lenteur), gris sans données ou en pause. Les domaines en difficulté passent en premier.
+              Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en panne, lentes, p95 et
+              certificat.
             </dd>
             <dt>Domaine</dt>
             <dd>Chaque URL du domaine avec le détail de sa dernière requête, et la latence p95 des URL comparées sur un même graphique.</dd>

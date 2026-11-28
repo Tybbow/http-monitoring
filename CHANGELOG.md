@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Vue « Ruche » sur la page Domaines (à côté de Liste et Grille, `?vue=ruche`) : une alvéole par domaine avec ses deux premières lettres, intérieur vert si le site est disponible, contour rouge (panne) ou jaune (lenteur), infobulle avec l'état de l'instant. Les domaines en difficulté passent en premier.
+
 ## 1.1.0 (28 novembre 2026)
 
 - Interface sombre « Veille » par défaut : bandeau en haut, état global à gauche.

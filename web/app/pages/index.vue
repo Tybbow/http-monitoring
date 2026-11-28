@@ -18,12 +18,13 @@ useHead({ title: 'Monitoring par domaine' })
 // Sans paramètre, le dernier affichage choisi (cookie) est repris.
 const route = useRoute()
 const router = useRouter()
-const saved = useCookie<'liste' | 'grille'>('monitoring-vue', { default: () => 'liste', maxAge: 60 * 60 * 24 * 365 })
-const view = computed<'liste' | 'grille'>(() => {
+type View = 'liste' | 'grille' | 'ruche'
+const saved = useCookie<View>('monitoring-vue', { default: () => 'liste', maxAge: 60 * 60 * 24 * 365 })
+const view = computed<View>(() => {
   const v = route.query.vue
-  return v === 'liste' || v === 'grille' ? v : saved.value
+  return v === 'liste' || v === 'grille' || v === 'ruche' ? v : saved.value
 })
-function setView(v: 'liste' | 'grille') {
+function setView(v: View) {
   saved.value = v
   router.replace({ query: { ...route.query, vue: v } })
 }
@@ -75,10 +76,12 @@ function tally(d: DomainSummary) {
           <div class="toggle" role="group" aria-label="Affichage">
             <button type="button" :aria-pressed="view === 'liste'" @click="setView('liste')">Liste</button>
             <button type="button" :aria-pressed="view === 'grille'" @click="setView('grille')">Grille</button>
+            <button type="button" :aria-pressed="view === 'ruche'" @click="setView('ruche')">Ruche</button>
           </div>
           <NuxtLink :to="{ path: '/monitors/new', query: carry }" class="btn primary">Ajouter une URL</NuxtLink>
         </div>
         <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
+        <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" />
         <ul v-else-if="view === 'grille'" class="cards">
           <li v-for="d in shown" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
             <div class="card-head">
