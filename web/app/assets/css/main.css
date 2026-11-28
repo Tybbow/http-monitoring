@@ -50,6 +50,8 @@
   --gutter: clamp(16px, 3vw, 40px);
   --measure: 1320px;
   color-scheme: dark;
+  accent-color: var(--focus);
+  scrollbar-color: var(--line) transparent;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
