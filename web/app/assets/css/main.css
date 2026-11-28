@@ -24,7 +24,7 @@
 
   /* États : vert calme, ambre et rouge lumineux. */
   --up: #4caf7d;
-  --up-dim: #1f4a35;     /* barres d'historique « tout va bien » : présentes, sans briller */
+  --up-bar: #3ed582;     /* barres d'historique « tout va bien » */
   --up-soft: #0e2a1c;
   --degraded: #f2b33d;
   --degraded-soft: #33260b;
