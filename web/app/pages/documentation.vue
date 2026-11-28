@@ -90,7 +90,7 @@ const FIELDS = [
 
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
-  { name: 'vue', where: 'Domaines', values: 'liste, grille, ruche', role: 'Affichage de la liste des domaines' },
+  { name: 'vue', where: 'Domaines', values: 'ruche (défaut), liste, grille', role: 'Affichage des domaines' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
@@ -146,7 +146,7 @@ const PARAMS = [
           <dl class="defs">
             <dt>Domaines</dt>
             <dd>
-              Tous les domaines, en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
+              Tous les domaines, en ruche (affichage par défaut), en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées.
               La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
               alvéole par domaine, avec ses deux premières lettres. Les domaines en difficulté sont au centre. L'intérieur
