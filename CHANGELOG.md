@@ -7,6 +7,7 @@
 - Historique des domaines : le pas des tranches suit la fréquence de requêtes de chaque domaine et de chaque URL, ce qui supprime les faux « sans données » sur les URL interrogées peu souvent.
 - Requête sans réponse (délai dépassé, connexion qui n'aboutit pas) : on affiche les phases atteintes et celle où ça bloque, au lieu de « sans données ». « Sans données » ne reste que pour un manque réel de requêtes.
 - Disponibilité d'un domaine = celle de sa page d'accueil (chemin `/`) ; sans page d'accueil surveillée, moyenne des URL. La page du domaine affiche aussi la moyenne des URL. API : `uptime_24h` du domaine suit cette règle, nouveaux champs `uptime_source` et `uptime_urls_24h`. La disponibilité globale est la moyenne des sites.
+- Requêtes : en-têtes de navigateur par défaut (User-Agent Chrome, Accept, Accept-Language, Sec-Ch-Ua, Sec-Fetch…) et HTTP/2. Corrige le 403 de leboncoin et le 429 d'Instagram. Les en-têtes d'une URL (`headers`) remplacent ceux par défaut.
 - Domaines : le `www.` du début est ignoré (`www.exemple.fr` et `exemple.fr` forment un seul domaine ; les domaines existants sont renommés ou fusionnés au démarrage).
 - Une URL déjà surveillée (même adresse, même méthode, même corps) est refusée à l'ajout et à la modification (erreur 409).
 - Modification du nom d'une URL depuis « Modifier » (nom vide : l'URL).

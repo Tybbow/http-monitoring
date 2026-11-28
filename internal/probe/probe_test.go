@@ -96,3 +96,27 @@ func TestRunExpectedBody(t *testing.T) {
 		t.Fatalf("texte absent: attendu échec avec statut 200, got %+v", c)
 	}
 }
+
+func TestRunSendsBrowserHeadersAndAllowsOverride(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Header.Clone() }))
+	defer srv.Close()
+
+	Run(context.Background(), monitor(srv.URL))
+	if ua := got.Get("User-Agent"); !strings.HasPrefix(ua, "Mozilla/5.0") {
+		t.Errorf("User-Agent par défaut = %q, attendu celui d'un navigateur", ua)
+	}
+	if got.Get("Accept-Language") == "" || got.Get("Sec-Fetch-Mode") != "navigate" {
+		t.Errorf("en-têtes de navigateur absents : %v", got)
+	}
+
+	m := monitor(srv.URL)
+	m.Headers = map[string]string{"user-agent": "mon-agent/1", "X-Test": "1"}
+	Run(context.Background(), m)
+	if got.Get("User-Agent") != "mon-agent/1" || got.Get("X-Test") != "1" {
+		t.Errorf("les en-têtes de l'URL doivent remplacer ceux par défaut : %v", got)
+	}
+	if got.Get("Accept-Language") == "" {
+		t.Error("les autres en-têtes par défaut doivent rester")
+	}
+}

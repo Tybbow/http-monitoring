@@ -287,6 +287,14 @@ const PARAMS = [
             connexion, la négociation TLS ou l'attente du premier octet (TTFB). Les phases qui n'ont pas été
             atteintes restent à « — ».
           </p>
+          <p>
+            Les requêtes se présentent comme un navigateur (Chrome sous Windows, HTTP/2) : <code>User-Agent</code>,
+            <code>Accept</code>, <code>Accept-Language</code>, <code>Sec-Ch-Ua*</code> et <code>Sec-Fetch-*</code>.
+            Sans cela, certains sites répondent 403 ou 429 à un outil de surveillance. Les en-têtes propres à une URL
+            (champ <code>headers</code> de l'API) remplacent ceux-là. Certains sites (eBay, par exemple) bloquent quand
+            même toute requête automatique vers leurs pages : surveillez alors une page légère, comme
+            <code>/robots.txt</code>, qui indique tout autant que le site est en ligne.
+          </p>
         </section>
 
         <!-- ------------------------------------------------------------------ -->

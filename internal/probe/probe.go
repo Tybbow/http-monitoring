@@ -21,6 +21,24 @@ import (
 // DNSServer impose le serveur DNS interrogé (« 1.1.1.1:53 »). Vide : résolveur du système.
 var DNSServer string
 
+// browserHeaders : en-têtes envoyés par défaut, ceux d'un navigateur (Chrome sous Windows). Beaucoup de sites refusent
+// (403) ou limitent (429) les requêtes qui ne ressemblent pas à celles d'un navigateur. Les en-têtes propres à une URL
+// (champ headers) les remplacent. Accept-Encoding n'y figure pas : Go négocie gzip et décompresse tout seul.
+var browserHeaders = map[string]string{
+	"User-Agent":                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+	"Accept":                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+	"Accept-Language":           "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+	"Sec-Ch-Ua":                 `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"`,
+	"Sec-Ch-Ua-Full-Version":    `"158.0.8127.37"`,
+	"Sec-Ch-Ua-Mobile":          "?0",
+	"Sec-Ch-Ua-Platform":        `"Windows"`,
+	"Sec-Fetch-Dest":            "document",
+	"Sec-Fetch-Mode":            "navigate",
+	"Sec-Fetch-Site":            "none",
+	"Sec-Fetch-User":            "?1",
+	"Upgrade-Insecure-Requests": "1",
+}
+
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // Run exécute le check d'un monitor et retourne toujours un Check (jamais nil).
@@ -113,11 +131,11 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		chk.Error = err.Error()
 		return chk
 	}
-	for k, v := range m.Headers {
+	for k, v := range browserHeaders {
 		req.Header.Set(k, v)
 	}
-	if req.Header.Get("User-Agent") == "" {
-		req.Header.Set("User-Agent", "monitoring-checker/1.0")
+	for k, v := range m.Headers {
+		req.Header.Set(k, v)
 	}
 
 	// Résolveur Go : sa fonction Dial reçoit l'adresse du serveur DNS réellement interrogé.
@@ -141,9 +159,12 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	client := &http.Client{
 		// Pas de keep-alive : chaque check mesure une connexion complète (DNS+TCP+TLS).
 		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			DialContext:         dialer.DialContext,
-			DisableKeepAlives:   true,
+			Proxy:             http.ProxyFromEnvironment,
+			DialContext:       dialer.DialContext,
+			DisableKeepAlives: true,
+			// Un transport personnalisé désactive HTTP/2 par défaut ; les navigateurs l'utilisent, et certains sites
+			// (Instagram) répondent 429 en HTTP/1.1.
+			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: m.Timeout(),
 		},
 	}
