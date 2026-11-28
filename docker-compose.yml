@@ -29,6 +29,7 @@ services:
       API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
       DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      DNS_SERVER: ${DNS_SERVER:-cloudflare}   # le même que le checker, pour le bouton « Tester »
     ports:
       - "${API_PORT:-8080}:8080"
 
@@ -39,7 +40,9 @@ services:
       db: { condition: service_healthy }
     environment:
       DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
-      DNS_SERVER: ${DNS_SERVER:-cloudflare}   # cloudflare (1.1.1.1) ou google (8.8.8.8) ; vide = DNS du système
+      # Serveur DNS des requêtes : cloudflare (1.1.1.1, défaut si absent ou vide), google (8.8.8.8),
+      # systeme (DNS de la machine : indispensable pour les noms internes d'une entreprise) ou une adresse IP (10.0.0.53).
+      DNS_SERVER: ${DNS_SERVER:-cloudflare}
 
   web:
     build: ./web

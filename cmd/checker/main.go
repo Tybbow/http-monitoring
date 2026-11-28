@@ -5,13 +5,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -26,18 +26,15 @@ func main() {
 		probeURL  = flag.String("probe", "", "exécute un check unique sur cette URL et quitte")
 		syncEvery = flag.Duration("sync", 10*time.Second, "fréquence de relecture des monitors")
 		retention = flag.Duration("retention", 30*24*time.Hour, "durée de conservation des checks")
-		dnsName   = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS : cloudflare ou google (vide = celui du système)")
+		dnsName   = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS : systeme (défaut hors Docker), cloudflare, google ou adresse IP")
 	)
 	flag.Parse()
 
-	dnsServers := map[string]string{"cloudflare": "1.1.1.1:53", "google": "8.8.8.8:53"}
-	if *dnsName != "" {
-		addr, ok := dnsServers[strings.ToLower(*dnsName)]
-		if !ok {
-			fatal(fmt.Errorf("DNS_SERVER doit valoir cloudflare ou google (reçu %q)", *dnsName))
-		}
-		probe.DNSServer = addr
+	addr, err := probe.DNSServerFor(*dnsName)
+	if err != nil {
+		fatal(err)
 	}
+	probe.DNSServer = addr
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -53,7 +50,7 @@ func main() {
 	}
 	defer conn.Close()
 
-	slog.Info("checker démarré", "dns", probe.DNSServer)
+	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSServer, "système"))
 	NewScheduler(db.NewStore(conn), *syncEvery, *retention).Run(ctx)
 	slog.Info("checker arrêté")
 }

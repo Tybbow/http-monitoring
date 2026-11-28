@@ -269,5 +269,11 @@ func cleanErr(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
 	}
+	// Go cite le serveur DNS du système dans ses erreurs (« lookup x on 127.0.0.11:53 »), même quand la question
+	// est partie vers le serveur imposé par DNS_SERVER : on remet le bon.
+	var dnsErr *net.DNSError
+	if DNSServer != "" && errors.As(err, &dnsErr) && dnsErr.Server != "" {
+		dnsErr.Server = DNSServer
+	}
 	return err.Error()
 }

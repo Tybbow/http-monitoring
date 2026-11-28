@@ -77,7 +77,7 @@ export function bucketStatus(b: Bucket): Status {
 
 /** « 1.1.1.1 » → « 1.1.1.1 (Cloudflare) » */
 export function dnsLabel(ip: string | undefined): string {
-  const names: Record<string, string> = { '1.1.1.1': 'Cloudflare', '8.8.8.8': 'Google' }
+  const names: Record<string, string> = { '1.1.1.1': 'Cloudflare', '8.8.8.8': 'Google', '127.0.0.11': 'résolveur de Docker' }
   if (!ip) return '—'
   return names[ip] ? `${ip} (${names[ip]})` : ip
 }

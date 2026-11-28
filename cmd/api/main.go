@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 
 	"monitoring/internal/db"
 	"monitoring/internal/httpapi"
+	"monitoring/internal/probe"
 )
 
 func main() {
@@ -22,8 +24,18 @@ func main() {
 		addr = flag.String("addr", envOr("API_ADDR", ":8080"), "adresse d'écoute")
 		dsn  = flag.String("db", envOr("DATABASE_URL", "postgres://monitoring:monitoring@localhost:5432/monitoring?sslmode=disable"), "URL de connexion PostgreSQL")
 		cors = flag.String("cors-origin", envOr("CORS_ORIGIN", "*"), "origine autorisée par CORS ('' pour désactiver)")
+		dns  = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS du bouton « Tester » : le même que le checker")
 	)
 	flag.Parse()
+
+	// Même serveur DNS que le checker : sinon « Tester » pourrait réussir (DNS de la machine) pour une URL interne
+	// que le checker mettrait ensuite en panne (DNS public).
+	dnsAddr, err := probe.DNSServerFor(*dns)
+	if err != nil {
+		slog.Error("configuration", "err", err)
+		os.Exit(1)
+	}
+	probe.DNSServer = dnsAddr
 
 	apiKey := os.Getenv("API_KEY") // uniquement par variable d'environnement (visible sinon dans `ps`)
 	if apiKey == "" {
@@ -54,7 +66,7 @@ func main() {
 		srv.Shutdown(shutdown)
 	}()
 
-	slog.Info("API démarrée", "addr", *addr)
+	slog.Info("API démarrée", "addr", *addr, "dns", cmp.Or(probe.DNSServer, "système"))
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("serveur", "err", err)
 		os.Exit(1)

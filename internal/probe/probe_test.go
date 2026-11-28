@@ -2,8 +2,10 @@ package probe
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +120,41 @@ func TestRunSendsBrowserHeadersAndAllowsOverride(t *testing.T) {
 	}
 	if got.Get("Accept-Language") == "" {
 		t.Error("les autres en-têtes par défaut doivent rester")
+	}
+}
+
+func TestDNSServerFor(t *testing.T) {
+	ok := map[string]string{
+		"":                    "",
+		"systeme":             "",
+		"Système":             "",
+		" system ":            "",
+		"cloudflare":          "1.1.1.1:53",
+		"GOOGLE":              "8.8.8.8:53",
+		"10.0.0.53":           "10.0.0.53:53",
+		"10.0.0.53:5353":      "10.0.0.53:5353",
+		"2001:db8::53":        "[2001:db8::53]:53",
+		"[2001:db8::53]:5353": "[2001:db8::53]:5353",
+	}
+	for in, want := range ok {
+		if got, err := DNSServerFor(in); err != nil || got != want {
+			t.Errorf("DNSServerFor(%q) = %q, %v ; attendu %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"quad9", "dns.entreprise.local", "10.0.0.53:0", "10.0.0.53:99999", "10.0.0"} {
+		if got, err := DNSServerFor(in); err == nil {
+			t.Errorf("DNSServerFor(%q) = %q, une erreur était attendue", in, got)
+		}
+	}
+}
+
+func TestCleanErrNamesConfiguredDNSServer(t *testing.T) {
+	old := DNSServer
+	DNSServer = "1.1.1.1:53"
+	defer func() { DNSServer = old }()
+	err := &url.Error{Op: "Get", URL: "http://web:3000/", Err: &net.OpError{Op: "dial", Net: "tcp",
+		Err: &net.DNSError{Err: "no such host", Name: "web", Server: "127.0.0.11:53", IsNotFound: true}}}
+	if got := cleanErr(err); !strings.Contains(got, "lookup web on 1.1.1.1:53") {
+		t.Errorf("le message doit citer le serveur DNS réellement interrogé : %q", got)
 	}
 }

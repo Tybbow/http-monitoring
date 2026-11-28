@@ -15,11 +15,11 @@ const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s
 useHead({ title: 'Monitoring par domaine' })
 
 // Affichage et filtre de domaine dans l'adresse : /?vue=grille&domaine=wiki (partageable).
-// Sans paramètre, le dernier affichage choisi (cookie) est repris ; par défaut, la ruche.
+// Sans paramètre, le dernier affichage choisi (cookie) est repris ; par défaut, la liste.
 const route = useRoute()
 const router = useRouter()
 type View = 'liste' | 'grille' | 'ruche'
-const saved = useCookie<View>('monitoring-vue', { default: () => 'ruche', maxAge: 60 * 60 * 24 * 365 })
+const saved = useCookie<View>('monitoring-vue', { default: () => 'liste', maxAge: 60 * 60 * 24 * 365 })
 const view = computed<View>(() => {
   const v = route.query.vue
   return v === 'liste' || v === 'grille' || v === 'ruche' ? v : saved.value

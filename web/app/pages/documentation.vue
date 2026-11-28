@@ -90,7 +90,7 @@ const FIELDS = [
 
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
-  { name: 'vue', where: 'Domaines', values: 'ruche (défaut), liste, grille', role: 'Affichage des domaines' },
+  { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche', role: 'Affichage des domaines' },
   { name: 'tri', where: 'Domaines (liste)', values: 'domaine (défaut), en-ligne, historique, p95, dispo, panne, lente', role: 'Colonne qui trie la liste' },
   { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
@@ -148,7 +148,7 @@ const PARAMS = [
           <dl class="defs">
             <dt>Domaines</dt>
             <dd>
-              Tous les domaines, en ruche (affichage par défaut), en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
+              Tous les domaines, en liste (affichage par défaut), en grille ou en ruche : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste, un clic sur
               l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. « En ligne » trie sur la part des URL
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
@@ -244,7 +244,8 @@ const PARAMS = [
             <li v-for="p in PHASES" :key="p.key">
               <span class="phase-name"><span class="sw" :style="{ background: p.color }" aria-hidden="true" />{{ p.label }}</span>
               <span v-if="p.key === 'dns'">
-                Traduction du nom de domaine en adresse IP, auprès du serveur DNS configuré (Cloudflare 1.1.1.1 ou Google 8.8.8.8).
+                Traduction du nom de domaine en adresse IP, auprès du serveur DNS configuré (Cloudflare 1.1.1.1 par défaut, Google,
+                celui de la machine ou celui de l'entreprise).
                 Une valeur élevée désigne le serveur DNS ou la configuration de la zone.
               </span>
               <span v-else-if="p.key === 'connect'">
@@ -565,9 +566,18 @@ const PARAMS = [
             sont conservés.
           </p>
           <p>
-            Le serveur DNS utilisé pour les résolutions se choisit au démarrage du checker, avec la variable
-            <code>DNS_SERVER</code> : <code>cloudflare</code> (par défaut) ou <code>google</code>.
+            Le serveur DNS utilisé pour les résolutions se choisit au démarrage, avec la variable
+            <code>DNS_SERVER</code> (fichier <code>.env</code>). Il vaut pour le checker comme pour le bouton « Tester » :
           </p>
+          <ul>
+            <li><code>cloudflare</code> (1.1.1.1, par défaut) ou <code>google</code> (8.8.8.8) : DNS publics ;</li>
+            <li>
+              <code>systeme</code> : le DNS de la machine. C'est le choix à faire en entreprise : seul lui connaît les noms
+              internes (<code>intranet.entreprise.local</code>…). En conteneur, il apparaît sous l'adresse
+              <code>127.0.0.11</code>, le résolveur de Docker, qui relaie vers celui de la machine ;
+            </li>
+            <li>l'adresse IP d'un serveur DNS, avec ou sans port : <code>10.0.0.53</code>, <code>10.0.0.53:5353</code>.</li>
+          </ul>
           <p>
             L'interface n'a pas de connexion : toute personne qui y accède peut consulter toutes les données
             (y compris par l'API) et ajouter, modifier, mettre en pause ou supprimer des URL.

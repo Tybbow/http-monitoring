@@ -1,8 +1,10 @@
 # Changelog
 
-## Non publié (1.2.2)
+## 1.2.2 (28 novembre 2026)
 
 - Liste des domaines triable : un clic sur l'en-tête d'une colonne (Domaine, En ligne, Historique, p95, Dispo., En panne, Lente) trie en ordre croissant, un second clic inverse. Le tri est dans l'adresse (`?tri=p95&ordre=desc`) ; les valeurs absentes passent en dernier.
+- La page Domaines (`/`) s'ouvre de nouveau sur la liste par défaut ; la ruche reste à un clic et le dernier affichage choisi est mémorisé.
+- DNS : `DNS_SERVER` accepte aussi `systeme` (DNS de la machine, indispensable pour les noms internes d'une entreprise) et l'adresse IP d'un serveur DNS (`10.0.0.53`, `10.0.0.53:5353`). Le bouton « Tester » utilise désormais le même serveur DNS que le checker, et les erreurs DNS citent le serveur réellement interrogé. Une valeur vide reste `cloudflare` (le commentaire qui annonçait « vide = DNS du système » était faux).
 
 ## 1.2.1 (28 novembre 2026)
 
