@@ -1,76 +1,57 @@
 /* ------------------------------------------------------------------
-   Jetons de design
-   Phases : une seule teinte (séquence DNS → téléchargement).
-   États  : vert / ambre / rouge / gris, jamais réutilisés pour les phases.
+   Variante A « Veille » — style Dark Mode (OLED), d'après ui-ux-pro-max.
+   Principe : la lumière signale le problème. Ce qui va bien reste discret
+   (faible émission), ce qui est en panne ou lent s'allume (lueur rouge ou ambre).
+   Fond noir véritable (#000), surfaces #121212, texte jamais blanc pur.
 ------------------------------------------------------------------- */
 :root {
-  --ink: #14232e;
-  --ink-2: #5b6974;
-  --ink-3: #85929c;
-  --paper: #f2f5f7;
-  --surface: #ffffff;
-  --line: #d3dbe1;
-  --line-soft: #e4e9ed;
-  --focus: #3b4fb0;
+  --ink: #e8e6e3;        /* 16,8:1 sur noir */
+  --ink-2: #a3a3a3;      /* 8,4:1 */
+  --ink-3: #8a8a8a;      /* 6,2:1 */
+  --paper: #000000;
+  --surface: #121212;
+  --surface-2: #1b1b1b;
+  --line: #2b2b2b;
+  --line-soft: #1c1c1c;
+  --focus: #8ab8ff;
 
-  --phase-dns: #9ad1e3;
-  --phase-connect: #5fa8dc;
-  --phase-tls: #4a7fd3;
-  --phase-ttfb: #3b4fb0;
-  --phase-download: #27296f;
+  /* Phases : du plus sombre (DNS) au plus lumineux (téléchargement). */
+  --phase-dns: #1d4466;
+  --phase-connect: #276a99;
+  --phase-tls: #3a8fc7;
+  --phase-ttfb: #67b3ea;
+  --phase-download: #b9e0ff;
 
-  --up: #2b8a57;
-  --up-soft: #cfe8da;
-  --degraded: #b97a0b;
-  --degraded-soft: #f5e3bf;
-  --down: #c3373a;
-  --down-soft: #f6d3d3;
-  --nodata: #a3aeb7;
-  --nodata-soft: #e4e9ed;
-  --paused: #c3ccd3;
+  /* États : vert calme, ambre et rouge lumineux. */
+  --up: #4caf7d;
+  --up-bar: #3ed582;     /* barres d'historique « tout va bien » */
+  --up-soft: #0e2a1c;
+  --degraded: #f2b33d;
+  --degraded-soft: #33260b;
+  --down: #ff5d5d;
+  --down-soft: #3a1212;
+  --nodata: #5c5c5c;
+  --nodata-soft: #1a1a1a;
+  --paused: #3d3d3d;
 
-  --font: 'Instrument Sans', system-ui, sans-serif;
+  --glow-down: 0 0 10px rgb(255 93 93 / 0.65);
+  --glow-degraded: 0 0 10px rgb(242 179 61 / 0.5);
+
+  --font: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --step--1: 0.8125rem;
   --step-0: 0.9375rem;
   --step-1: 1.125rem;
   --step-2: 1.5rem;
-  --step-3: 2.25rem;
-  --step-4: 3.25rem;
+  --step-3: 2rem;
+  --step-4: 2.75rem;
 
-  --gutter: clamp(16px, 4vw, 48px);
-  --measure: 1240px;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e3eaef;
-    --ink-2: #9cabb6;
-    --ink-3: #6d7c88;
-    --paper: #0f1a22;
-    --surface: #15232d;
-    --line: #2a3a46;
-    --line-soft: #1e2d38;
-    --focus: #8ea0ff;
-
-    /* Sur fond sombre la rampe s'inverse : du terne (DNS) au plus lumineux (téléchargement). */
-    --phase-dns: #2d6378;
-    --phase-connect: #3a83b3;
-    --phase-tls: #4f87dc;
-    --phase-ttfb: #7484ee;
-    --phase-download: #b4bcff;
-
-    --up: #4cc184;
-    --up-soft: #1b3b2b;
-    --degraded: #e5a93a;
-    --degraded-soft: #3d3016;
-    --down: #ef6a6c;
-    --down-soft: #45201f;
-    --nodata: #5c6b77;
-    --nodata-soft: #1e2d38;
-    --paused: #3a4955;
-    color-scheme: dark;
-  }
+  --radius: 6px;
+  --gutter: clamp(16px, 3vw, 40px);
+  --measure: 1320px;
+  color-scheme: dark;
+  accent-color: var(--focus);
+  scrollbar-color: var(--line) transparent;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -83,7 +64,7 @@ body {
   color: var(--ink);
   font-family: var(--font);
   font-size: var(--step-0);
-  line-height: 1.5;
+  line-height: 1.55;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
@@ -93,19 +74,19 @@ a:hover { text-decoration-color: currentColor; }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 
-h1, h2, h3 { margin: 0; font-weight: 650; line-height: 1.15; }
+h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.15; }
 
-/* Titres d'état : largeur condensée, c'est la voix de l'interface. */
+/* Titres et chiffres en JetBrains Mono : la voix de la console. */
 .headline {
+  font-family: var(--font-mono);
   font-size: var(--step-4);
-  font-weight: 700;
-  font-stretch: 78%;
-  letter-spacing: -0.01em;
-  line-height: 1.02;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
 }
-.section-title { font-size: var(--step-1); font-weight: 650; }
+.section-title { font-family: var(--font-mono); font-size: var(--step-0); font-weight: 600; letter-spacing: -0.01em; }
 
-.num { font-stretch: 85%; font-weight: 600; }
+.num { font-family: var(--font-mono); font-weight: 500; letter-spacing: -0.02em; }
 .muted { color: var(--ink-2); }
 .faint { color: var(--ink-3); }
 
@@ -117,27 +98,33 @@ h1, h2, h3 { margin: 0; font-weight: 650; line-height: 1.15; }
 }
 
 /* En-tête des pages : point d'état, titre, phrase de résumé. */
-.hero { display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: baseline; margin: 16px 0 48px; }
-.hero-dot { transform: translateY(-0.35em); }
+.hero { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: baseline; margin: 8px 0 40px; }
+.hero-dot { transform: translateY(-0.3em); }
 .hero .headline { grid-column: 2; overflow-wrap: anywhere; }
-.hero .sub { grid-column: 2; margin: 12px 0 0; max-width: 70ch; font-size: var(--step-1); }
+.hero .sub { grid-column: 2; margin: 10px 0 0; max-width: 72ch; font-size: var(--step-0); }
 @media (max-width: 720px) {
-  .hero { margin-bottom: 32px; }
+  .hero { margin-bottom: 28px; }
   .hero .headline { font-size: var(--step-3); }
 }
 
-/* Tableau générique des pages (domaines, URL, checks). */
+/* Tableaux : lignes sombres, filets à peine visibles. */
 .grid-table { width: 100%; border-collapse: collapse; }
 .grid-table th {
-  text-align: left; font-weight: 500; font-size: var(--step--1); color: var(--ink-2);
+  text-align: left; font-weight: 500; font-size: var(--step--1); color: var(--ink-3);
   padding: 0 12px 10px 0; border-bottom: 1px solid var(--line); white-space: nowrap;
 }
-.grid-table td { padding: 14px 12px 14px 0; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.grid-table td { padding: 12px 12px 12px 0; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 .grid-table th.r, .grid-table td.r { text-align: right; }
 .grid-table td.num { white-space: nowrap; }
 .grid-table tbody tr { transition: background-color 120ms; }
 .grid-table tbody tr.clickable:hover { background: var(--surface); }
 .grid-table tbody tr.clickable { cursor: pointer; }
+
+/* Une ligne en panne ou lente s'allume sur son bord gauche. */
+.grid-table tr.st-down > td:first-child { box-shadow: inset 3px 0 0 var(--down); }
+.grid-table tr.st-degraded > td:first-child { box-shadow: inset 3px 0 0 var(--degraded); }
+.grid-table tr.st-down > td:first-child,
+.grid-table tr.st-degraded > td:first-child { padding-left: 12px; }
 
 .empty {
   padding: 40px 0; color: var(--ink-2); max-width: 60ch;
@@ -151,16 +138,18 @@ h1, h2, h3 { margin: 0; font-weight: 650; line-height: 1.15; }
 /* Formulaires et boutons communs. */
 .input {
   font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
-  border-radius: 8px; padding: 9px 12px; width: 100%;
+  border-radius: var(--radius); padding: 9px 12px; width: 100%;
 }
 .input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .input::placeholder { color: var(--ink-3); }
 .btn {
   display: inline-block; font: inherit; font-size: var(--step--1); color: var(--ink); background: var(--surface);
-  border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; cursor: pointer; text-decoration: none;
+  transition: border-color 150ms, background-color 150ms;
 }
-.btn:hover:not(:disabled) { border-color: var(--ink-2); }
+.btn:hover:not(:disabled) { border-color: var(--ink-3); }
 .btn:disabled { opacity: 0.6; cursor: wait; }
-.btn.danger { color: var(--down); border-color: var(--down); }
+.btn.danger { color: var(--down); border-color: color-mix(in srgb, var(--down) 60%, transparent); }
 .btn.danger:hover:not(:disabled) { background: var(--down); color: var(--paper); border-color: var(--down); }
 .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff; }

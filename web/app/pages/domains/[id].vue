@@ -78,7 +78,7 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
               </tr>
             </thead>
             <tbody>
-              <tr v-for="u in domain.urls" :key="u.id" class="clickable" :class="{ paused: u.status === 'paused' }"
+              <tr v-for="u in domain.urls" :key="u.id" class="clickable" :class="[`st-${u.status}`, { paused: u.status === 'paused' }]"
                   @click="navigateTo(`/monitors/${u.id}?range=${range}`)">
                 <td>
                   <div class="uname">
@@ -134,6 +134,6 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
 .hist { width: 150px; }
 .nowrap { white-space: nowrap; }
 tr.paused { opacity: 0.6; }
-@media (max-width: 1250px) { .hide-md { display: none; } }
+@media (max-width: 1500px) { .hide-md { display: none; } } /* le rail de gauche prend 248 px */
 @media (max-width: 720px) { .hide-sm { display: none; } }
 </style>

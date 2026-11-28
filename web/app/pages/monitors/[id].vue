@@ -459,7 +459,10 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
 .head.down { --state: var(--down); }
 .head.degraded { --state: var(--degraded); }
 .head.up { --state: var(--up); }
-.sentence { margin: 0; font-size: var(--step-2); font-weight: 650; font-stretch: 85%; line-height: 1.2; }
+.head.down .state { box-shadow: 0 -8px 16px -12px var(--down); }
+.head.down .sentence { text-shadow: var(--glow-down); }
+.head.degraded .state { box-shadow: 0 -8px 16px -12px var(--degraded); }
+.sentence { margin: 0; font-family: var(--font-mono); font-size: var(--step-2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 .detail { margin: 6px 0 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
 .metrics { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 20px 24px; margin: 0 0 8px; }
 .block { margin-top: 48px; }

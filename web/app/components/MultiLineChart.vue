@@ -14,7 +14,7 @@ function pick(i: number) {
   picked.value = picked.value.includes(i) ? picked.value.filter(x => x !== i) : [...picked.value, i]
 }
 // Teintes neutres distinctes des états ; la rampe des phases est réservée aux phases.
-const PALETTE = ['#3b4fb0', '#0f8b8d', '#a1488f', '#6b7a1f', '#c0612b', '#4f6d84', '#7a52c7', '#2c7a4b']
+const PALETTE = ['#7fa6ff', '#3cc4c8', '#d987d4', '#c2d26a', '#f19a62', '#9cbfd8', '#b9a2f5', '#e3c97a'] // lisibles sur fond noir
 
 const option = computed(() => {
   const col = c.value
