@@ -41,6 +41,14 @@ export function fmtAgo(iso: string | null | undefined, now = Date.now()): string
   return `il y a ${Math.floor(s / 86400)} j`
 }
 
+/** Durée en secondes : « 45 s », « 2 min 05 s », « 1 h 05 ». */
+export function fmtSeconds(total: number): string {
+  const s = Math.max(0, Math.round(total))
+  if (s < 60) return `${s} s`
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
+}
+
 /** Durée écoulée depuis iso : « 14 min », « 3 h 20 », « 2 j ». */
 export function fmtDuration(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return '—'

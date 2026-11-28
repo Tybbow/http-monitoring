@@ -170,8 +170,9 @@ const PARAMS = [
             </dd>
             <dt>URL</dt>
             <dd>
-              Indicateurs, latence par phase, dernière requête, configuration, erreurs, taille de la réponse
-              et journal des requêtes, avec export CSV.
+              Indicateurs, latence par phase, dernière requête, configuration (avec le compte à rebours du prochain
+              poll), erreurs, taille de la réponse et journal des requêtes, avec export CSV. Si le prochain poll tarde
+              au-delà du délai maximum, la page le signale : le checker est peut-être arrêté.
             </dd>
             <dt>Incidents</dt>
             <dd>Pannes et lenteurs, filtrables par état, par domaine et par période.</dd>

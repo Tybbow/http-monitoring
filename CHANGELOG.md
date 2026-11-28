@@ -3,6 +3,7 @@
 ## Non publié
 
 - Page Domaines : pagination de la liste et de la grille, 25, 50 ou 100 domaines par page (25 par défaut, dernier choix mémorisé). Page et taille sont dans l'adresse (`?page=2&par=50`) ; chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée.
+- Page d'une URL, configuration : ligne « Prochain poll » sous « Fréquence », avec un compte à rebours et l'heure prévue. « Aucun » quand l'URL est en pause ; en retard au-delà du délai maximum, la ligne le signale en jaune (le checker est peut-être arrêté).
 
 ## 1.2.2 (28 novembre 2026)
 

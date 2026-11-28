@@ -249,6 +249,21 @@ const thresholds = computed(() => {
   return [...PHASES.map(p => ({ label: p.label, v: p.limit(x) })), { label: 'Temps total', v: x.max_total_ms }].filter(t => t.v != null)
 })
 const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.value))
+
+// Prochain poll : le checker relance l'URL à intervalle fixe, donc dernière requête + fréquence.
+// Juste après l'échéance, la requête est en cours (jusqu'au délai max) ou pas encore affichée (actualisation toutes les 30 s).
+// Au-delà, elle aurait dû arriver : le checker est peut-être arrêté.
+const nextPoll = computed(() => {
+  const x = m.value
+  if (!x) return null
+  if (!x.enabled) return { text: 'aucun, l\'URL est en pause', late: false }
+  if (!x.last_check) return { text: 'imminent (première requête)', late: false }
+  const at = new Date(x.last_check.checked_at).getTime() + x.interval_seconds * 1000
+  const left = (at - now.value) / 1000
+  if (left > 0) return { text: `dans ${fmtSeconds(left)} (à ${new Date(at).toLocaleTimeString('fr-FR')})`, late: false }
+  if (-left <= x.timeout_seconds + 35) return { text: 'en cours', late: false }
+  return { text: `en retard de ${fmtSeconds(-left)} : le checker tourne-t-il ?`, late: true }
+})
 </script>
 
 <template>
@@ -328,6 +343,10 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
           <h2 class="section-title">Configuration</h2>
           <dl class="conf">
             <dt>Fréquence</dt><dd>toutes les {{ m.interval_seconds }} s, délai max {{ m.timeout_seconds }} s</dd>
+            <template v-if="nextPoll">
+              <dt>Prochain poll</dt>
+              <dd :class="{ 'deg-t': nextPoll.late }"><ClientOnly>{{ nextPoll.text }}</ClientOnly></dd>
+            </template>
             <dt>Réponse attendue</dt><dd>{{ m.expected_status ? `code ${m.expected_status}` : 'code 2xx ou 3xx' }}</dd>
             <dt>Redirections</dt><dd>{{ m.follow_redirects ? 'suivies' : 'non suivies' }}</dd>
             <template v-if="!editing">
