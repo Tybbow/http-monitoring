@@ -9,7 +9,14 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 ## Pourquoi cet outil
 
 - **Simple.** Une URL, une fréquence, c'est parti. Pas de dizaines d'options à régler.
-- **Détaillé.** Chaque requête mesure le temps de chaque couche, le code HTTP, la taille, l'adresse IP, le serveur DNS et l'expiration du certificat.
+- **Détaillé.** Chaque requête mesure séparément :
+  - le temps de résolution DNS ;
+  - le temps de connexion TCP ;
+  - le temps de chiffrement (négociation TLS) ;
+  - le temps de réponse du serveur (TTFB, jusqu'au premier octet) ;
+  - le temps de téléchargement des données.
+
+  S'y ajoutent le code HTTP, la taille de la réponse, l'adresse IP contactée, le serveur DNS utilisé et la date d'expiration du certificat.
 - **Lisible.** Les URL sont regroupées par domaine, avec trois affichages : liste, grille et ruche.
 - **Léger.** Un checker et une API en Go, PostgreSQL, une interface Nuxt. Le tout démarre avec Docker Compose.
 
