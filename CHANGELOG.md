@@ -3,6 +3,7 @@
 ## Non publié
 
 - Ruche : remplie ligne par ligne, de haut en bas et de gauche à droite, au lieu d'une spirale depuis le centre. Les domaines en difficulté sont en haut à gauche ; les places libres restent en bas (avant, l'anneau incomplet se remplissait par le bas à gauche).
+- Pied de page discret sur toutes les pages : « Fait avec ♥ par Tybbow », avec un lien vers le profil GitHub.
 
 ## 1.2.3 (28 novembre 2026)
 
