@@ -218,12 +218,14 @@ async function deleteMonitor() {
   }
 }
 const expectedBody = ref('')
+const nameEdit = ref('')
 const saveError = ref('')
 const saving = ref(false)
 function startEdit() {
   if (!m.value) return
   Object.assign(alertForm, alertFormFrom(m.value))
   expectedBody.value = m.value.expected_body ?? ''
+  nameEdit.value = m.value.name
   saveError.value = ''
   editing.value = true
 }
@@ -231,7 +233,7 @@ async function saveAlerts() {
   saving.value = true
   saveError.value = ''
   try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value } })
+    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, name: nameEdit.value.trim() } })
     editing.value = false
     await Promise.all([r1(), r2(), r3(), r4()])
   } catch (e) {
@@ -347,6 +349,10 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
             </dd>
           </dl>
           <div v-if="editing" class="edit">
+            <label class="field">
+              <span>Nom</span>
+              <input v-model="nameEdit" type="text" class="input" placeholder="Par défaut : l'URL">
+            </label>
             <h3 class="edit-title">Vérification de la réponse</h3>
             <label class="field">
               <span>Texte présent dans la réponse</span>
