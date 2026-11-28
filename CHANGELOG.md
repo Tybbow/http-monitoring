@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.1.0 (28 novembre 2026)
 
 - Interface sombre « Veille » par défaut : bandeau en haut, état global à gauche.
 - Cloche de notifications : derniers incidents, lu / non lu, fenêtre temporaire (rouge pour une panne, jaune pour une lenteur).
