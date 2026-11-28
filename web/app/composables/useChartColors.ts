@@ -16,6 +16,17 @@ export function useChartColors() {
   return colors
 }
 
+/**
+ * Points d'une courbe. Un point isolé (sans voisin avant ni après, par exemple le premier poll d'une URL) reçoit un rond :
+ * sans voisin il n'y a pas de trait à tracer, et la courbe resterait invisible.
+ */
+export function withDots(points: Array<[string, number | null]>, size = 7) {
+  return points.map(([t, v], i) => ({
+    value: [t, v],
+    symbolSize: v != null && points[i - 1]?.[1] == null && points[i + 1]?.[1] == null ? size : 0,
+  }))
+}
+
 /** Base commune des options ECharts (axes, grille, police). */
 export function baseOption(c: Record<string, string>) {
   return {

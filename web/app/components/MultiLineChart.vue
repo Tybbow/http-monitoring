@@ -44,10 +44,10 @@ const option = computed(() => {
       itemStyle: { color: b.color, opacity: 0.85 }, emphasis: { disabled: true },
       tooltip: { valueFormatter: (v: number) => `${v}` },
     })) : []), ...props.lines.flatMap((l, i) => picked.value.length && !picked.value.includes(i) ? [] : [{
-      name: l.name, type: 'line', symbol: 'none', connectNulls: false, emphasis: { disabled: true },
+      name: l.name, type: 'line', symbol: 'circle', symbolSize: 0, connectNulls: false, emphasis: { disabled: true },
       itemStyle: { color: PALETTE[i % PALETTE.length] },
       lineStyle: { color: PALETTE[i % PALETTE.length], width: hl.value === i ? 3.75 : 1.75, opacity: hl.value != null && hl.value !== i ? 0.15 : 1 },
-      data: l.points, z: 3,
+      data: withDots(l.points), z: 3,
     }])],
   }
 })

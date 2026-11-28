@@ -25,20 +25,20 @@ const option = computed(() => {
   const series: any[] = []
   if (props.avg) {
     PHASES.forEach((p, i) => series.push({
-      name: p.label, type: 'line', stack: 'phases', symbol: 'none', connectNulls: false,
-      lineStyle: { width: 0 },
+      name: p.label, type: 'line', stack: 'phases', symbol: 'circle', symbolSize: 0, connectNulls: false,
+      lineStyle: { width: 0 }, itemStyle: { color: col[`--phase-${p.key}`] },
       areaStyle: { color: col[`--phase-${p.key}`], opacity: dim(p.label) ? 0.15 : 1 },
       emphasis: { disabled: true },
-      data: props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : null]),
+      data: withDots(props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : null] as [string, number | null])),
       z: 2 + i,
     }))
   }
   const line = (name: string, color: string, width: number, type: any, value: (b: Bucket) => number | null, z: number) =>
     series.push({
-      name, type: 'line', symbol: 'none', connectNulls: false, emphasis: { disabled: true },
+      name, type: 'line', symbol: 'circle', symbolSize: 0, connectNulls: false, emphasis: { disabled: true },
       itemStyle: { color },
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
-      data: props.buckets.map(b => [b.t, value(b)]), z,
+      data: withDots(props.buckets.map(b => [b.t, value(b)] as [string, number | null])), z,
     })
   if (props.min) line('Minimum', col['--ink-2'], 1.5, 'solid', b => b.min_total_ms, 8)
   if (props.max) line('Maximum', col['--ink'], 1.5, 'solid', b => b.max_total_ms, 8)
