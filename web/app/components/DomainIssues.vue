@@ -71,11 +71,11 @@ function reason(m: Monitor) {
               <strong>{{ m.name }}</strong>
               <span class="url">{{ readableUrl(m.url) }}</span>
               <template v-if="kind === 'down'">
-                <span :class="kind">{{ reason(m) }}</span>
+                <span class="t-down">{{ reason(m) }}</span>
                 <span class="muted">En panne depuis {{ fmtDuration(m.status_since ?? m.last_check?.checked_at, now) }}. Dispo. 24 h : {{ fmtPct(m.uptime_24h) }}</span>
               </template>
               <template v-else>
-                <span v-for="s in slowPhases(m)" :key="s.label" class="degraded">
+                <span v-for="s in slowPhases(m)" :key="s.label" class="t-degraded">
                   {{ s.label }} {{ fmtMs(s.value) }} <span class="muted">(seuil {{ fmtMs(s.limit) }})</span>
                 </span>
                 <span class="muted">Total {{ fmtMs(m.last_check?.total_ms) }}. p95 24 h : {{ fmtMs(m.p95_total_24h) }}</span>
@@ -106,8 +106,9 @@ function reason(m: Monitor) {
 .pop li { display: grid; gap: 1px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .pop li:first-child { padding-top: 0; border-top: 0; }
 .url { color: var(--ink-2); overflow-wrap: anywhere; }
-.down { color: var(--down); font-weight: 600; }
-.degraded { color: var(--degraded); font-weight: 600; }
+/* Classes propres à la fenêtre : « down » et « degraded » servent déjà au nombre (un 0 doit rester neutre). */
+.t-down { color: var(--down); font-weight: 600; }
+.t-degraded { color: var(--degraded); font-weight: 600; }
 .muted { color: var(--ink-2); font-weight: 400; }
 .more { margin: 8px 0 0; }
 </style>
