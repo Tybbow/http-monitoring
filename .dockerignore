@@ -3,4 +3,3 @@ bin/
 .env
 web/
 *.md
-.variantes/
