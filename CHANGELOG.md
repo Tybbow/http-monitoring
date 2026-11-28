@@ -2,7 +2,8 @@
 
 ## Non publié
 
-- Vue « Ruche » sur la page Domaines (à côté de Liste et Grille, `?vue=ruche`) : une alvéole par domaine avec ses deux premières lettres, intérieur vert si le site est disponible, contour rouge (panne) ou jaune (lenteur), infobulle avec l'état de l'instant. Les domaines en difficulté passent en premier.
+- Vue « Ruche » sur la page Domaines (à côté de Liste et Grille, `?vue=ruche`) : une grande alvéole qui grandit avec le nombre de domaines, une alvéole par domaine (deux premières lettres) ; intérieur vert si le site est disponible, contour rouge (panne) ou jaune (lenteur), infobulle avec l'état de l'instant. Les domaines en difficulté sont au centre ; légende en haut.
+- Page d'un domaine : le graphique « Latence p95 par URL » s'affiche aussi avec une seule URL, et un histogramme superposé compte les requêtes en échec (rouge) et lentes (jaune) par période.
 
 ## 1.1.0 (28 novembre 2026)
 

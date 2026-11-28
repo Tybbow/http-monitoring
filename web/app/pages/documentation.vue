@@ -148,15 +148,19 @@ const PARAMS = [
             <dd>
               Tous les domaines, en liste ou en grille : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées.
-              La vue <strong>Ruche</strong> montre un domaine par alvéole, avec ses deux premières lettres, pour repérer
-              les problèmes d'un coup d'œil : l'intérieur est vert quand le site est disponible (au moins 99 % sur 24 h),
-              le contour est rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne
-              l'emporte sur une lenteur), gris sans données ou en pause. Les domaines en difficulté passent en premier.
-              Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en panne, lentes, p95 et
-              certificat.
+              La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
+              alvéole par domaine, avec ses deux premières lettres. Les domaines en difficulté sont au centre. L'intérieur
+              est vert quand le site est disponible (au moins 99 % sur 24 h), le contour est rouge si une URL au moins
+              est en panne, jaune si une URL au moins est lente (une panne l'emporte sur une lenteur), gris sans
+              données ou en pause. Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en
+              panne, lentes, p95 et certificat.
             </dd>
             <dt>Domaine</dt>
-            <dd>Chaque URL du domaine avec le détail de sa dernière requête, et la latence p95 des URL comparées sur un même graphique.</dd>
+            <dd>
+              Chaque URL du domaine avec le détail de sa dernière requête, et la latence p95 des URL comparées sur un même
+              graphique, même pour une seule URL. Sous les courbes, des barres comptent par période les requêtes en échec
+              (rouge) et les requêtes lentes (jaune) de toutes les URL du domaine.
+            </dd>
             <dt>URL</dt>
             <dd>
               Indicateurs, latence par phase, dernière requête, configuration, erreurs, taille de la réponse

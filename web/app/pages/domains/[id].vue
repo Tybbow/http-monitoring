@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DomainDetail, Monitor, Series } from '~/utils/types'
 import type { Phase } from '~/utils/phases'
+import type { Bars } from '~/components/MultiLineChart.vue'
 
 const route = useRoute()
 const id = computed(() => route.params.id as string)
@@ -53,6 +54,24 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
   name: u.name,
   points: (seriesById.value.get(u.id)?.buckets ?? []).map(b => [b.t, b.p95_total_ms] as [string, number | null]),
 })))
+
+// Requêtes en échec et lentes de toutes les URL du domaine, additionnées par tranche de temps (barres sous les courbes).
+const bars = computed<Bars>(() => {
+  const byTime = new Map<string, { errors: number, slow: number }>()
+  for (const u of domain.value?.urls ?? []) {
+    for (const b of seriesById.value.get(u.id)?.buckets ?? []) {
+      const t = byTime.get(b.t) ?? { errors: 0, slow: 0 }
+      t.errors += b.checks - b.successes
+      t.slow += b.violations
+      byTime.set(b.t, t)
+    }
+  }
+  const times = [...byTime.keys()].sort()
+  return {
+    errors: times.map(t => [t, byTime.get(t)!.errors] as [string, number]),
+    slow: times.map(t => [t, byTime.get(t)!.slow] as [string, number]),
+  }
+})
 </script>
 
 <template>
@@ -114,11 +133,11 @@ const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
         </div>
       </section>
 
-      <section v-if="domain.urls.length > 1" class="block">
+      <section v-if="domain.urls.length" class="block">
         <div class="block-head">
           <h2 class="section-title">Latence p95 par URL ({{ rangeLabel }})</h2>
         </div>
-        <MultiLineChart :lines="lines" />
+        <MultiLineChart :lines="lines" :bars="bars" />
       </section>
     </template>
   </div>
