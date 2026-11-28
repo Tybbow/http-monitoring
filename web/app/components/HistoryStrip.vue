@@ -32,8 +32,8 @@ const summary = computed(() => {
 .strip { display: flex; gap: 2px; align-items: stretch; min-width: 120px; }
 .strip.fit { gap: 1px; min-width: 0; }
 .strip.fit .seg { min-width: 0; border-radius: 1px; }
-.seg { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--up); }
+.seg { flex: 1 1 0; min-width: 2px; border-radius: 1px; background: var(--up-dim); } /* tout va bien : présent, sans briller */
 .seg.degraded { background: var(--degraded); }
-.seg.down { background: var(--down); }
+.seg.down { background: var(--down); box-shadow: 0 0 6px rgb(255 93 93 / 0.45); }
 .seg.nodata { background: var(--nodata-soft); }
 </style>

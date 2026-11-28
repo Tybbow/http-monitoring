@@ -76,7 +76,7 @@ function tally(d: DomainSummary) {
         </div>
         <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
         <ul v-else-if="view === 'grille'" class="cards">
-          <li v-for="d in shown" :key="d.id" class="card" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+          <li v-for="d in shown" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
             <div class="card-head">
               <span class="dname">
                 <StatusDot :status="d.status" />
@@ -110,7 +110,7 @@ function tally(d: DomainSummary) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in shown" :key="d.id" class="clickable" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+              <tr v-for="d in shown" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
                 <td>
                   <span class="dname">
                     <StatusDot :status="d.status" />
@@ -145,11 +145,11 @@ function tally(d: DomainSummary) {
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 20px; }
 .search {
   font: inherit; width: min(100%, 340px); margin: 0; padding: 9px 12px; color: var(--ink);
-  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .search::placeholder { color: var(--ink-3); }
 .search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.toggle { display: flex; gap: 2px; margin-left: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); }
+.toggle { display: flex; gap: 2px; margin-left: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; background: var(--surface); }
 .toggle button {
   border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);
   padding: 6px 14px; border-radius: 6px; cursor: pointer;
@@ -162,19 +162,22 @@ function tally(d: DomainSummary) {
 @media (max-width: 520px) { .cards { grid-template-columns: 1fr; } }
 .card {
   display: grid; gap: 14px; padding: 14px 16px; cursor: pointer; background: var(--surface);
-  border: 1px solid var(--line); border-radius: 10px; transition: border-color 120ms;
+  border: 1px solid var(--line); border-radius: var(--radius); transition: border-color 150ms, box-shadow 150ms;
 }
-.card:hover { border-color: var(--ink-2); }
+.card:hover { border-color: var(--ink-3); }
+/* Une carte en panne ou lente s'allume ; les autres restent sombres. */
+.card.st-down { border-color: color-mix(in srgb, var(--down) 70%, transparent); box-shadow: 0 0 18px -6px rgb(255 93 93 / 0.55); }
+.card.st-degraded { border-color: color-mix(in srgb, var(--degraded) 60%, transparent); box-shadow: 0 0 18px -8px rgb(242 179 61 / 0.5); }
 .card-head { display: grid; gap: 2px; }
 .card-head .dname { min-width: 0; }
 .card-head .dname a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tally { font-size: var(--step--1); }
 .figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
 .figures dt { font-size: var(--step--1); color: var(--ink-2); }
-.figures dd { margin: 0; font-size: var(--step-1); font-weight: 650; }
+.figures dd { margin: 0; font-size: var(--step-1); }
 .card-hist { display: grid; gap: 4px; }
 .cap { font-size: var(--step--1); }
-.dname { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1rem; font-stretch: 90%; }
+.dname { display: inline-flex; align-items: center; gap: 10px; font-weight: 500; font-size: 1rem; }
 .dname a { text-decoration: none; }
 .dname a:hover { text-decoration: underline; }
 .hist { width: 34%; min-width: 180px; }

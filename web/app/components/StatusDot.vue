@@ -19,6 +19,9 @@ const text = computed(() => statusLabel[props.status])
 .up { --c: var(--up); }
 .degraded { --c: var(--degraded); }
 .down { --c: var(--down); }
+/* Variante « Veille » : seules les pannes et les lenteurs émettent de la lumière. */
+.down .dot { box-shadow: var(--glow-down); }
+.degraded .dot { box-shadow: var(--glow-degraded); }
 /* « sans données » et « en pause » : contour, pas de pastille pleine. */
 .nodata .dot { background: none; border: 2px dashed var(--nodata); }
 .paused .dot { background: none; border: 2px solid var(--paused); }
