@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Vue « Ruche » : un grand hexagone rempli d'alvéoles, une par domaine. Il grandit avec le nombre de domaines.
-// Les domaines en difficulté sont au centre, là où l'œil arrive ; les autres s'enroulent autour, en spirale.
+// Elle se remplit ligne par ligne, de haut en bas et de gauche à droite : les domaines en difficulté en haut à gauche,
+// là où commence la lecture ; les places libres restent en bas.
 // Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
 import type { DomainSummary, Status } from '~/utils/types'
@@ -22,7 +23,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-// Les domaines en difficulté d'abord : au centre de la ruche.
+// Les domaines en difficulté d'abord : en haut de la ruche.
 const rank: Record<Status, number> = { down: 0, degraded: 1, nodata: 2, up: 3, paused: 4 }
 const sorted = computed(() => [...props.domains].sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name)))
 
@@ -33,15 +34,12 @@ const rings = computed(() => {
   return r
 })
 
-// Positions des alvéoles en spirale (coordonnées axiales q, r), du centre vers l'extérieur.
-const DIRS: Array<[number, number]> = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
-function spiral(R: number) {
-  const out: Array<[number, number]> = [[0, 0]]
-  for (let k = 1; k <= R; k++) {
-    let q = -k, r = k // départ de l'anneau k
-    for (const [dq, dr] of DIRS) {
-      for (let j = 0; j < k; j++) { out.push([q, r]); q += dq; r += dr }
-    }
+// Positions des alvéoles (coordonnées axiales q, r) dans l'ordre de lecture : ligne r du haut vers le bas,
+// puis de gauche à droite. Les lignes s'allongent jusqu'au milieu (2R + 1 alvéoles) puis raccourcissent.
+function rows(R: number) {
+  const out: Array<[number, number]> = []
+  for (let r = -R; r <= R; r++) {
+    for (let q = Math.max(-R, -r - R); q <= Math.min(R, -r + R); q++) out.push([q, r])
   }
   return out
 }
@@ -58,7 +56,7 @@ const height = computed(() => Math.ceil(apothem.value * 2))
 
 const slots = computed(() => {
   const cx = width.value / 2, cy = apothem.value
-  return spiral(rings.value).map(([q, r], i) => ({ x: cx + sx.value * (q + r / 2), y: cy + sy.value * r, d: sorted.value[i] }))
+  return rows(rings.value).map(([q, r], i) => ({ x: cx + sx.value * (q + r / 2), y: cy + sy.value * r, d: sorted.value[i] }))
 })
 const cells = computed(() => slots.value.filter((s): s is typeof s & { d: DomainSummary } => !!s.d))
 const empty = computed(() => slots.value.filter(s => !s.d))

@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Ruche : remplie ligne par ligne, de haut en bas et de gauche à droite, au lieu d'une spirale depuis le centre. Les domaines en difficulté sont en haut à gauche ; les places libres restent en bas (avant, l'anneau incomplet se remplissait par le bas à gauche).
+
 ## 1.2.3 (28 novembre 2026)
 
 - Page Domaines : pagination de la liste et de la grille, 25, 50 ou 100 domaines par page (25 par défaut, dernier choix mémorisé). Page et taille sont dans l'adresse (`?page=2&par=50`) ; chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée.
