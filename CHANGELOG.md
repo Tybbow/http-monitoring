@@ -5,6 +5,7 @@
 - Page Domaines : pagination de la liste et de la grille, 25, 50 ou 100 domaines par page (25 par défaut, dernier choix mémorisé). Page et taille sont dans l'adresse (`?page=2&par=50`) ; chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée.
 - Page d'une URL, configuration : ligne « Prochain poll » sous « Fréquence », avec un compte à rebours et l'heure prévue. « Aucun » quand l'URL est en pause ; en retard au-delà du délai maximum, la ligne le signale en jaune (le checker est peut-être arrêté).
 - Graphiques de latence : un point isolé (par exemple le premier poll d'une URL, seul dans sa tranche) s'affiche en rond au lieu de disparaître, sur la page d'un domaine comme sur celle d'une URL.
+- Ruche : l'intérieur d'une alvéole reste vert tant que le domaine répond. Avant, une disponibilité 24 h sous 99 % la teintait en rouge sombre jusqu'à 24 h après un retour à la normale ; la valeur reste dans l'infobulle.
 
 ## 1.2.2 (28 novembre 2026)
 

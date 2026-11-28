@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Vue « Ruche » : un grand hexagone rempli d'alvéoles, une par domaine. Il grandit avec le nombre de domaines.
 // Les domaines en difficulté sont au centre, là où l'œil arrive ; les autres s'enroulent autour, en spirale.
-// Intérieur vert = le site est disponible ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
+// Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
 import type { DomainSummary, Status } from '~/utils/types'
 
@@ -9,7 +9,6 @@ const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unkn
 const { now } = useLiveState()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
-const GOOD = 99 // en dessous, l'intérieur n'est plus vert
 const SQ3 = Math.sqrt(3)
 
 const box = ref<HTMLElement>()
@@ -74,7 +73,7 @@ const outline = computed(() => {
 function fillClass(d: DomainSummary) {
   if (d.status === 'paused') return 'f-paused'
   if (d.uptime_24h == null) return 'f-none'
-  return d.uptime_24h >= GOOD ? 'f-good' : 'f-bad'
+  return 'f-good' // l'intérieur reflète l'état actuel ; la disponibilité sur 24 h est dans l'infobulle
 }
 const abbr = (name: string) => name.slice(0, 2).replace(/^./, c => c.toUpperCase())
 const label = (d: DomainSummary) =>
@@ -169,7 +168,6 @@ a.cell:focus-visible .ring { background: var(--focus); }
 
 /* Intérieur : la disponibilité du site. */
 .f-good { --fill: var(--up-bar); --on-fill: #04210f; }
-.f-bad { --fill: #5e2222; --on-fill: #ffd9d9; }
 .f-none { --fill: var(--nodata-soft); --on-fill: var(--ink-2); }
 .f-paused { --fill: var(--surface); --on-fill: var(--ink-3); }
 /* Contour : l'état du domaine. La panne l'emporte sur la lenteur ; sans problème il reste discret.

@@ -157,7 +157,7 @@ const PARAMS = [
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
               La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
               alvéole par domaine, avec ses deux premières lettres. Les domaines en difficulté sont au centre. L'intérieur
-              est vert quand le site est disponible (au moins 99 % sur 24 h), le contour est rouge si une URL au moins
+              est vert tant que le site répond, le contour est rouge si une URL au moins
               est en panne, jaune si une URL au moins est lente (une panne l'emporte sur une lenteur), gris sans
               données ou en pause. Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en
               panne, lentes, p95 et certificat.
