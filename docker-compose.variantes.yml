@@ -1,0 +1,27 @@
+# Variantes d'interface en test, lancées à côté de la version en place (port 3000).
+# Chaque variante est une branche git « ui/… » extraite dans .variantes/<lettre> (git worktree).
+# Elles partagent l'API, le checker et la base : mêmes données, seule l'interface change.
+# Mode d'emploi : VARIANTES.md
+
+x-variante: &variante
+  restart: unless-stopped
+  depends_on: [api]
+  environment:
+    NUXT_API_BASE: http://api:8080
+    NUXT_API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
+
+services:
+  web-a:
+    <<: *variante
+    build: ./.variantes/a/web
+    ports: ["3001:3000"]
+
+  web-b:
+    <<: *variante
+    build: ./.variantes/b/web
+    ports: ["3002:3000"]
+
+  web-c:
+    <<: *variante
+    build: ./.variantes/c/web
+    ports: ["3003:3000"]

@@ -7,3 +7,8 @@ node_modules/
 .nuxt/
 .output/
 .env
+
+# Variantes d’interface en test (git worktree, voir VARIANTES.md)
+.variantes/
+__pycache__/
+*.pyc

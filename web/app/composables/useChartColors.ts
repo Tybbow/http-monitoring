@@ -1,5 +1,5 @@
 // Couleurs des graphiques lues dans les variables CSS, mises à jour si le thème (clair/sombre) change.
-const NAMES = ['--ink', '--ink-2', '--ink-3', '--line', '--line-soft', '--surface', '--paper',
+const NAMES = ['--font', '--ink', '--ink-2', '--ink-3', '--line', '--line-soft', '--surface', '--paper',
   '--phase-dns', '--phase-connect', '--phase-tls', '--phase-ttfb', '--phase-download',
   '--up', '--degraded', '--down'] as const
 
@@ -20,7 +20,7 @@ export function useChartColors() {
 export function baseOption(c: Record<string, string>) {
   return {
     animation: false,
-    textStyle: { fontFamily: 'Instrument Sans, system-ui, sans-serif', color: c['--ink-2'] },
+    textStyle: { fontFamily: c['--font'] || 'system-ui, sans-serif', color: c['--ink-2'] }, // police du thème
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     tooltip: {
       trigger: 'axis',
