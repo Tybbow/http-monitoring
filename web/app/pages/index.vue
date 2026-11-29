@@ -18,11 +18,11 @@ useHead({ title: 'Monitoring par domaine' })
 // Sans paramètre, le dernier affichage choisi (cookie) est repris ; par défaut, la liste.
 const route = useRoute()
 const router = useRouter()
-type View = 'liste' | 'grille' | 'ruche'
+type View = 'liste' | 'grille' | 'ruche' | 'favicons'
 const saved = useCookie<View>('monitoring-vue', { default: () => 'liste', maxAge: 60 * 60 * 24 * 365 })
 const view = computed<View>(() => {
   const v = route.query.vue
-  return v === 'liste' || v === 'grille' || v === 'ruche' ? v : saved.value
+  return v === 'liste' || v === 'grille' || v === 'ruche' || v === 'favicons' ? v : saved.value
 })
 function setView(v: View) {
   saved.value = v
@@ -78,7 +78,7 @@ const listed = computed(() => {
 })
 
 // Pagination de la liste et de la grille : /?page=2&par=50 (partageable). La taille choisie est mémorisée (cookie).
-// Chercher, trier ou changer d'affichage ramène à la première page. La ruche n'est pas paginée : elle montre tout.
+// Chercher, trier ou changer d'affichage ramène à la première page. La ruche et les favicons ne sont pas paginés : ils montrent tout.
 const PER_PAGE = [25, 50, 100] as const
 const isPerPage = (n: number) => (PER_PAGE as readonly number[]).includes(n)
 const savedPer = useCookie<number>('monitoring-par', { default: () => 25, maxAge: 60 * 60 * 24 * 365 })
@@ -152,11 +152,13 @@ function tally(d: DomainSummary) {
             <button type="button" :aria-pressed="view === 'liste'" @click="setView('liste')">Liste</button>
             <button type="button" :aria-pressed="view === 'grille'" @click="setView('grille')">Grille</button>
             <button type="button" :aria-pressed="view === 'ruche'" @click="setView('ruche')">Ruche</button>
+            <button type="button" :aria-pressed="view === 'favicons'" @click="setView('favicons')">Favicons</button>
           </div>
           <NuxtLink :to="{ path: '/monitors/new', query: carry }" class="btn primary">Ajouter une URL</NuxtLink>
         </div>
         <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
         <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" />
+        <FaviconWall v-else-if="view === 'favicons'" :domains="shown" :query="carry" />
         <ul v-else-if="view === 'grille'" class="cards">
           <li v-for="d in shownPage" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
             <div class="card-head">
@@ -211,7 +213,7 @@ function tally(d: DomainSummary) {
           </table>
         </div>
         <PaginationBar
-          v-if="shown.length && view !== 'ruche'" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE"
+          v-if="shown.length && (view === 'liste' || view === 'grille')" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE"
           @update:page="setPage" @update:per-page="setPerPage"
         />
       </section>

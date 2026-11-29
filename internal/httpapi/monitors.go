@@ -149,7 +149,15 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if !s.rejectDuplicate(w, r, &m) {
 		return
 	}
+	icon, ok := manualIcon(r.Context(), w, m.IconURL) // vérifiée avant de rien créer
+	if !ok {
+		return
+	}
 	if err := s.store.CreateMonitor(r.Context(), &m); err != nil {
+		dbErr(w, err)
+		return
+	}
+	if err := s.setIcon(r.Context(), m.DomainID, m.URL, icon); err != nil {
 		dbErr(w, err)
 		return
 	}
@@ -198,9 +206,46 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 	if !s.rejectDuplicate(w, r, &m) {
 		return
 	}
+	// Icône du domaine : champ absent = inchangée ; égal à l'adresse actuelle = inchangée ; vide = recherche automatique
+	// (même quand rien n'avait été trouvé : on réessaie) ; autre adresse = icône saisie.
+	var icon *model.Icon
+	_, hasIcon := keys["icon_url"]
+	reset := false
+	if hasIcon {
+		cur, err := s.store.IconInfos(r.Context(), []int64{orig.DomainID})
+		if err != nil {
+			dbErr(w, err)
+			return
+		}
+		switch want := strings.TrimSpace(m.IconURL); {
+		case want != "" && want == cur[orig.DomainID].URL:
+			hasIcon = false
+		case want == "":
+			reset = true
+		default:
+			if icon, ok = manualIcon(r.Context(), w, want); !ok {
+				return
+			}
+		}
+	}
 	if err := s.store.UpdateMonitor(r.Context(), &m); err != nil {
 		dbErr(w, err)
 		return
+	}
+	switch {
+	case hasIcon:
+		if reset {
+			if err := s.store.ClearIcon(r.Context(), m.DomainID); err != nil {
+				dbErr(w, err)
+				return
+			}
+		}
+		if err := s.setIcon(r.Context(), m.DomainID, m.URL, icon); err != nil {
+			dbErr(w, err)
+			return
+		}
+	case m.DomainID != orig.DomainID: // l'URL a changé de domaine : il n'a pas encore d'icône
+		s.searchIcon(m.DomainID, m.URL)
 	}
 	views, err := s.views(r.Context(), []model.Monitor{m}, true)
 	if err != nil {

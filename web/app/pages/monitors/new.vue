@@ -13,6 +13,8 @@ const METHODS = ['GET', 'POST']
 const form = reactive({
   url: typeof route.query.url === 'string' ? route.query.url : '',
   name: '',
+  icon_url: '',
+  icon_found: false, // adresse venue de la recherche automatique et non d'une saisie
   method: 'GET',
   interval_seconds: 300,
   timeout_seconds: 10,
@@ -25,6 +27,7 @@ const form = reactive({
 const payload = () => ({
   url: form.url.trim(),
   name: form.name.trim(),
+  icon_url: form.icon_found ? '' : form.icon_url.trim(), // trouvée : le serveur refait la recherche à l'ajout
   method: form.method,
   interval_seconds: Number(form.interval_seconds),
   timeout_seconds: Number(form.timeout_seconds),
@@ -95,6 +98,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
           <span>Nom (facultatif)</span>
           <input v-model="form.name" type="text" class="input" placeholder="Par défaut : l'URL">
         </label>
+        <IconField v-model="form.icon_url" v-model:found="form.icon_found" :page-url="form.url" auto class="wide" />
         <label class="field">
           <span>Méthode</span>
           <select v-model="form.method" class="input">

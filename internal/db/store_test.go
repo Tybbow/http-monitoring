@@ -86,3 +86,154 @@ func TestCanonicalURL(t *testing.T) {
 		t.Error("www.exemple.fr et exemple.fr restent deux URL distinctes")
 	}
 }
+
+func TestDomainIcons(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+
+	m := &model.Monitor{Name: "icônes", URL: "https://test-icons.example/", Enabled: false} // en pause : le checker n'y touche pas
+	if err := s.CreateMonitor(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(`DELETE FROM domains WHERE name = 'test-icons.example'`)
+	id := m.DomainID
+
+	due := func() bool {
+		ts, err := s.IconsToRefresh(ctx, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range ts {
+			if x.DomainID == id {
+				if x.PageURL != m.URL {
+					t.Errorf("page = %q ; attendu %q", x.PageURL, m.URL)
+				}
+				return true
+			}
+		}
+		return false
+	}
+	ago := func(col, interval string) {
+		if _, err := conn.Exec(`UPDATE domain_icons SET `+col+` = now() - $1::interval WHERE domain_id = $2`, interval, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := func() int64 {
+		ds, err := s.ListDomains(ctx, id)
+		if err != nil || len(ds) != 1 {
+			t.Fatal(err, ds)
+		}
+		return ds[0].IconV
+	}
+
+	// Domaine jamais cherché : à traiter, sans image.
+	if need, _ := s.NeedsIcon(ctx, id); !need || !due() || version() != 0 {
+		t.Fatal("un nouveau domaine doit être à chercher")
+	}
+	if _, _, _, err := s.IconImage(ctx, id); err == nil {
+		t.Fatal("pas d'image : erreur attendue")
+	}
+
+	// Rien trouvé : noté ; réessayé au bout d'un jour seulement.
+	if err := s.IconNotFound(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if need, _ := s.NeedsIcon(ctx, id); !need {
+		t.Error("sans image, la recherche reste à faire")
+	}
+	if due() {
+		t.Error("recherche toute récente : pas encore à refaire")
+	}
+	ago("checked_at", "2 days")
+	if !due() {
+		t.Error("rien trouvé depuis 2 jours : à refaire")
+	}
+
+	// Trouvée automatiquement.
+	a := model.Icon{URL: "https://test-icons.example/a.png", ContentType: "image/png", Data: []byte{1, 2, 3}}
+	if err := s.SaveIcon(ctx, id, a, false); err != nil {
+		t.Fatal(err)
+	}
+	data, ctype, _, err := s.IconImage(ctx, id)
+	if err != nil || ctype != "image/png" || string(data) != "\x01\x02\x03" {
+		t.Fatalf("image lue : %v %q %v", data, ctype, err)
+	}
+	if need, _ := s.NeedsIcon(ctx, id); need {
+		t.Error("une icône trouvée n'est plus à chercher")
+	}
+	v := version()
+	if v == 0 {
+		t.Fatal("icon_v doit être renseigné")
+	}
+	if infos, _ := s.IconInfos(ctx, []int64{id}); infos[id].URL != a.URL || infos[id].Manual || infos[id].Version != v {
+		t.Errorf("infos = %+v", infos[id])
+	}
+	// Renouvellement : après 6 jours rien, après 8 jours oui.
+	ago("checked_at", "6 days")
+	if due() {
+		t.Error("icône trouvée il y a 6 jours : pas encore à renouveler")
+	}
+	ago("checked_at", "8 days")
+	if !due() {
+		t.Error("icône trouvée il y a 8 jours : à renouveler")
+	}
+	// Même image : la version (donc le cache du navigateur) ne bouge pas ; image différente : elle change.
+	ago("updated_at", "1 hour")
+	v = version()
+	if err := s.SaveIcon(ctx, id, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if version() != v {
+		t.Error("même image : la version ne doit pas changer")
+	}
+	b := model.Icon{URL: "https://test-icons.example/b.png", ContentType: "image/png", Data: []byte{9}}
+	if err := s.SaveIcon(ctx, id, b, false); err != nil {
+		t.Fatal(err)
+	}
+	if version() <= v {
+		t.Error("image différente : la version doit augmenter")
+	}
+	// Une recherche sans résultat garde l'ancienne icône.
+	if err := s.IconNotFound(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if data, _, _, err := s.IconImage(ctx, id); err != nil || string(data) != "\x09" {
+		t.Error("l'icône connue doit être gardée")
+	}
+
+	// Saisie à la main : la recherche automatique ne la remplace plus et ne la relit plus.
+	manual := model.Icon{URL: "https://test-icons.example/m.svg", ContentType: "image/svg+xml", Data: []byte("<svg/>")}
+	if err := s.SaveIcon(ctx, id, manual, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveIcon(ctx, id, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if infos, _ := s.IconInfos(ctx, []int64{id}); infos[id].URL != manual.URL || !infos[id].Manual {
+		t.Errorf("l'icône saisie a été remplacée : %+v", infos[id])
+	}
+	ago("checked_at", "90 days")
+	if due() {
+		t.Error("une icône saisie n'est jamais renouvelée")
+	}
+	if need, _ := s.NeedsIcon(ctx, id); need {
+		t.Error("une icône saisie n'est jamais à chercher")
+	}
+
+	// Oubli : on repart de zéro.
+	if err := s.ClearIcon(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if need, _ := s.NeedsIcon(ctx, id); !need || version() != 0 {
+		t.Error("après ClearIcon, le domaine est à chercher")
+	}
+}

@@ -1,10 +1,12 @@
 package probe
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DNSServerFor traduit le réglage DNS_SERVER en adresse « hôte:port » à interroger ("" = résolveur du système).
@@ -32,4 +34,20 @@ func DNSServerFor(value string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("DNS_SERVER doit valoir systeme, cloudflare, google ou l'adresse IP d'un serveur DNS (reçu %q)", value)
+}
+
+// Dialer ouvre les connexions comme les checks : les noms sont résolus par le serveur DNS imposé (DNSServer), pas par
+// celui de la machine. Sinon un site interne que le checker atteint ne le serait pas par la recherche d'icônes.
+func Dialer() *net.Dialer {
+	resolver := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if DNSServer != "" {
+				address = DNSServer
+			}
+			var d net.Dialer
+			return d.DialContext(ctx, network, address)
+		},
+	}
+	return &net.Dialer{Timeout: 30 * time.Second, Resolver: resolver}
 }

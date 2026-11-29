@@ -25,6 +25,11 @@ type Monitor struct {
 	FollowRedirects bool              `json:"follow_redirects"`
 	Enabled         bool              `json:"enabled"`
 
+	// Icône du domaine (vue « Favicons »), commune à toutes les URL du domaine : adresse de l'image.
+	// En entrée, vide = recherche automatique sur le site, sinon adresse saisie. En sortie, l'adresse actuelle.
+	// Rien n'est stocké avec le monitor : voir la table domain_icons.
+	IconURL string `json:"icon_url"`
+
 	// Alertes : seuils en ms par phase (nil = non surveillé).
 	AlertEnabled     bool     `json:"alert_enabled"`
 	FailureThreshold int      `json:"failure_threshold"`
@@ -99,6 +104,15 @@ type MonitorView struct {
 	StatusSince *time.Time `json:"status_since"` // début de la série réussite/échec en cours (détail uniquement)
 	Uptime24h   *float64   `json:"uptime_24h"`
 	P95Total24h *float64   `json:"p95_total_24h"`
+	IconManual  bool       `json:"icon_manual"` // icône du domaine saisie à la main : jamais remplacée automatiquement
+	IconV       int64      `json:"icon_v"`      // icône du domaine : 0 = pas d'image ; voir DomainSummary.IconV
+}
+
+// Icon est l'image d'un domaine : son favicon.
+type Icon struct {
+	URL         string // adresse d'où l'image a été téléchargée
+	ContentType string // image/png, image/x-icon, image/svg+xml…
+	Data        []byte
 }
 
 // DomainSummary résume l'état d'un domaine (agrégé sur ses monitors).
@@ -115,6 +129,9 @@ type DomainSummary struct {
 	UptimeURLs24h *float64   `json:"uptime_urls_24h"` // moyenne des disponibilités de toutes les URL
 	P95Total24h   *float64   `json:"p95_total_24h"`
 	TLSExpiry     *time.Time `json:"tls_expiry"` // certificat le plus proche de l'expiration
+	// IconV : 0 s'il n'y a pas d'icône, sinon un nombre qui change avec l'image. L'image est servie par
+	// GET /api/domains/{id}/icon?v=… : ajouter la version à l'adresse renouvelle le cache du navigateur.
+	IconV int64 `json:"icon_v"`
 }
 
 // Counts : nombre de monitors par état.

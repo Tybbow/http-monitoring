@@ -35,6 +35,9 @@ export interface Monitor {
   max_body_bytes: number
   follow_redirects: boolean
   enabled: boolean
+  icon_url: string // icône du domaine : adresse de l'image ('' = aucune) ; en entrée, vide = recherche automatique
+  icon_manual: boolean // saisie à la main : jamais remplacée par la recherche automatique
+  icon_v: number // 0 = pas d'image ; sinon change avec l'image
   alert_enabled: boolean
   failure_threshold: number
   max_dns_ms: number | null
@@ -68,6 +71,7 @@ export interface DomainSummary {
   uptime_urls_24h: number | null // moyenne des disponibilités de toutes les URL
   p95_total_24h: number | null
   tls_expiry: string | null
+  icon_v: number // 0 = pas d'icône ; sinon change avec l'image (renouvelle le cache du navigateur)
 }
 
 export interface DomainDetail extends DomainSummary { urls: Monitor[] }

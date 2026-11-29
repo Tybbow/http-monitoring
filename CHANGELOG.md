@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 (29 novembre 2026)
+
+- Page Domaines : nouvel affichage « Favicons » (`?vue=favicons`, à côté de Liste, Grille et Ruche). Un grand rectangle où chaque domaine est représenté par l'icône de son site, sur une tuile claire estompée tant que tout va bien. Contour rouge (panne) ou jaune (lenteur) seulement en cas de problème, domaine en pause grisé, domaines en difficulté en haut à gauche. Le nom apparaît au survol. Sans icône, la tuile affiche les deux premières lettres.
+- Icône du domaine : le favicon est cherché sur le site dès l'ajout d'une URL (balises de la page d'accueil, manifeste de l'application web, `/favicon.ico`, `/apple-touch-icon.png`, domaine parent pour un sous-domaine), avec le même serveur DNS que les requêtes. Parmi les images trouvées, la plus nette est gardée (SVG d'abord ; sinon la plus petite d'au moins 128 px). Le contenu est vérifié (une page HTML renvoyée à la place du favicon est écartée) et l'image est servie par `GET /api/domains/{id}/icon`.
+- Champ « Icône du domaine » à l'ajout d'une URL et dans sa modification. Dans le formulaire d'ajout, le favicon est cherché dès que l'URL est saisie (une roue crantée tourne pendant la recherche, le champ reste vide si rien n'est trouvé) ; le bouton « Fetch favicon » relance la recherche (`POST /api/favicon`, sans rien enregistrer). On peut aussi donner soi-même l'adresse d'une image (PNG, ICO, SVG, GIF, JPEG ou WebP, 512 Ko au plus). Une icône saisie n'est jamais remplacée par la recherche automatique ; vider le champ relance la recherche.
+- Le checker rattrape les domaines sans icône au démarrage, relit les icônes trouvées chaque semaine et réessaie chaque jour les sites où rien n'a été trouvé.
+- API : champ `icon_url` à la création et à la modification d'une URL, `icon_v` sur les domaines (0 sans icône, sinon un numéro qui change avec l'image).
+
 ## 1.2.4 (28 novembre 2026)
 
 - Erreurs : les messages ne décrivent plus le fonctionnement interne (« Introuvable », « Requête invalide », « Service momentanément indisponible »). Une adresse inconnue affiche une page « Page introuvable ». Les identifiants ne gardent que leurs chiffres en tête (`/monitors/109'` ouvre l'URL 109).

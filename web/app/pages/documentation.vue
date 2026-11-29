@@ -60,6 +60,7 @@ const READS = [
   { path: '/api/overview', params: '', role: 'Vue d\'ensemble : nombre de domaines et d\'URL, état global, incidents ouverts, disponibilité 24 h.' },
   { path: '/api/domains', params: '', role: 'Tous les domaines avec état, compteurs (en ligne, lent, en panne…), disponibilité et p95 sur 24 h.' },
   { path: '/api/domains/{id}', params: '', role: 'Un domaine et la liste de ses URL (champ urls).' },
+  { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon) ; 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points', role: 'Historique (tranches de temps) de tous les domaines.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h.' },
@@ -74,8 +75,9 @@ const READS = [
 ]
 const WRITES = [
   { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
-  { call: 'POST /api/monitors', role: 'Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils.' },
-  { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause).' },
+  { call: 'POST /api/favicon', role: 'Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé.' },
+  { call: 'POST /api/monitors', role: 'Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
+  { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
 ]
 const FIELDS = [
@@ -90,7 +92,7 @@ const FIELDS = [
 
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
-  { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche', role: 'Affichage des domaines' },
+  { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche, favicons', role: 'Affichage des domaines' },
   { name: 'tri', where: 'Domaines (liste)', values: 'domaine (défaut), en-ligne, historique, p95, dispo, panne, lente', role: 'Colonne qui trie la liste' },
   { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
   { name: 'page', where: 'Domaines (liste, grille)', values: 'numéro, 1 par défaut', role: 'Page affichée' },
@@ -151,7 +153,7 @@ const PARAMS = [
           <dl class="defs">
             <dt>Domaines</dt>
             <dd>
-              Tous les domaines, en liste (affichage par défaut), en grille ou en ruche : état, historique, p95 et disponibilité sur 24 h,
+              Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste, un clic sur
               l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. En liste et en grille, les domaines s'affichent
               par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
@@ -162,6 +164,12 @@ const PARAMS = [
               est en panne, jaune si une URL au moins est lente (une panne l'emporte sur une lenteur), gris sans
               données ou en pause. Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en
               panne, lentes, p95 et certificat.
+              La vue <strong>Favicons</strong> réunit tous les domaines dans un grand rectangle : chaque domaine y est
+              représenté par l'icône de son site, sur une tuile claire estompée tant que tout va bien. Un contour rouge
+              (une URL au moins en panne) ou jaune (une URL au moins lente) s'allume seulement en cas de problème ; un
+              domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à gauche. Le nom
+              du domaine apparaît au survol, et un clic ouvre sa page. Sans icône, la tuile affiche les deux premières
+              lettres du nom.
             </dd>
             <dt>Domaine</dt>
             <dd>
@@ -443,7 +451,22 @@ const PARAMS = [
               pour choisir des seuils réalistes.
             </dd>
             <dt>Modifier</dt>
-            <dd>Sur la page de l'URL : texte attendu, activation des alertes, nombre de vérifications et seuils.</dd>
+            <dd>Sur la page de l'URL : nom, texte attendu, icône du domaine, activation des alertes, nombre de vérifications et seuils.</dd>
+            <dt>Icône du domaine</dt>
+            <dd>
+              Le favicon est cherché sur le site dès l'ajout d'une URL : balises de la page d'accueil, manifeste de
+              l'application web, puis <code>/favicon.ico</code> et <code>/apple-touch-icon.png</code> ; un sous-domaine sans
+              icône prend celle de son domaine parent. Parmi les images trouvées, la plus nette est gardée (le format vectoriel
+              d'abord). Le favicon est cherché par le serveur, avec le même DNS que les requêtes : il fonctionne aussi pour les sites
+              internes. Une icône trouvée est relue chaque semaine ; un site sans icône est réessayé chaque jour.
+              Dans le formulaire d'ajout, la recherche part toute seule dès que l'URL est saisie (après une courte pause
+              de frappe) : l'icône apparaît dans le champ « Icône du domaine », une roue crantée tourne pendant la recherche, et
+              si rien n'est trouvé le champ reste vide. Le bouton « Fetch favicon » relance la recherche, aussi dans la modification d'une URL.
+              Ce champ permet aussi de donner l'icône soi-même :
+              l'adresse d'une image (PNG, ICO, SVG, GIF, JPEG ou WebP de 512 Ko au plus). Une icône saisie n'est jamais
+              remplacée par la recherche automatique ; vider le champ revient à la recherche automatique. L'icône est
+              commune à toutes les URL du domaine.
+            </dd>
             <dt>Mettre en pause</dt>
             <dd>Les requêtes s'arrêtent dans les 10 secondes, l'historique est conservé. « Reprendre » relance la surveillance.</dd>
             <dt>Supprimer</dt>

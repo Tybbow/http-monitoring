@@ -6,8 +6,12 @@
 import { FetchError } from 'ofetch'
 
 const SAFE_PATH = /^[a-z0-9/_-]+$/i
+const STREAMED = /\/(export|icon)$/
+// En-têtes de la réponse transmis tels quels : type, nom de fichier, cache de l'icône et ses protections (un SVG ouvert
+// directement ne doit exécuter aucun script).
+const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options']
 const WRITES: Record<string, RegExp> = {
-  POST: /^(probe|monitors)$/,
+  POST: /^(probe|favicon|monitors)$/,
   PATCH: /^monitors\/\d+$/,
   DELETE: /^monitors\/\d+$/,
 }
@@ -33,14 +37,14 @@ export default defineEventHandler(async (event): Promise<unknown> => {
   }
   const { apiBase, apiKey } = useRuntimeConfig(event)
   try {
-    // Export : la réponse peut être volumineuse, on la fait suivre au fil de l'eau sans la charger en mémoire.
-    if (method === 'GET' && path.endsWith('/export')) {
+    // Export (volumineux) et icône (image) : la réponse n'est pas du JSON, on la fait suivre au fil de l'eau.
+    if (method === 'GET' && STREAMED.test(path)) {
       const res = await $fetch.raw(`/api/${path}`, {
         baseURL: apiBase, query: getQuery(event), headers: { 'X-API-Key': apiKey },
         responseType: 'stream', ignoreResponseError: true, timeout: 70000,
       })
       if (!res.ok) throw publicError(method, res.status, undefined)
-      for (const h of ['content-type', 'content-disposition']) {
+      for (const h of FORWARDED) {
         const v = res.headers.get(h)
         if (v) setResponseHeader(event, h, v)
       }

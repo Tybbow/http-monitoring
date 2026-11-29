@@ -21,7 +21,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
   - data download time.
 
   It also records the HTTP status code, response size, IP address reached, DNS server used and certificate expiry date.
-- **Readable.** URLs are grouped by domain, with three views: list, grid and honeycomb.
+- **Readable.** URLs are grouped by domain, with four views: list, grid, honeycomb and favicons.
 - **Lightweight.** A Go checker and API, PostgreSQL, a Nuxt interface. Everything starts with Docker Compose.
 
 ## Features
@@ -36,6 +36,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Certificate expiry flagged in orange under 30 days, in red under 7.
 - "Test" button to try a URL before saving it.
 - Measurement export and a JSON API for your own scripts.
+- "Favicons" view: one large rectangle with the icon of every site. The favicon is looked up automatically when a URL is added (the sharpest one is kept) and can also be entered by hand.
 - Duplicate detection (`www.` included).
 
 | Honeycomb | URL page |

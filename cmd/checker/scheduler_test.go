@@ -34,9 +34,10 @@ func TestSchedulerEndToEnd(t *testing.T) {
 
 	defer conn.Exec(`DELETE FROM domains WHERE id=$1`, m.DomainID) // cascade monitors + checks
 
+	// Rétention énorme : Run purge au démarrage, et TEST_DATABASE_URL peut désigner une base qui contient de vraies mesures.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { NewScheduler(store, time.Second, time.Hour).Run(ctx); close(done) }()
+	go func() { NewScheduler(store, time.Second, 100*365*24*time.Hour).Run(ctx); close(done) }()
 
 	// Attend le premier check (le scheduler décale le démarrage de chaque monitor).
 	var n, ok int

@@ -209,9 +209,11 @@ func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummar
 			WHERE mi.domain_id = d.id AND i.resolved_at IS NULL),
 		CASE WHEN `+hasHomeSQL+` THEN dm.home ELSE dm.urls END,
 		CASE WHEN `+hasHomeSQL+` THEN 'home' ELSE 'urls' END,
-		dm.urls, c.p95
+		dm.urls, c.p95,
+		CASE WHEN ic.data IS NULL THEN 0 ELSE extract(epoch FROM ic.updated_at)::bigint END
 		FROM domains d
 		LEFT JOIN dm ON dm.domain_id = d.id
+		LEFT JOIN domain_icons ic ON ic.domain_id = d.id
 		LEFT JOIN LATERAL (
 			SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY ch.total_ms) FILTER (WHERE ch.success) AS p95
 			FROM checks ch JOIN monitors mc ON mc.id = ch.monitor_id
@@ -226,7 +228,7 @@ func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummar
 	for rows.Next() {
 		var d model.DomainSummary
 		if err := rows.Scan(&d.ID, &d.Name, &d.CreatedAt, &d.Monitors, &d.OpenIncidents,
-			&d.Uptime24h, &d.UptimeSource, &d.UptimeURLs24h, &d.P95Total24h); err != nil {
+			&d.Uptime24h, &d.UptimeSource, &d.UptimeURLs24h, &d.P95Total24h, &d.IconV); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

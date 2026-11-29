@@ -40,11 +40,13 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/overview", s.overview)
 	mux.HandleFunc("POST /api/probe", s.probe)
+	mux.HandleFunc("POST /api/favicon", s.findFavicon)
 
 	mux.HandleFunc("GET /api/domains", s.listDomains)
 	mux.HandleFunc("GET /api/domains/series", s.allDomainsSeries)
 	mux.HandleFunc("GET /api/domains/{id}", s.getDomain)
 	mux.HandleFunc("GET /api/domains/{id}/series", s.domainSeries)
+	mux.HandleFunc("GET /api/domains/{id}/icon", s.domainIcon)
 
 	mux.HandleFunc("GET /api/monitors", s.listMonitors)
 	mux.HandleFunc("POST /api/monitors", s.createMonitor)

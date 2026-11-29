@@ -11,7 +11,7 @@ import (
 )
 
 // views complète les monitors avec leur état, dernier check et agrégats 24 h.
-// detail=true calcule aussi status_since (une requête par monitor).
+// detail=true calcule aussi status_since (une requête par monitor). L'icône du domaine est toujours renseignée.
 func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail bool) ([]model.MonitorView, error) {
 	ids := make([]int64, len(monitors))
 	n := 1
@@ -32,10 +32,21 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 	if err != nil {
 		return nil, err
 	}
+	domains := make([]int64, len(monitors))
+	for i, m := range monitors {
+		domains[i] = m.DomainID
+	}
+	icons, err := s.store.IconInfos(ctx, domains)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	out := make([]model.MonitorView, len(monitors))
 	for i, m := range monitors {
 		v := model.MonitorView{Monitor: m, Violations: []string{}}
+		if ic, ok := icons[m.DomainID]; ok {
+			v.IconURL, v.IconManual, v.IconV = ic.URL, ic.Manual, ic.Version
+		}
 		rc := recent[m.ID]
 		if len(rc) > 0 {
 			c := rc[0]

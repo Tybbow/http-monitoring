@@ -230,6 +230,16 @@ async function deleteMonitor() {
 }
 const expectedBody = ref('')
 const nameEdit = ref('')
+const iconEdit = ref('')
+const iconFound = ref(false) // adresse venue de « Fetch favicon » et non d'une saisie
+// Icône du domaine : l'image, et ce qu'on explique sous le champ selon son origine.
+const iconSrc = computed(() => `/api/domains/${m.value?.domain_id}/icon?v=${m.value?.icon_v}`)
+const iconHint = computed(() => {
+  if (!m.value?.icon_v) return "Aucune icône trouvée sur le site. Saisissez l'adresse d'une image (PNG, ICO, SVG…) ; laissé vide, le favicon du site est cherché de nouveau."
+  return m.value.icon_manual
+    ? 'Adresse saisie à la main. Videz le champ pour revenir à la recherche automatique sur le site.'
+    : "Trouvée sur le site. Remplacez-la par l'adresse d'une autre image, ou videz le champ pour relancer la recherche."
+})
 const saveError = ref('')
 const saving = ref(false)
 function startEdit() {
@@ -237,6 +247,8 @@ function startEdit() {
   Object.assign(alertForm, alertFormFrom(m.value))
   expectedBody.value = m.value.expected_body ?? ''
   nameEdit.value = m.value.name
+  iconEdit.value = m.value.icon_url ?? ''
+  iconFound.value = false
   saveError.value = ''
   editing.value = true
 }
@@ -244,7 +256,7 @@ async function saveAlerts() {
   saving.value = true
   saveError.value = ''
   try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, name: nameEdit.value.trim() } })
+    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, name: nameEdit.value.trim(), icon_url: iconFound.value && iconEdit.value.trim() !== m.value?.icon_url ? '' : iconEdit.value.trim() } })
     editing.value = false
     await Promise.all([r1(), r2(), r3(), r4()])
   } catch (e) {
@@ -379,12 +391,21 @@ const nextPoll = computed(() => {
               <template v-if="m.last_check?.tls_expiry">expire le <LocalTime :iso="m.last_check.tls_expiry" mode="date" /> ({{ certDays }} j)</template>
               <template v-else>—</template>
             </dd>
+            <dt>Icône</dt>
+            <dd class="icon-line">
+              <template v-if="m.icon_v">
+                <img :src="iconSrc" class="icon-prev" alt="" width="20" height="20">
+                <span class="muted">{{ m.icon_manual ? 'saisie à la main' : 'trouvée sur le site' }}</span>
+              </template>
+              <template v-else>aucune <span class="muted">(la vue Favicons affiche les deux premières lettres)</span></template>
+            </dd>
           </dl>
           <div v-if="editing" class="edit">
             <label class="field">
               <span>Nom</span>
               <input v-model="nameEdit" type="text" class="input" placeholder="Par défaut : l'URL">
             </label>
+            <IconField v-model="iconEdit" v-model:found="iconFound" :page-url="m.url" :stored="m.icon_v ? iconSrc : ''" :note="iconHint" />
             <h3 class="edit-title">Vérification de la réponse</h3>
             <label class="field">
               <span>Texte présent dans la réponse</span>
@@ -536,6 +557,9 @@ const nextPoll = computed(() => {
 .conf { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 16px 0 0; }
 .conf dt { color: var(--ink-2); }
 .conf dd { margin: 0; }
+.icon-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* Fond clair : les favicons sont dessinés pour un onglet clair, plusieurs disparaîtraient sur du noir. */
+.icon-prev { flex: none; box-sizing: content-box; padding: 3px; border-radius: 6px; background: #d9d7d3; object-fit: contain; }
 .thr { display: inline-block; margin-right: 14px; white-space: nowrap; }
 .down-t { color: var(--down); }
 .fail { margin: 0 0 10px; font-weight: 600; overflow-wrap: anywhere; }

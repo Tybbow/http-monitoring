@@ -19,7 +19,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
   - le temps de téléchargement des données.
 
   S'y ajoutent le code HTTP, la taille de la réponse, l'adresse IP contactée, le serveur DNS utilisé et la date d'expiration du certificat.
-- **Lisible.** Les URL sont regroupées par domaine, avec trois affichages : liste, grille et ruche.
+- **Lisible.** Les URL sont regroupées par domaine, avec quatre affichages : liste, grille, ruche et favicons.
 - **Léger.** Un checker et une API en Go, PostgreSQL, une interface Nuxt. Le tout démarre avec Docker Compose.
 
 ## Fonctionnalités
@@ -35,6 +35,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Bouton « Tester » pour essayer une URL avant de l'enregistrer.
 - Export des mesures et API JSON pour vos propres scripts.
 - Détection des doublons (`www.` compris).
+- Vue « Favicons » : un grand rectangle avec l'icône de chaque site. Le favicon est cherché automatiquement à l'ajout d'une URL (le plus net est gardé) et peut être saisi à la main.
 
 | Ruche | Page d'une URL |
 |---|---|

@@ -90,6 +90,18 @@ CREATE TABLE IF NOT EXISTS monitor_channels (
 );
 CREATE INDEX IF NOT EXISTS idx_monitor_channels_channel ON monitor_channels(channel_id); -- suppression d'un canal
 
+-- Icône (favicon) d'un domaine, pour la vue « Favicons ». À part de domains : la liste des domaines, lue toutes les
+-- 30 s, ne touche jamais aux images. Une ligne sans image (data NULL) signifie « recherchée, rien trouvé ».
+CREATE TABLE IF NOT EXISTS domain_icons (
+    domain_id    BIGINT      PRIMARY KEY REFERENCES domains(id) ON DELETE CASCADE,
+    url          TEXT        NOT NULL DEFAULT '',     -- adresse de l'image, trouvée sur le site ou saisie
+    manual       BOOLEAN     NOT NULL DEFAULT false,  -- saisie à la main : jamais remplacée par la recherche automatique
+    content_type TEXT        NOT NULL DEFAULT '',
+    data         BYTEA,
+    checked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),  -- dernière recherche
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()   -- dernier changement de l'image
+);
+
 -- Mise à niveau d'une base créée avec une version précédente du schéma.
 ALTER TABLE monitors ALTER COLUMN interval_seconds SET DEFAULT 300;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_body     TEXT    NOT NULL DEFAULT '';

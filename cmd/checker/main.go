@@ -51,7 +51,11 @@ func main() {
 	defer conn.Close()
 
 	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSServer, "système"))
-	NewScheduler(db.NewStore(conn), *syncEvery, *retention).Run(ctx)
+	store := db.NewStore(conn)
+	icons := make(chan struct{})
+	go func() { iconLoop(ctx, store); close(icons) }()
+	NewScheduler(store, *syncEvery, *retention).Run(ctx)
+	<-icons
 	slog.Info("checker arrêté")
 }
 

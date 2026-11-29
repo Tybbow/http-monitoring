@@ -4,7 +4,7 @@
 // là où commence la lecture ; les places libres restent en bas.
 // Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
-import type { DomainSummary, Status } from '~/utils/types'
+import type { DomainSummary } from '~/utils/types'
 
 const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown> }>()
 const { now } = useLiveState()
@@ -24,8 +24,7 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect())
 
 // Les domaines en difficulté d'abord : en haut de la ruche.
-const rank: Record<Status, number> = { down: 0, degraded: 1, nodata: 2, up: 3, paused: 4 }
-const sorted = computed(() => [...props.domains].sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name)))
+const sorted = computed(() => [...props.domains].sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name)))
 
 // Nombre d'anneaux autour de l'alvéole centrale : 0 → 1 alvéole, 1 → 7, 2 → 19, 3 → 37…
 const rings = computed(() => {
@@ -73,8 +72,6 @@ function fillClass(d: DomainSummary) {
   if (d.uptime_24h == null) return 'f-none'
   return 'f-good' // l'intérieur reflète l'état actuel ; la disponibilité sur 24 h est dans l'infobulle
 }
-// Deux premiers caractères, sans point : « x. » devient « X ».
-const abbr = (name: string) => name.slice(0, 2).replace(/\./g, "").replace(/^./, c => c.toUpperCase())
 const label = (d: DomainSummary) =>
   `${d.name} : ${statusLabel[d.status]}, disponibilité ${fmtPct(d.uptime_24h)}, ${d.counts.down} en panne, ${d.counts.degraded} lente(s)`
 
@@ -115,7 +112,7 @@ const certDays = computed(() => (active.value ? daysUntil(active.value.d.tls_exp
           :style="{ left: `${c.x - W / 2}px`, top: `${c.y - H / 2}px`, width: `${W}px`, height: `${H}px` }" :aria-label="label(c.d)"
           @mouseenter="active = c" @mouseleave="active = null" @focus="active = c" @blur="active = null"
         >
-          <span class="ring"><span class="fill"><span class="abbr">{{ abbr(c.d.name) }}</span></span></span>
+          <span class="ring"><span class="fill"><span class="abbr">{{ domainAbbr(c.d.name) }}</span></span></span>
         </NuxtLink>
 
         <div

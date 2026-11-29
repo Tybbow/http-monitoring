@@ -21,11 +21,14 @@ import (
 // DNSServer impose le serveur DNS interrogé (« 1.1.1.1:53 »). Vide : résolveur du système.
 var DNSServer string
 
+// UserAgent est celui d'un navigateur (Chrome sous Windows) ; la recherche des icônes l'utilise aussi.
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+
 // browserHeaders : en-têtes envoyés par défaut, ceux d'un navigateur (Chrome sous Windows). Beaucoup de sites refusent
 // (403) ou limitent (429) les requêtes qui ne ressemblent pas à celles d'un navigateur. Les en-têtes propres à une URL
 // (champ headers) les remplacent. Accept-Encoding n'y figure pas : Go négocie gzip et décompresse tout seul.
 var browserHeaders = map[string]string{
-	"User-Agent":                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+	"User-Agent":                UserAgent,
 	"Accept":                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
 	"Accept-Language":           "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
 	"Sec-Ch-Ua":                 `"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"`,

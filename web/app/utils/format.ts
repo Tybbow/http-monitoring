@@ -75,6 +75,12 @@ export const statusLabel: Record<Status, string> = {
   paused: 'En pause',
 }
 
+/** Ordre d'affichage des domaines dans les vues Ruche et Favicons : ceux en difficulté d'abord. */
+export const statusRank: Record<Status, number> = { down: 0, degraded: 1, nodata: 2, up: 3, paused: 4 }
+
+/** Deux premiers caractères d'un domaine, sans point : « x. » donne « X ». */
+export const domainAbbr = (name: string) => name.slice(0, 2).replace(/\./g, '').replace(/^./, c => c.toUpperCase())
+
 /** État d'une tranche de temps pour les barres d'historique. */
 export function bucketStatus(b: Bucket): Status {
   if (b.checks === 0) return 'nodata'
