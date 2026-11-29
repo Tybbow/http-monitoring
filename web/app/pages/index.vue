@@ -164,6 +164,7 @@ function tally(d: DomainSummary) {
             <div class="card-head">
               <span class="dname">
                 <StatusDot :status="d.status" />
+                <DomainIcon :d="d" />
                 <NuxtLink :to="{ path: `/domains/${d.id}`, query: carry }" @click.stop>{{ d.name }}</NuxtLink>
               </span>
               <span class="muted tally">{{ tally(d) }} en ligne</span>
@@ -197,6 +198,7 @@ function tally(d: DomainSummary) {
                 <td>
                   <span class="dname">
                     <StatusDot :status="d.status" />
+                    <DomainIcon :d="d" />
                     <NuxtLink :to="{ path: `/domains/${d.id}`, query: carry }" @click.stop>{{ d.name }}</NuxtLink>
                   </span>
                 </td>

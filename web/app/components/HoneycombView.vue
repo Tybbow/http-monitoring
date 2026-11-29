@@ -7,7 +7,6 @@
 import type { DomainSummary } from '~/utils/types'
 
 const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown> }>()
-const { now } = useLiveState()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
 const SQ3 = Math.sqrt(3)
@@ -76,16 +75,14 @@ const label = (d: DomainSummary) =>
   `${d.name} : ${statusLabel[d.status]}, disponibilité ${fmtPct(d.uptime_24h)}, ${d.counts.down} en panne, ${d.counts.degraded} lente(s)`
 
 // Infobulle : une seule, placée au-dessus de l'alvéole (en dessous si elle sortirait en haut de la ruche).
-const TIP_W = 250
 const active = ref<(typeof cells.value)[number] | null>(null)
 const tip = computed(() => {
   const a = active.value
   if (!a) return null
-  const left = Math.min(Math.max(a.x, TIP_W / 2), Math.max(width.value - TIP_W / 2, TIP_W / 2))
+  const left = Math.min(Math.max(a.x, TIP_WIDTH / 2), Math.max(width.value - TIP_WIDTH / 2, TIP_WIDTH / 2))
   const below = a.y - H.value / 2 < 200
   return { left, top: below ? a.y + H.value / 2 + 8 : a.y - H.value / 2 - 8, below }
 })
-const certDays = computed(() => (active.value ? daysUntil(active.value.d.tls_expiry, now.value) : null))
 </script>
 
 <template>
@@ -115,21 +112,7 @@ const certDays = computed(() => (active.value ? daysUntil(active.value.d.tls_exp
           <span class="ring"><span class="fill"><span class="abbr">{{ domainAbbr(c.d.name) }}</span></span></span>
         </NuxtLink>
 
-        <div
-          v-if="tip && active" class="tip" :class="{ below: tip.below }" role="tooltip"
-          :style="{ left: `${tip.left}px`, top: `${tip.top}px`, width: `${TIP_W}px` }"
-        >
-          <p class="tip-name"><span>{{ active.d.name }}</span><StatusDot :status="active.d.status" label /></p>
-          <dl>
-            <dt>Disponibilité (24 h)</dt><dd class="num">{{ fmtPct(active.d.uptime_24h) }}</dd>
-            <dt>URL en ligne</dt><dd class="num">{{ active.d.counts.up }} / {{ active.d.monitors - active.d.counts.paused }}</dd>
-            <dt>En panne</dt><dd class="num" :class="{ 'down-t': active.d.counts.down }">{{ active.d.counts.down }}</dd>
-            <dt>Lente</dt><dd class="num" :class="{ 'deg-t': active.d.counts.degraded }">{{ active.d.counts.degraded }}</dd>
-            <dt>p95 (24 h)</dt><dd class="num">{{ fmtMs(active.d.p95_total_24h) }}</dd>
-            <template v-if="certDays != null"><dt>Certificat</dt><dd class="num">{{ certDays }} j</dd></template>
-          </dl>
-          <p v-if="active.d.uptime_source === 'urls'" class="tip-note muted">Aucune page d'accueil surveillée : moyenne des URL.</p>
-        </div>
+        <DomainTip v-if="tip && active" :d="active.d" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
       </template>
     </div>
   </div>
@@ -174,17 +157,5 @@ a.cell.st-degraded { --ring: var(--degraded); filter: drop-shadow(0 0 7px rgb(24
 a.cell.st-nodata { --ring: var(--nodata); }
 a.cell.st-paused { --ring: var(--paused); }
 
-.tip {
-  position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%);
-  padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.6);
-}
-.tip.below { transform: translate(-50%, 0); }
-.tip-name { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-weight: 600; }
-.tip-name span:first-child { min-width: 0; word-break: break-all; }
-.tip dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; }
-.tip dt { color: var(--ink-2); font-size: var(--step--1); }
-.tip dd { margin: 0; text-align: right; }
-.tip-note { margin: 8px 0 0; font-size: var(--step--1); }
 @media (prefers-reduced-motion: reduce) { .cell { transition: none; } }
 </style>

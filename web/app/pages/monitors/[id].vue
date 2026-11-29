@@ -231,6 +231,9 @@ async function deleteMonitor() {
 const expectedBody = ref('')
 const nameEdit = ref('')
 const iconEdit = ref('')
+const followEdit = ref(true)
+const intervalEdit = ref(300)
+const timeoutEdit = ref(10)
 const iconFound = ref(false) // adresse venue de « Fetch favicon » et non d'une saisie
 // Icône du domaine : l'image, et ce qu'on explique sous le champ selon son origine.
 const iconSrc = computed(() => `/api/domains/${m.value?.domain_id}/icon?v=${m.value?.icon_v}`)
@@ -248,6 +251,9 @@ function startEdit() {
   expectedBody.value = m.value.expected_body ?? ''
   nameEdit.value = m.value.name
   iconEdit.value = m.value.icon_url ?? ''
+  followEdit.value = m.value.follow_redirects
+  intervalEdit.value = m.value.interval_seconds
+  timeoutEdit.value = m.value.timeout_seconds
   iconFound.value = false
   saveError.value = ''
   editing.value = true
@@ -256,7 +262,7 @@ async function saveAlerts() {
   saving.value = true
   saveError.value = ''
   try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, name: nameEdit.value.trim(), icon_url: iconFound.value && iconEdit.value.trim() !== m.value?.icon_url ? '' : iconEdit.value.trim() } })
+    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, follow_redirects: followEdit.value, interval_seconds: intervalEdit.value, timeout_seconds: Number(timeoutEdit.value), name: nameEdit.value.trim(), icon_url: iconFound.value && iconEdit.value.trim() !== m.value?.icon_url ? '' : iconEdit.value.trim() } })
     editing.value = false
     await Promise.all([r1(), r2(), r3(), r4()])
   } catch (e) {
@@ -279,13 +285,13 @@ const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.v
 const nextPoll = computed(() => {
   const x = m.value
   if (!x) return null
-  if (!x.enabled) return { text: 'aucun, l\'URL est en pause', late: false }
-  if (!x.last_check) return { text: 'imminent (première requête)', late: false }
+  if (!x.enabled) return { text: 'prochain : aucun, l\'URL est en pause', late: false }
+  if (!x.last_check) return { text: 'prochain : imminent (première requête)', late: false }
   const at = new Date(x.last_check.checked_at).getTime() + x.interval_seconds * 1000
   const left = (at - now.value) / 1000
-  if (left > 0) return { text: `dans ${fmtSeconds(left)} (à ${new Date(at).toLocaleTimeString('fr-FR')})`, late: false }
-  if (-left <= x.timeout_seconds + 35) return { text: 'en cours', late: false }
-  return { text: `en retard de ${fmtSeconds(-left)} : le checker tourne-t-il ?`, late: true }
+  if (left > 0) return { text: `prochain dans ${fmtSeconds(left)}`, late: false }
+  if (-left <= x.timeout_seconds + 35) return { text: 'prochain : en cours', late: false }
+  return { text: `prochain : en retard de ${fmtSeconds(-left)}, le checker tourne-t-il ?`, late: true }
 })
 </script>
 
@@ -301,7 +307,10 @@ const nextPoll = computed(() => {
       </nav>
 
       <header class="head" :class="m.status">
-        <h1 class="headline">{{ m.name }}</h1>
+        <div class="title">
+          <img v-if="m.icon_v" :src="iconSrc" class="icon-prev" alt="" width="32" height="32" :title="m.icon_manual ? 'Icône saisie à la main' : 'Icône trouvée sur le site'">
+          <h1 class="headline">{{ m.name }}</h1>
+        </div>
         <p class="url"><span class="method">{{ m.method }}</span> <a :href="m.url" target="_blank" rel="noopener noreferrer">{{ readableUrl(m.url) }}</a></p>
         <div class="state">
           <StatusDot :status="m.status" size="md" />
@@ -367,13 +376,13 @@ const nextPoll = computed(() => {
         <section class="block">
           <h2 class="section-title">Configuration</h2>
           <dl class="conf">
-            <dt>Fréquence</dt><dd>toutes les {{ m.interval_seconds }} s, délai max {{ m.timeout_seconds }} s</dd>
-            <template v-if="nextPoll">
-              <dt>Prochain poll</dt>
-              <dd :class="{ 'deg-t': nextPoll.late }"><ClientOnly>{{ nextPoll.text }}</ClientOnly></dd>
-            </template>
+            <dt>Poll</dt>
+            <dd>
+              toutes les {{ m.interval_seconds }} s<template v-if="nextPoll">,
+                <span :class="{ 'deg-t': nextPoll.late }"><ClientOnly>{{ nextPoll.text }}</ClientOnly></span></template>
+            </dd>
+            <dt>Timeout</dt><dd>{{ m.timeout_seconds }} s</dd>
             <dt>Réponse attendue</dt><dd>{{ m.expected_status ? `code ${m.expected_status}` : 'code 2xx ou 3xx' }}</dd>
-            <dt>Redirections</dt><dd>{{ m.follow_redirects ? 'suivies' : 'non suivies' }}</dd>
             <template v-if="!editing">
               <dt>Texte attendu</dt><dd>{{ m.expected_body ? `« ${m.expected_body} »` : 'aucun' }}</dd>
               <dt>Alertes</dt><dd>{{ m.alert_enabled ? `incident après ${plural(m.failure_threshold, 'vérification', 'vérifications')} de suite` : 'désactivées' }}</dd>
@@ -391,14 +400,6 @@ const nextPoll = computed(() => {
               <template v-if="m.last_check?.tls_expiry">expire le <LocalTime :iso="m.last_check.tls_expiry" mode="date" /> ({{ certDays }} j)</template>
               <template v-else>—</template>
             </dd>
-            <dt>Icône</dt>
-            <dd class="icon-line">
-              <template v-if="m.icon_v">
-                <img :src="iconSrc" class="icon-prev" alt="" width="20" height="20">
-                <span class="muted">{{ m.icon_manual ? 'saisie à la main' : 'trouvée sur le site' }}</span>
-              </template>
-              <template v-else>aucune <span class="muted">(la vue Favicons affiche les deux premières lettres)</span></template>
-            </dd>
           </dl>
           <div v-if="editing" class="edit">
             <label class="field">
@@ -406,10 +407,26 @@ const nextPoll = computed(() => {
               <input v-model="nameEdit" type="text" class="input" placeholder="Par défaut : l'URL">
             </label>
             <IconField v-model="iconEdit" v-model:found="iconFound" :page-url="m.url" :stored="m.icon_v ? iconSrc : ''" :note="iconHint" />
+            <h3 class="edit-title">Polling</h3>
+            <div class="pair">
+              <label class="field">
+                <span>Fréquence</span>
+                <select v-model.number="intervalEdit" class="input">
+                  <option v-for="i in intervalChoices(m.interval_seconds)" :key="i.value" :value="i.value">{{ i.label }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Délai maximum (s)</span>
+                <input v-model="timeoutEdit" type="number" min="1" max="300" class="input" required>
+              </label>
+            </div>
             <h3 class="edit-title">Vérification de la réponse</h3>
             <label class="field">
               <span>Texte présent dans la réponse</span>
               <input v-model="expectedBody" type="text" class="input" placeholder="Aucun">
+            </label>
+            <label class="check">
+              <input v-model="followEdit" type="checkbox"> Suivre les redirections
             </label>
             <h3 class="edit-title">Alertes</h3>
             <AlertFields :form="alertForm" />
@@ -547,6 +564,7 @@ const nextPoll = computed(() => {
 .edit { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); display: grid; gap: 14px; }
 .edit-title { margin: 0; font-size: var(--step-0); font-weight: 650; }
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
+.check { display: flex; align-items: center; gap: 8px; }
 .edit-actions { display: flex; gap: 10px; }
 .edit-btn { margin-top: 18px; }
 .confirm p { margin: 0 0 10px; color: var(--down); font-weight: 600; }
@@ -557,7 +575,8 @@ const nextPoll = computed(() => {
 .conf { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 16px 0 0; }
 .conf dt { color: var(--ink-2); }
 .conf dd { margin: 0; }
-.icon-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.title { display: flex; align-items: center; gap: 14px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 /* Fond clair : les favicons sont dessinés pour un onglet clair, plusieurs disparaîtraient sur du noir. */
 .icon-prev { flex: none; box-sizing: content-box; padding: 3px; border-radius: 6px; background: #d9d7d3; object-fit: contain; }
 .thr { display: inline-block; margin-right: 14px; white-space: nowrap; }

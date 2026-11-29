@@ -138,7 +138,7 @@ const option = computed(() => {
 
 <template>
   <div>
-    <div class="wrap">
+    <div class="plot">
       <div class="chart" :style="{ height: `${height ?? 280}px` }">
         <ClientOnly>
           <VChart v-if="option" :option="option" autoresize />
@@ -162,7 +162,7 @@ const option = computed(() => {
 </template>
 
 <style scoped>
-.wrap { display: grid; grid-template-columns: minmax(0, 1fr) 22px; }
+.plot { display: grid; grid-template-columns: minmax(0, 1fr) 22px; }
 .under { grid-column: 1; min-width: 0; }
 .chart { width: 100%; }
 /* Glissière : sa hauteur suit la zone de tracé du graphique (haut : marge de la grille ; bas : étiquettes de l'axe). */

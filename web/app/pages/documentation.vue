@@ -154,7 +154,8 @@ const PARAMS = [
             <dt>Domaines</dt>
             <dd>
               Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique, p95 et disponibilité sur 24 h,
-              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste, un clic sur
+              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste et en grille,
+              l'icône du site est affichée entre la pastille d'état et le nom du domaine. En liste, un clic sur
               l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. En liste et en grille, les domaines s'affichent
               par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
@@ -167,8 +168,8 @@ const PARAMS = [
               La vue <strong>Favicons</strong> réunit tous les domaines dans un grand rectangle : chaque domaine y est
               représenté par l'icône de son site, sur une tuile claire estompée. Le contour est vert quand toutes les URL
               sont en ligne, rouge (une URL au moins en panne) ou jaune (une URL au moins lente) avec une lueur en cas de problème ; un
-              domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à gauche. Le nom
-              du domaine apparaît au survol, et un clic ouvre sa page. Sans icône, la tuile affiche les deux premières
+              domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à gauche. Survoler
+              une icône affiche le nom du domaine et les mêmes chiffres que la ruche ; un clic ouvre sa page. Sans icône, la tuile affiche les deux premières
               lettres du nom.
             </dd>
             <dt>Domaine</dt>
@@ -451,7 +452,7 @@ const PARAMS = [
               pour choisir des seuils réalistes.
             </dd>
             <dt>Modifier</dt>
-            <dd>Sur la page de l'URL : nom, texte attendu, icône du domaine, activation des alertes, nombre de vérifications et seuils.</dd>
+            <dd>Sur la page de l'URL : nom, icône du domaine, fréquence et délai maximum du polling, texte attendu, redirections suivies ou non, activation des alertes, nombre de vérifications et seuils. Un changement de fréquence est repris par le checker en moins d'une minute.</dd>
             <dt>Icône du domaine</dt>
             <dd>
               Le favicon est cherché sur le site dès l'ajout d'une URL : balises de la page d'accueil, manifeste de

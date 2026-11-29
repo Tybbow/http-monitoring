@@ -1,0 +1,39 @@
+<script setup lang="ts">
+// Infobulle d'un domaine, commune aux vues Ruche et Favicons : nom, état et chiffres du domaine.
+// Le parent la place (style left/top, classe `below` quand elle s'ouvre sous l'élément survolé).
+import type { DomainSummary } from '~/utils/types'
+
+const props = defineProps<{ d: DomainSummary }>()
+const { now } = useLiveState()
+const certDays = computed(() => daysUntil(props.d.tls_expiry, now.value))
+</script>
+
+<template>
+  <div class="tip" role="tooltip" :style="{ width: `${TIP_WIDTH}px` }">
+    <p class="tip-name"><span>{{ d.name }}</span><StatusDot :status="d.status" label /></p>
+    <dl>
+      <dt>Disponibilité (24 h)</dt><dd class="num">{{ fmtPct(d.uptime_24h) }}</dd>
+      <dt>URL en ligne</dt><dd class="num">{{ d.counts.up }} / {{ d.monitors - d.counts.paused }}</dd>
+      <dt>En panne</dt><dd class="num" :class="{ 'down-t': d.counts.down }">{{ d.counts.down }}</dd>
+      <dt>Lente</dt><dd class="num" :class="{ 'deg-t': d.counts.degraded }">{{ d.counts.degraded }}</dd>
+      <dt>p95 (24 h)</dt><dd class="num">{{ fmtMs(d.p95_total_24h) }}</dd>
+      <template v-if="certDays != null"><dt>Certificat</dt><dd class="num">{{ certDays }} j</dd></template>
+    </dl>
+    <p v-if="d.uptime_source === 'urls'" class="tip-note muted">Aucune page d'accueil surveillée : moyenne des URL.</p>
+  </div>
+</template>
+
+<style scoped>
+.tip {
+  position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); max-width: 100%;
+  padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.6);
+}
+.tip.below { transform: translate(-50%, 0); }
+.tip-name { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-weight: 600; }
+.tip-name span:first-child { min-width: 0; word-break: break-all; }
+.tip dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; }
+.tip dt { color: var(--ink-2); font-size: var(--step--1); }
+.tip dd { margin: 0; text-align: right; }
+.tip-note { margin: 8px 0 0; font-size: var(--step--1); }
+</style>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.2 (29 novembre 2026)
+
+- Vues Liste et Grille : l'icône du site s'affiche entre la pastille d'état et le nom du domaine (un emplacement vide garde les noms alignés quand un domaine n'a pas d'icône).
+- Vue Favicons : le survol d'une icône affiche la même infobulle que la ruche (disponibilité, URL en ligne, en panne, lentes, p95, certificat), au lieu du seul nom.
+- Page d'une URL : la fréquence et le délai maximum du polling sont modifiables dans la configuration (« Modifier »). La configuration affiche « Poll : toutes les 300 s, prochain dans… » (sans l'heure) puis « Timeout ».
+- Page d'une URL : la ligne « Redirections » n'est plus affichée dans la configuration (l'option reste modifiable) ; l'icône du domaine passe à côté du nom, en tête de page.
+- Page d'une URL : le graphique retrouve le même bord gauche que les boutons (la classe `.wrap` du graphique reprenait les 40 px de marge latérale de la page).
+- Page d'une URL : la case « Suivre les redirections » est modifiable dans la configuration (« Modifier »).
+- Ajouter une URL : « Suivre les redirections » est décochée par défaut, une redirection inattendue (page de connexion…) se voit au lieu d'être suivie. Par l'API, une URL ajoutée sans le champ `follow_redirects` les suit toujours.
+
 ## 1.3.1 (29 novembre 2026)
 
 - Favicons : la recherche d'icônes envoie les mêmes en-têtes de navigateur que les requêtes de surveillance, pour la page comme pour les images (pagesjaunes.fr refusait son icône en 403 sans eux). La saisie à la main d'une adresse d'icône les utilise aussi.

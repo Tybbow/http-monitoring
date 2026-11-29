@@ -2,7 +2,7 @@
 // Vue « Favicons » : un grand rectangle où chaque domaine est représenté par l'icône de son site.
 // Les domaines en difficulté d'abord, en haut à gauche. La tuile est claire et estompée, avec un contour vert quand tout va bien ; un
 // contour rouge (panne) ou jaune (lenteur), avec une lueur, signale un problème ; un domaine en pause est grisé.
-// Le nom n'apparaît qu'au survol. Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
+// Le nom et les chiffres du domaine n'apparaissent qu'au survol (infobulle de la ruche). Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
 import type { LocationQueryRaw } from 'vue-router'
 import type { DomainSummary } from '~/utils/types'
 
@@ -17,18 +17,16 @@ const iconSrc = (d: DomainSummary) => `/api/domains/${d.id}/icon?v=${d.icon_v}` 
 const label = (d: DomainSummary) =>
   `${d.name} : ${statusLabel[d.status]}, disponibilité ${fmtPct(d.uptime_24h)}, ${d.counts.down} en panne, ${d.counts.degraded} lente(s)`
 
-// Infobulle : une seule, au-dessus de la tuile (en dessous pour la première ligne), décalée si elle sortait du rectangle.
+// Infobulle : la même que dans la ruche, une seule, au-dessus de la tuile (en dessous près du haut du rectangle),
+// décalée si elle sortait sur un côté.
 const wall = ref<HTMLElement>()
-const tip = ref<HTMLElement>()
 const active = ref<{ d: DomainSummary; x: number; y: number; below: boolean } | null>(null)
-async function show(d: DomainSummary, e: Event) {
+function show(d: DomainSummary, e: Event) {
   const t = e.currentTarget as HTMLElement
-  const below = t.offsetTop < 70
-  active.value = { d, x: t.offsetLeft + t.offsetWidth / 2, y: below ? t.offsetTop + t.offsetHeight + 8 : t.offsetTop - 8, below }
-  await nextTick()
-  if (!wall.value || !tip.value || !active.value) return
-  const half = tip.value.offsetWidth / 2
-  active.value.x = Math.min(Math.max(active.value.x, half), wall.value.clientWidth - half)
+  const below = t.offsetTop < 210 // place pour l'infobulle (environ 200 px) au-dessus de la tuile
+  const half = TIP_WIDTH / 2
+  const x = Math.min(Math.max(t.offsetLeft + t.offsetWidth / 2, half), Math.max((wall.value?.clientWidth ?? 0) - half, half))
+  active.value = { d, x, y: below ? t.offsetTop + t.offsetHeight + 8 : t.offsetTop - 8, below }
 }
 </script>
 
@@ -51,13 +49,7 @@ async function show(d: DomainSummary, e: Event) {
         <span v-else class="abbr">{{ domainAbbr(d.name) }}</span>
       </NuxtLink>
 
-      <div
-        v-if="active" ref="tip" class="tip" :class="{ below: active.below }" role="tooltip"
-        :style="{ left: `${active.x}px`, top: `${active.y}px` }"
-      >
-        <span class="tip-name">{{ active.d.name }}</span>
-        <StatusDot :status="active.d.status" label />
-      </div>
+      <DomainTip v-if="active" :d="active.d" :class="{ below: active.below }" :style="{ left: `${active.x}px`, top: `${active.y}px` }" />
     </div>
   </div>
 </template>
@@ -93,12 +85,5 @@ async function show(d: DomainSummary, e: Event) {
 .tile.st-nodata { filter: grayscale(0.6) brightness(0.6); }
 .tile.st-paused { opacity: 0.35; filter: grayscale(1); }
 
-.tip {
-  position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -100%);
-  display: flex; align-items: center; gap: 12px; max-width: min(360px, 100%); padding: 8px 12px; white-space: nowrap;
-  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.6);
-}
-.tip.below { transform: translate(-50%, 0); }
-.tip-name { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
 </style>

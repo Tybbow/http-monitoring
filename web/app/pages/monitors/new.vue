@@ -4,10 +4,6 @@ import type { Check, Monitor } from '~/utils/types'
 const route = useRoute()
 useHead({ title: 'Ajouter une URL · Monitoring' })
 
-const INTERVALS = [
-  { value: 60, label: '1 minute' }, { value: 300, label: '5 minutes' }, { value: 900, label: '15 minutes' },
-  { value: 1800, label: '30 minutes' }, { value: 3600, label: '1 heure' },
-]
 const METHODS = ['GET', 'POST']
 
 const form = reactive({
@@ -20,7 +16,7 @@ const form = reactive({
   timeout_seconds: 10,
   expected_status: '' as string | number,
   expected_body: '',
-  follow_redirects: true,
+  follow_redirects: false, // décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie
   alert: alertFormFrom(),
 })
 
@@ -108,7 +104,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         <label class="field">
           <span>Fréquence</span>
           <select v-model.number="form.interval_seconds" class="input">
-            <option v-for="i in INTERVALS" :key="i.value" :value="i.value">{{ i.label }}</option>
+            <option v-for="i in intervalChoices()" :key="i.value" :value="i.value">{{ i.label }}</option>
           </select>
         </label>
         <label class="field">
