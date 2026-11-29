@@ -328,13 +328,14 @@ const nextPoll = computed(() => {
         </div>
         <LatencyChart v-if="series" :buckets="chartBuckets" :threshold="m.max_total_ms" :highlight="hl" :only="only"
                       :x-min="rawOn ? rawWindow?.min : undefined" :x-max="rawOn ? rawWindow?.max : undefined"
-                      :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras" />
-        <div class="strip-wrap">
-          <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" fit />
-          <div class="strip-axis faint" v-if="series?.buckets.length">
-            <LocalTime :iso="series.buckets[0]!.t" /><span>maintenant</span>
+                      :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras">
+          <div class="strip-wrap">
+            <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" fit />
+            <div class="strip-axis faint" v-if="series?.buckets.length">
+              <LocalTime :iso="series.buckets[0]!.t" /><span>maintenant</span>
+            </div>
           </div>
-        </div>
+        </LatencyChart>
       </section>
 
       <div class="two">
@@ -529,7 +530,7 @@ const nextPoll = computed(() => {
 .edit-btn { margin-top: 18px; }
 .confirm p { margin: 0 0 10px; color: var(--down); font-weight: 600; }
 .picker button:disabled { opacity: 0.4; cursor: not-allowed; }
-.strip-wrap { margin-top: 12px; padding-left: 8px; }
+.strip-wrap { margin-top: 4px; }
 .strip-axis { display: flex; justify-content: space-between; font-size: var(--step--1); margin-top: 4px; }
 .two { display: grid; grid-template-columns: 1.2fr 1fr; gap: 0 64px; }
 .conf { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 16px 0 0; }

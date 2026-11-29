@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     # Mémoire du conteneur (DB_MEMORY, ex. 512m, 2g). PostgreSQL est réglé d'après cette valeur : voir db/tune.sh.
     mem_limit: ${DB_MEMORY:-1g}
-    shm_size: 256mb               # mémoire partagée des requêtes parallèles (64 Mo par défaut)
+    shm_size: 1024mb               # mémoire partagée des requêtes parallèles (64 Mo par défaut)
     entrypoint: ["/tune.sh"]
     environment:
       POSTGRES_USER: monitoring

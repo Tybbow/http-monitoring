@@ -19,6 +19,8 @@ const c = useChartColors()
 // Zoom vertical, depuis la base : la glissière à droite abaisse le haut de l'axe. Un pic isolé (timeout de 10 s)
 // n'écrase plus les valeurs normales ; en remontant la glissière, tout redevient visible. Échelle logarithmique :
 // la glissière reste précise même quand le pic vaut 100 fois la valeur courante.
+const GRID_LEFT = 64
+const GRID_RIGHT = 16
 const zoom = ref(1) // 1 = axe complet, 0 = zoom maximal
 const shows = (name: string) => !props.only?.length || props.only.includes(name)
 const values = computed(() => {
@@ -55,6 +57,15 @@ function startDrag(e: PointerEvent) {
 const onMove = (e: PointerEvent) => { if (dragging.value) setFromY(e.clientY) }
 const stopDrag = () => { dragging.value = false }
 const nudge = (d: number) => { zoom.value = Math.min(1, Math.max(0, zoom.value + d)) }
+
+// Bornes de l'axe du temps : une demi-tranche avant la première et après la dernière, pour que chaque point soit
+// au centre de sa tranche, donc au-dessus de la bulle correspondante de la barre d'historique.
+const span = computed(() => {
+  const t = props.buckets.map(b => Date.parse(b.t))
+  if (t.length < 2) return undefined
+  const step = (t.at(-1)! - t[0]!) / (t.length - 1)
+  return { min: t[0]! - step / 2, max: t.at(-1)! + step / 2 }
+})
 
 const option = computed(() => {
   const col = c.value
@@ -102,6 +113,9 @@ const option = computed(() => {
   }
   return {
     ...base,
+    // Marges fixes (et non « containLabel ») : la zone de tracé a une position connue, ce qui permet d'aligner
+    // dessous la barre d'historique (slot) sur la même largeur.
+    grid: { left: GRID_LEFT, right: GRID_RIGHT, top: 16, bottom: 28 },
     tooltip: {
       ...base.tooltip,
       formatter: (items: any[]) => {
@@ -115,7 +129,7 @@ const option = computed(() => {
         return [head, ...rows, `<span style="color:${col['--ink-2']}">${plural(b.checks, 'check', 'checks')}${fails ? `, ${plural(fails, 'échec', 'échecs')}` : ''}</span>`].join('<br>')
       },
     },
-    xAxis: { ...base.xAxis, min: props.xMin, max: props.xMax },
+    xAxis: { ...base.xAxis, min: props.xMin ?? span.value?.min, max: props.xMax ?? span.value?.max },
     yAxis: { ...base.yAxis, max: yMax.value, axisLabel: { color: col['--ink-2'], formatter: (v: number) => fmtMs(v) } },
     series,
   }
@@ -140,12 +154,16 @@ const option = computed(() => {
         <span class="fill" :style="{ top: `${(1 - zoom) * 100}%` }" aria-hidden="true" />
         <span class="grip" :style="{ top: `${(1 - zoom) * 100}%` }" aria-hidden="true" />
       </div>
+      <div v-if="$slots.default" class="under" :style="{ paddingLeft: `${GRID_LEFT}px`, paddingRight: `${GRID_RIGHT}px` }">
+        <slot />
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 22px; }
+.under { grid-column: 1; min-width: 0; }
 .chart { width: 100%; }
 /* Glissière : sa hauteur suit la zone de tracé du graphique (haut : marge de la grille ; bas : étiquettes de l'axe). */
 .zoom { position: relative; margin: 16px 0 30px; cursor: ns-resize; touch-action: none; }

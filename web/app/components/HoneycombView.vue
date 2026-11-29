@@ -73,7 +73,8 @@ function fillClass(d: DomainSummary) {
   if (d.uptime_24h == null) return 'f-none'
   return 'f-good' // l'intérieur reflète l'état actuel ; la disponibilité sur 24 h est dans l'infobulle
 }
-const abbr = (name: string) => name.slice(0, 2).replace(/^./, c => c.toUpperCase())
+// Deux premiers caractères, sans point : « x. » devient « X ».
+const abbr = (name: string) => name.slice(0, 2).replace(/\./g, "").replace(/^./, c => c.toUpperCase())
 const label = (d: DomainSummary) =>
   `${d.name} : ${statusLabel[d.status]}, disponibilité ${fmtPct(d.uptime_24h)}, ${d.counts.down} en panne, ${d.counts.degraded} lente(s)`
 

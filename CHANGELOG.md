@@ -8,6 +8,9 @@
 - Pied de page discret sur toutes les pages, sous le contenu : « Fait avec ♥ par Tybbow », centré, avec un lien vers le profil GitHub.
 - Page d'une URL, graphique « Latence par phase » : glissière grise à droite pour zoomer depuis la base. En la descendant, le haut de l'axe baisse jusqu'à 5 ms (échelle logarithmique, calée sur les séries affichées dans la légende), pour qu'un timeout isolé (10 s) n'écrase pas les valeurs normales ; l'infobulle garde la valeur exacte. Double clic ou remontée de la glissière pour tout afficher.
 - Page d'une URL, « Données brutes » : le graphique couvre toute la période choisie (1 h, 6 h ou 24 h), comme en mode moyenné, au lieu de commencer à la première requête. Le choix est gardé dans l'adresse (`?data=raw`).
+- Page d'une URL : la barre d'historique (bulles vertes) a la même largeur que la zone de tracé du graphique, chaque bulle étant sous le point correspondant.
+- Ruche : l'abréviation d'un domaine ignore les points (« x. » s'affiche « X »).
+- PostgreSQL : mémoire partagée (`shm_size`) portée à 1 Go dans `docker-compose.yml`.
 
 ## 1.2.3 (28 novembre 2026)
 
