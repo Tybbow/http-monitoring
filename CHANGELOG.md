@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 (29 novembre 2026)
+
+- Alertes de panne par mail. Un mail part à l'ouverture d'une panne, puis à son retour ; les lenteurs n'envoient rien. Un seul mail par abonné et par passage (toutes les 30 s), regroupé par domaine. Pour chaque URL : début de la panne, cause, étape où la requête s'est arrêtée (« bloqué à l'étape TLS »), durée de chaque phase et lien vers la page. Quand au moins 5 domaines et la moitié des domaines suivis tombent ensemble, le mail annonce une panne générale probable côté surveillance.
+- Abonnement depuis la page d'un domaine (« Recevoir les pannes de ce domaine par mail ») ou, pour tous les domaines, depuis la page Paramètres. Confirmation obligatoire par un lien envoyé par mail ; chaque mail contient un lien pour arrêter les alertes d'un domaine ou toutes (page `/abonnement`, qui n'agit qu'au clic).
+- Roue crantée à côté de la cloche : nouvelle page Paramètres (état de l'envoi, mail de test, liste des abonnés).
+- Serveur d'envoi réglé dans le `.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `PUBLIC_URL`, `MAIL_TZ`), jamais dans l'interface. Port 465 (SSL) ou 587 (STARTTLS) ; le mot de passe ne part jamais en clair. Un serveur injoignable retarde les mails sans les perdre.
+- API : `POST /api/subscriptions`, `GET /api/subscription`, `POST /api/subscription/confirm`, `POST /api/subscription/unsubscribe`, `GET /api/subscribers`, `DELETE /api/subscribers/{id}`, `GET /api/settings/mail`, `POST /api/settings/mail/test`.
+- Page d'un domaine : l'icône du site à côté du titre.
+- Vue Grille : l'icône du site passe en haut à droite de la carte, en plus grand (32 px).
+- Correction : pour une URL qui redirige, l'attente de la réponse de redirection n'était comptée dans aucune phase. La somme des phases restait sous le temps total (jusqu'à 200 ms d'écart), et le « Minimum » passait au-dessus de la moyenne empilée. TTFB et Download additionnent désormais tous les sauts, comme DNS, connexion et TLS. Les mesures enregistrées avant cette version sur des URL qui redirigent gardent l'écart.
+- Suppression des canaux de notification jamais utilisés (tables `notification_channels` et `monitor_channels`, API `/api/channels`, champ `channel_ids` des réglages d'alerte).
+
 ## 1.3.2 (29 novembre 2026)
 
 - Vues Liste et Grille : l'icône du site s'affiche entre la pastille d'état et le nom du domaine (un emplacement vide garde les noms alignés quand un domaine n'a pas d'icône).

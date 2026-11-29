@@ -237,3 +237,76 @@ func TestDomainIcons(t *testing.T) {
 		t.Error("après ClearIcon, le domaine est à chercher")
 	}
 }
+
+func TestSubscriptions(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+	cleanup := func() {
+		conn.Exec(`DELETE FROM domains WHERE name IN ('sub-a.example', 'sub-b.example')`)
+		conn.Exec(`DELETE FROM subscribers WHERE email = 'lea@sub.example'`)
+	}
+	cleanup()
+	defer cleanup()
+	a := &model.Monitor{Name: "a", URL: "https://sub-a.example/", Enabled: true}
+	b := &model.Monitor{Name: "b", URL: "https://sub-b.example/", Enabled: true}
+	for _, m := range []*model.Monitor{a, b} {
+		if err := s.CreateMonitor(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r1, err := s.Subscribe(ctx, "lea@sub.example", a.DomainID, false, "t1")
+	if err != nil || !r1.Created || !r1.Added || r1.Domain != "sub-a.example" || r1.Subscriber.Confirmed {
+		t.Fatalf("première inscription : %+v, %v", r1, err)
+	}
+	r2, err := s.Subscribe(ctx, "lea@sub.example", a.DomainID, false, "t2")
+	if err != nil || r2.Created || r2.Added || r2.Subscriber.Token != "t1" {
+		t.Fatalf("inscription répétée : le jeton d'origine est gardé, rien d'ajouté : %+v, %v", r2, err)
+	}
+	if _, err := s.Subscribe(ctx, "lea@sub.example", b.DomainID, false, "t3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Subscribe(ctx, "lea@sub.example", 999999999, false, "t4"); err == nil {
+		t.Error("un domaine inexistant doit être refusé")
+	}
+	if c, _ := s.ConfirmedSubscribers(ctx); containsEmail(c, "lea@sub.example") {
+		t.Error("une adresse non confirmée ne doit pas recevoir d'alertes")
+	}
+	if err := s.ConfirmSubscriber(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := s.SubscriberByToken(ctx, "t1")
+	if err != nil || !sub.Confirmed || len(sub.Domains) != 2 {
+		t.Fatalf("après confirmation : %+v, %v", sub, err)
+	}
+	if err := s.Unsubscribe(ctx, "t1", a.DomainID); err != nil {
+		t.Fatal(err)
+	}
+	if sub, _ = s.SubscriberByToken(ctx, "t1"); len(sub.Domains) != 1 || sub.Domains[0].Name != "sub-b.example" {
+		t.Fatalf("désabonnement d'un domaine : %+v", sub)
+	}
+	if err := s.Unsubscribe(ctx, "t1", b.DomainID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SubscriberByToken(ctx, "t1"); err == nil {
+		t.Error("un abonné qui ne suit plus rien doit être supprimé")
+	}
+}
+
+func containsEmail(list []model.Subscriber, email string) bool {
+	for _, s := range list {
+		if s.Email == email {
+			return true
+		}
+	}
+	return false
+}

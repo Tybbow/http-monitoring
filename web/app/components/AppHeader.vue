@@ -8,7 +8,8 @@ const route = useRoute()
 const { data: o } = useApi<Overview>('/api/overview') // même donnée que la barre de gauche (relue par elle)
 
 const section = computed(() =>
-  route.path.startsWith('/incidents') ? 'incidents' : route.path.startsWith('/documentation') ? 'doc' : 'domaines')
+  route.path.startsWith('/incidents') ? 'incidents' : route.path.startsWith('/documentation') ? 'doc'
+    : route.path.startsWith('/parametres') || route.path.startsWith('/abonnement') ? 'reglages' : 'domaines')
 </script>
 
 <template>
@@ -27,7 +28,7 @@ const section = computed(() =>
         <NuxtLink to="/documentation" :class="{ on: section === 'doc' }">Documentation</NuxtLink>
       </nav>
       <div class="tools">
-        <div v-if="section !== 'doc'" class="range" role="group" aria-label="Période affichée">
+        <div v-if="section !== 'doc' && section !== 'reglages'" class="range" role="group" aria-label="Période affichée">
           <button
             v-for="r in RANGES" :key="r.value" type="button"
             :aria-pressed="range === r.value" @click="setRange(r.value)"
@@ -35,6 +36,12 @@ const section = computed(() =>
         </div>
         <LiveStatus class="live-small" />
         <NotificationBell />
+        <NuxtLink to="/parametres" class="gear" :class="{ on: section === 'reglages' }" aria-label="Paramètres" title="Paramètres">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </NuxtLink>
       </div>
     </div>
   </header>
@@ -64,6 +71,13 @@ const section = computed(() =>
 .range button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .range button:hover:not([aria-pressed='true']) { color: var(--ink); }
 .live-small { display: none; }
+/* Roue crantée : même gabarit que la cloche voisine. */
+.gear {
+  display: grid; place-items: center; width: 38px; height: 34px; color: var(--ink-2); border-radius: var(--radius);
+  transition: color 150ms, background-color 150ms;
+}
+.gear:hover, .gear.on { color: var(--ink); background: var(--surface-2); }
+.gear:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 960px) {
   .inner { gap: 10px 18px; padding: 10px var(--gutter); }
   .brand { width: auto; }

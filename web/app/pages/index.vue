@@ -164,10 +164,10 @@ function tally(d: DomainSummary) {
             <div class="card-head">
               <span class="dname">
                 <StatusDot :status="d.status" />
-                <DomainIcon :d="d" />
                 <NuxtLink :to="{ path: `/domains/${d.id}`, query: carry }" @click.stop>{{ d.name }}</NuxtLink>
               </span>
               <span class="muted tally">{{ tally(d) }} en ligne</span>
+              <DomainIcon :d="d" :size="32" class="card-icon" />
             </div>
             <dl class="figures">
               <div><dt>Dispo. (24 h)</dt><dd class="num" :title="uptimeHint(d)">{{ fmtPct(d.uptime_24h) }}</dd></div>
@@ -258,7 +258,9 @@ function tally(d: DomainSummary) {
 /* Une carte en panne ou lente s'allume ; les autres restent sombres. */
 .card.st-down { border-color: color-mix(in srgb, var(--down) 70%, transparent); box-shadow: 0 0 18px -6px rgb(255 93 93 / 0.55); }
 .card.st-degraded { border-color: color-mix(in srgb, var(--degraded) 60%, transparent); box-shadow: 0 0 18px -8px rgb(242 179 61 / 0.5); }
-.card-head { display: grid; gap: 2px; }
+.card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }
+/* L'icône occupe le coin en haut à droite, sur la hauteur du nom et du compteur. */
+.card-icon { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
 .card-head .dname { min-width: 0; }
 .card-head .dname a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tally { font-size: var(--step--1); }

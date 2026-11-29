@@ -31,6 +31,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
 - Graphiques de latence par phase, historique sur 1 h, 6 h, 24 h, 7 jours ou 30 jours.
 - Seuils de lenteur par phase, incidents ouverts et fermés automatiquement.
+- Alertes de panne par mail : chacun s'abonne aux domaines qui le concernent (avec confirmation par mail), un seul mail par domaine pour plusieurs URL tombées ensemble, l'étape où la requête bloque indiquée dans le mail, et un avertissement quand une grande partie des domaines tombe d'un coup (problème probable côté surveillance).
 - Expiration du certificat signalée en orange à moins de 30 jours, en rouge à moins de 7.
 - Bouton « Tester » pour essayer une URL avant de l'enregistrer.
 - Export des mesures et API JSON pour vos propres scripts.
@@ -69,6 +70,12 @@ Les réglages se font dans le fichier `.env` :
 | `POSTGRES_PASSWORD` | `monitoring` | Mot de passe de la base. |
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
 | `CORS_ORIGIN` | `*` | Origine autorisée à appeler l'API directement. |
+| `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. |
+| `SMTP_PORT` | `465` | `465` (SSL dès la connexion) ou `587` (STARTTLS). |
+| `SMTP_USER`, `SMTP_PASSWORD` | *(vides)* | Identifiants de la boîte d'envoi. |
+| `SMTP_FROM` | `SMTP_USER` | Expéditeur, par exemple `Monitoring <notification@exemple.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Adresse de l'interface, pour les liens des mails. |
+| `MAIL_TZ` | `Europe/Paris` | Fuseau horaire des heures écrites dans les mails. |
 
 ## Optimisation de PostgreSQL
 
@@ -125,7 +132,7 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 ## Limites de cette version
 
 - **Pas d'authentification.** Toute personne qui atteint l'interface voit tout et peut ajouter des URL. L'outil est pensé pour un réseau interne : ne l'exposez pas sur Internet tel quel.
-- **Pas encore de notifications** (mail, Slack, webhook…). Les incidents sont visibles dans l'interface uniquement.
+- **Alertes par mail seulement** : pas encore de Slack, Discord ou webhook. Les lenteurs ne sont visibles que dans l'interface.
 - Sondes HTTP seulement : pas de ping, TCP ou base de données en direct.
 
 ## Licence

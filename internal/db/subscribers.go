@@ -1,0 +1,209 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"monitoring/internal/model"
+)
+
+// Subscription : résultat d'une inscription.
+type Subscription struct {
+	Subscriber model.Subscriber // avec son jeton
+	Domain     string           // nom du domaine suivi ("" pour tous les domaines)
+	Created    bool             // adresse nouvelle
+	Added      bool             // abonnement nouveau (faux : il existait déjà)
+	InvitedAt  time.Time        // dernier mail de confirmation
+}
+
+// Subscribe inscrit une adresse (créée au besoin, non confirmée) à un domaine, ou à tous si all est vrai
+// (sql.ErrNoRows si le domaine n'existe pas).
+func (s *Store) Subscribe(ctx context.Context, email string, domainID int64, all bool, token string) (out Subscription, err error) {
+	sub := &out.Subscriber
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var confirmed sql.NullTime
+	err = tx.QueryRowContext(ctx, `INSERT INTO subscribers(email, token) VALUES($1, $2)
+		ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+		RETURNING id, email, token, all_domains, confirmed_at, invited_at, created_at, xmax = 0`, email, token).
+		Scan(&sub.ID, &sub.Email, &sub.Token, &sub.AllDomains, &confirmed, &out.InvitedAt, &sub.CreatedAt, &out.Created)
+	if err != nil {
+		return out, err
+	}
+	sub.Confirmed = confirmed.Valid
+	var res sql.Result
+	if all {
+		res, err = tx.ExecContext(ctx, `UPDATE subscribers SET all_domains = true WHERE id = $1 AND NOT all_domains`, sub.ID)
+		sub.AllDomains = true
+	} else {
+		err = tx.QueryRowContext(ctx, `SELECT name FROM domains WHERE id = $1`, domainID).Scan(&out.Domain) // ErrNoRows : inconnu
+		if err == nil {
+			res, err = tx.ExecContext(ctx, `INSERT INTO subscriptions(subscriber_id, domain_id) VALUES($1, $2)
+				ON CONFLICT DO NOTHING`, sub.ID, domainID)
+		}
+	}
+	if err != nil {
+		return out, err
+	}
+	n, _ := res.RowsAffected()
+	out.Added = n > 0
+	return out, tx.Commit()
+}
+
+// MarkInvited note l'envoi d'un mail de confirmation.
+func (s *Store) MarkInvited(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE subscribers SET invited_at = now() WHERE id = $1`, id)
+	return err
+}
+
+// SubscriberByToken retrouve un abonné par le jeton de ses liens, avec ses domaines (sql.ErrNoRows si inconnu).
+func (s *Store) SubscriberByToken(ctx context.Context, token string) (model.Subscriber, error) {
+	list, err := s.subscribers(ctx, `WHERE s.token = $1`, token)
+	if err != nil {
+		return model.Subscriber{}, err
+	}
+	if len(list) == 0 {
+		return model.Subscriber{}, sql.ErrNoRows
+	}
+	return list[0], nil
+}
+
+// ConfirmSubscriber active les alertes d'un abonné (sans effet s'il l'était déjà).
+func (s *Store) ConfirmSubscriber(ctx context.Context, token string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE subscribers SET confirmed_at = COALESCE(confirmed_at, now()) WHERE token = $1`, token)
+	return rowsOrNotFound(res, err)
+}
+
+// Unsubscribe retire un domaine des alertes d'un abonné ; domainID 0 supprime l'abonné et tous ses abonnements.
+// Un abonné qui ne suit plus rien est supprimé.
+func (s *Store) Unsubscribe(ctx context.Context, token string, domainID int64) error {
+	if domainID == 0 {
+		res, err := s.DB.ExecContext(ctx, `DELETE FROM subscribers WHERE token = $1`, token)
+		return rowsOrNotFound(res, err)
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM subscriptions sc USING subscribers s
+		WHERE sc.subscriber_id = s.id AND s.token = $1 AND sc.domain_id = $2`, token, domainID)
+	if err := rowsOrNotFound(res, err); err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `DELETE FROM subscribers s WHERE s.token = $1 AND NOT s.all_domains
+		AND NOT EXISTS (SELECT 1 FROM subscriptions sc WHERE sc.subscriber_id = s.id)`, token)
+	return err
+}
+
+// ListSubscribers : tous les abonnés, confirmés ou non, par adresse.
+func (s *Store) ListSubscribers(ctx context.Context) ([]model.Subscriber, error) {
+	return s.subscribers(ctx, ``)
+}
+
+// ConfirmedSubscribers : les abonnés qui reçoivent les alertes (avec leur jeton, pour les liens des mails).
+func (s *Store) ConfirmedSubscribers(ctx context.Context) ([]model.Subscriber, error) {
+	return s.subscribers(ctx, `WHERE s.confirmed_at IS NOT NULL`)
+}
+
+func (s *Store) DeleteSubscriber(ctx context.Context, id int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM subscribers WHERE id = $1`, id)
+	return rowsOrNotFound(res, err)
+}
+
+func (s *Store) subscribers(ctx context.Context, where string, args ...any) ([]model.Subscriber, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT s.id, s.email, s.token, s.all_domains, s.confirmed_at IS NOT NULL, s.created_at,
+			COALESCE(json_agg(json_build_object('id', d.id, 'name', d.name) ORDER BY d.name) FILTER (WHERE d.id IS NOT NULL), '[]')
+		FROM subscribers s
+		LEFT JOIN subscriptions sc ON sc.subscriber_id = s.id
+		LEFT JOIN domains d ON d.id = sc.domain_id
+		`+where+`
+		GROUP BY s.id ORDER BY s.email`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Subscriber{}
+	for rows.Next() {
+		var sub model.Subscriber
+		var domains []byte
+		if err := rows.Scan(&sub.ID, &sub.Email, &sub.Token, &sub.AllDomains, &sub.Confirmed, &sub.CreatedAt, &domains); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(domains, &sub.Domains); err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+func rowsOrNotFound(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// ---------- mails d'alerte ----------
+
+// Notice : ouverture ou fermeture d'un incident qui attend son mail.
+type Notice struct {
+	IncidentID       int64
+	MonitorID        int64
+	MonitorName      string
+	URL              string
+	DomainID         int64
+	Domain           string
+	Kind             string // down ou slow
+	StartedAt        time.Time
+	ResolvedAt       *time.Time
+	LastError        string
+	FailureThreshold int
+	OpenPending      bool // ouverture pas encore traitée
+	ResolvePending   bool // fermeture pas encore traitée
+}
+
+// PendingNotices : les incidents dont l'ouverture ou la fermeture n'a pas encore été traitée par les mails.
+func (s *Store) PendingNotices(ctx context.Context) ([]Notice, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, m.id, m.name, m.url, d.id, d.name, i.kind, i.started_at, i.resolved_at,
+			i.last_error, m.failure_threshold, i.opened_notified_at IS NULL, i.resolved_at IS NOT NULL AND i.resolved_notified_at IS NULL
+		FROM incidents i JOIN monitors m ON m.id = i.monitor_id JOIN domains d ON d.id = m.domain_id
+		WHERE i.opened_notified_at IS NULL OR (i.resolved_at IS NOT NULL AND i.resolved_notified_at IS NULL)
+		ORDER BY d.name, m.name, i.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Notice
+	for rows.Next() {
+		var n Notice
+		if err := rows.Scan(&n.IncidentID, &n.MonitorID, &n.MonitorName, &n.URL, &n.DomainID, &n.Domain, &n.Kind,
+			&n.StartedAt, &n.ResolvedAt, &n.LastError, &n.FailureThreshold, &n.OpenPending, &n.ResolvePending); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// MarkNotified marque comme traitées l'ouverture (et la fermeture, si l'incident est clos) des incidents donnés.
+func (s *Store) MarkNotified(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.DB.ExecContext(ctx, `UPDATE incidents SET opened_notified_at = COALESCE(opened_notified_at, now()),
+		resolved_notified_at = CASE WHEN resolved_at IS NOT NULL THEN COALESCE(resolved_notified_at, now()) END
+		WHERE id = ANY($1)`, ids)
+	return err
+}
+
+// ActiveDomains : nombre de domaines ayant au moins une URL active avec alertes (pour reconnaître une panne générale).
+func (s *Store) ActiveDomains(ctx context.Context) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT domain_id) FROM monitors WHERE enabled AND alert_enabled`).Scan(&n)
+	return n, err
+}

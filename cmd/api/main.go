@@ -16,6 +16,7 @@ import (
 
 	"monitoring/internal/db"
 	"monitoring/internal/httpapi"
+	"monitoring/internal/mail"
 	"monitoring/internal/probe"
 )
 
@@ -43,6 +44,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	mailCfg, err := mail.FromEnv()
+	if err != nil {
+		slog.Error("configuration", "err", err)
+		os.Exit(1)
+	}
+
 	conn, err := db.Open(*dsn)
 	if err != nil {
 		slog.Error("base de données", "err", err)
@@ -52,7 +59,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           httpapi.New(db.NewStore(conn), apiKey, *cors).Handler(),
+		Handler:           httpapi.New(db.NewStore(conn), apiKey, *cors, mailCfg).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      90 * time.Second, // > durée max d'un /api/probe
 	}

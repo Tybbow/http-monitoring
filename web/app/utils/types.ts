@@ -138,3 +138,25 @@ export interface Incident {
   last_error: string
   kind: 'down' | 'slow'
 }
+
+/** Adresse abonnée aux alertes par mail. */
+export interface Subscriber {
+  id: number
+  email: string
+  confirmed: boolean
+  all_domains: boolean
+  domains: { id: number; name: string }[]
+  created_at: string
+}
+
+/** État de l'envoi des mails (page Paramètres) ; le mot de passe n'est jamais renvoyé. */
+export interface MailSettings {
+  configured: boolean
+  host: string
+  port: number
+  from: string
+  from_name: string
+  user_set: boolean
+  public_url: string
+  timezone: string
+}

@@ -43,6 +43,34 @@ func TestRunMeasuresDownload(t *testing.T) {
 	}
 }
 
+// Avec une redirection, la somme des phases doit faire le temps total : l'attente de la réponse de redirection
+// compte dans le TTFB (avant, elle n'était rangée dans aucune phase).
+func TestRunRedirectPhasesAddUp(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			time.Sleep(150 * time.Millisecond)
+			http.Redirect(w, r, "/fin", http.StatusFound)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+
+	c := Run(context.Background(), monitor(srv.URL))
+	t.Logf("%s", c.Report())
+	if !c.Success {
+		t.Fatalf("attendu succès, got %+v", c)
+	}
+	if c.TTFBMs < 190 {
+		t.Errorf("ttfb_ms = %.1f, attendu >= 200 (150 ms de la redirection + 50 ms de la page)", c.TTFBMs)
+	}
+	sum := c.DNSMs + c.ConnectMs + c.TLSMs + c.TTFBMs + c.DownloadMs
+	if gap := c.TotalMs - sum; gap < 0 || gap > 5 {
+		t.Errorf("total %.1f ms, somme des phases %.1f ms : écart %.1f ms", c.TotalMs, sum, gap)
+	}
+}
+
 func TestRunUnexpectedStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	defer srv.Close()

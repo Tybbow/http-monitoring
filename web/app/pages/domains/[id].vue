@@ -85,8 +85,12 @@ const bars = computed<Bars>(() => {
       </nav>
       <header class="hero">
         <StatusDot :status="domain.status" size="md" class="hero-dot" />
-        <h1 class="headline">Monitoring pour {{ domain.name }}</h1>
+        <h1 class="headline title">
+          <DomainIcon v-if="domain.icon_v" :d="domain" :size="34" />
+          <span>Monitoring pour {{ domain.name }}</span>
+        </h1>
         <p class="muted sub"><span v-for="l in sublines" :key="l" class="line">{{ l }}</span></p>
+        <SubscribeForm :domain-id="domain.id" :domain-name="domain.name" label="Recevoir les pannes de ce domaine par mail" class="subscribe" />
       </header>
 
       <section class="block">
@@ -148,6 +152,9 @@ const bars = computed<Bars>(() => {
 .crumbs { font-size: var(--step--1); color: var(--ink-2); margin-bottom: 8px; }
 .hero { margin-bottom: 0; }
 .sub .line { display: block; }
+.title { display: flex; align-items: center; gap: 14px; }
+.hero-dot { align-self: center; transform: none; } /* le titre porte l'icône : on centre la pastille sur la ligne */
+.subscribe { grid-column: 2; margin-top: 20px; }
 .block { margin-top: 48px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 16px; }
 .table-scroll { overflow-x: auto; }

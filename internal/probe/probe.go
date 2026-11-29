@@ -67,11 +67,20 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		tlsExpiry           *time.Time
 		ip, dnsServer       string
 	)
-	// Pour les redirections, on garde la dernière occurrence de chaque phase
-	// (cumul simple : on additionne DNS/connect/TLS de chaque saut).
-	var dnsTotal, connTotal, tlsTotal time.Duration
+	// Redirections : chaque phase additionne tous les sauts, pour que la somme des phases fasse le temps total.
+	// Le download d'un saut intermédiaire va de son premier octet au début du saut suivant (lecture de la réponse
+	// de redirection).
+	var dnsTotal, connTotal, tlsTotal, ttfbTotal, dlTotal time.Duration
 
 	trace := &httptrace.ClientTrace{
+		GetConn: func(string) { // début de chaque saut
+			mu.Lock()
+			if !firstByte.IsZero() {
+				dlTotal += time.Since(firstByte)
+			}
+			wroteReq, firstByte = time.Time{}, time.Time{}
+			mu.Unlock()
+		},
 		DNSStart: func(httptrace.DNSStartInfo) { mu.Lock(); dnsStart = time.Now(); mu.Unlock() },
 		DNSDone: func(httptrace.DNSDoneInfo) {
 			mu.Lock()
@@ -111,8 +120,15 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 				mu.Unlock()
 			}
 		},
-		WroteRequest:         func(httptrace.WroteRequestInfo) { mu.Lock(); wroteReq = time.Now(); mu.Unlock() },
-		GotFirstResponseByte: func() { mu.Lock(); firstByte = time.Now(); mu.Unlock() },
+		WroteRequest: func(httptrace.WroteRequestInfo) { mu.Lock(); wroteReq = time.Now(); mu.Unlock() },
+		GotFirstResponseByte: func() {
+			mu.Lock()
+			firstByte = time.Now()
+			if !wroteReq.IsZero() && firstByte.After(wroteReq) {
+				ttfbTotal += firstByte.Sub(wroteReq)
+			}
+			mu.Unlock()
+		},
 	}
 
 	fill := func() {
@@ -121,6 +137,8 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		chk.DNSMs = ms(dnsTotal)
 		chk.ConnectMs = ms(connTotal)
 		chk.TLSMs = ms(tlsTotal)
+		chk.TTFBMs = ms(ttfbTotal)
+		chk.DownloadMs = ms(dlTotal)
 		chk.TLSExpiry = tlsExpiry
 		chk.IP = ip
 		chk.DNSServer = dnsServer
@@ -195,11 +213,14 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		// pas ferait disparaître le temps passé à attendre, et on ne verrait pas où ça bloque.
 		mu.Lock()
 		if !wroteReq.IsZero() && firstByte.IsZero() {
-			chk.TTFBMs = ms(time.Since(wroteReq))
+			ttfbTotal += time.Since(wroteReq)
 		}
 		// Une phase commencée mais jamais terminée (connexion qui n'aboutit pas, handshake sans réponse…) :
 		// le temps écoulé depuis son début est le temps passé à attendre dans cette phase.
 		at := time.Now()
+		if !firstByte.IsZero() { // réponse reçue puis abandonnée (trop de redirections, coupure…)
+			dlTotal += at.Sub(firstByte)
+		}
 		if !dnsStart.IsZero() && !dnsDone.After(dnsStart) {
 			dnsTotal += at.Sub(dnsStart)
 		}
@@ -241,10 +262,7 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	chk.SizeBytes = n
 	chk.TotalMs = ms(end.Sub(start))
 	if !firstByte.IsZero() {
-		if !wroteReq.IsZero() && firstByte.After(wroteReq) {
-			chk.TTFBMs = ms(firstByte.Sub(wroteReq))
-		}
-		chk.DownloadMs = ms(end.Sub(firstByte))
+		dlTotal += end.Sub(firstByte)
 	}
 	mu.Unlock()
 	fill()

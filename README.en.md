@@ -33,6 +33,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
 - Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days.
 - Per-phase slowness thresholds, incidents opened and closed automatically.
+- Outage alerts by email: anyone can subscribe to the domains they care about (confirmed by email), one email per domain when several URLs go down together, the step where the request got stuck stated in the email, and a warning when a large share of domains goes down at once (likely a problem on the monitoring side).
 - Certificate expiry flagged in orange under 30 days, in red under 7.
 - "Test" button to try a URL before saving it.
 - Measurement export and a JSON API for your own scripts.
@@ -71,6 +72,12 @@ Settings live in the `.env` file:
 | `POSTGRES_PASSWORD` | `monitoring` | Database password. |
 | `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
 | `CORS_ORIGIN` | `*` | Origin allowed to call the API directly. |
+| `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. |
+| `SMTP_PORT` | `465` | `465` (TLS from the start) or `587` (STARTTLS). |
+| `SMTP_USER`, `SMTP_PASSWORD` | *(empty)* | Credentials of the sending mailbox. |
+| `SMTP_FROM` | `SMTP_USER` | Sender, for example `Monitoring <notification@example.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Interface address, used for links in emails. |
+| `MAIL_TZ` | `Europe/Paris` | Time zone of the times written in emails. |
 
 ## PostgreSQL tuning
 
@@ -127,7 +134,7 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 ## Limitations of this version
 
 - **No authentication.** Anyone who can reach the interface sees everything and can add URLs. The tool is meant for an internal network: do not expose it to the Internet as is.
-- **No notifications yet** (email, Slack, webhook…). Incidents are only visible in the interface.
+- **Email alerts only**: no Slack, Discord or webhook yet. Slowness is only visible in the interface.
 - HTTP probes only: no ping, raw TCP or direct database checks.
 
 ## License

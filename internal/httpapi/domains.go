@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"strings"
 
 	"monitoring/internal/model"
 )
@@ -62,50 +61,4 @@ func (s *Server) getDomain(w http.ResponseWriter, r *http.Request) {
 		model.DomainSummary
 		URLs []model.MonitorView `json:"urls"`
 	}{ds[0], urls})
-}
-
-// ---------- canaux de notification ----------
-
-var validChannelTypes = map[string]bool{"webhook": true, "discord": true, "slack": true, "email": true}
-
-func (s *Server) listChannels(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListChannels(r.Context())
-	if err != nil {
-		dbErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *Server) createChannel(w http.ResponseWriter, r *http.Request) {
-	c := model.Channel{Enabled: true}
-	if !decodeBody(w, r, &c) {
-		return
-	}
-	c.ID = 0
-	if strings.TrimSpace(c.Name) == "" {
-		writeErr(w, http.StatusBadRequest, "name requis")
-		return
-	}
-	if !validChannelTypes[c.Type] {
-		writeErr(w, http.StatusBadRequest, "type invalide (webhook, discord, slack, email)")
-		return
-	}
-	if err := s.store.CreateChannel(r.Context(), &c); err != nil {
-		dbErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, c)
-}
-
-func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	if err := s.store.DeleteChannel(r.Context(), id); err != nil {
-		dbErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

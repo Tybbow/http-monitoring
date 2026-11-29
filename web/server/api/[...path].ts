@@ -1,5 +1,6 @@
 // Relais vers l'API Go : ajoute la clé côté serveur pour qu'elle n'atteigne jamais le navigateur.
-// Lecture libre ; écriture limitée à ce que l'interface utilise : tester, créer, modifier et supprimer une URL.
+// Lecture libre ; écriture limitée à ce que l'interface utilise : tester, créer, modifier et supprimer une URL,
+// s'abonner aux alertes par mail (et confirmer, se désabonner), retirer un abonné, envoyer un mail de test.
 // Les messages d'erreur ne décrivent jamais le fonctionnement interne : introuvable, requête invalide ou
 // service indisponible. Seuls les messages de validation d'un formulaire (création, modification, test)
 // sont transmis tels quels, pour dire à l'utilisateur quel champ corriger.
@@ -11,9 +12,9 @@ const STREAMED = /\/(export|icon)$/
 // directement ne doit exécuter aucun script).
 const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options']
 const WRITES: Record<string, RegExp> = {
-  POST: /^(probe|favicon|monitors)$/,
+  POST: /^(probe|favicon|monitors|subscriptions|subscription\/(confirm|unsubscribe)|settings\/mail\/test)$/,
   PATCH: /^monitors\/\d+$/,
-  DELETE: /^monitors\/\d+$/,
+  DELETE: /^(monitors|subscribers)\/\d+$/,
 }
 
 const notFound = () => createError({ statusCode: 404, statusMessage: 'Introuvable' })
@@ -24,6 +25,8 @@ function publicError(method: string, status: number, message: string | undefined
   if (status === 404) return notFound()
   // 400 et 409 sur une écriture : message de validation destiné à l'utilisateur (champ à corriger, doublon).
   if (method !== 'GET' && (status === 400 || status === 409) && message) return createError({ statusCode: status, statusMessage: message })
+  // 502 sur une écriture : un mail qui n'a pas pu partir ; le message le dit sans rien révéler du serveur.
+  if (method !== 'GET' && status === 502 && message) return createError({ statusCode: 502, statusMessage: message })
   if (status >= 400 && status < 500 && status !== 401 && status !== 403) return createError({ statusCode: 400, statusMessage: 'Requête invalide' })
   return unavailable() // 401/403 (configuration) et 5xx : rien sur la cause
 }

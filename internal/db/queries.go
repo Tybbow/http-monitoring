@@ -5,14 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"sort"
 	"time"
 
 	"monitoring/internal/model"
 )
 
-// ErrInvalid signale une donnée refusée (ex. canal inexistant) : erreur du client.
+// ErrInvalid signale une donnée refusée : erreur du client.
 var ErrInvalid = errors.New("donnée invalide")
 
 type querier interface {
@@ -280,113 +278,21 @@ func (s *Store) ListIncidents(ctx context.Context, status string, monitorID, dom
 // ---------- alertes ----------
 
 func (s *Store) GetAlert(ctx context.Context, monitorID int64) (model.AlertSettings, error) {
-	a := model.AlertSettings{ChannelIDs: []int64{}}
+	var a model.AlertSettings
 	err := s.DB.QueryRowContext(ctx, `SELECT alert_enabled, failure_threshold, max_dns_ms, max_connect_ms,
 		max_tls_ms, max_ttfb_ms, max_download_ms, max_total_ms FROM monitors WHERE id=$1`, monitorID).Scan(
 		&a.AlertEnabled, &a.FailureThreshold, &a.MaxDNSMs, &a.MaxConnectMs, &a.MaxTLSMs,
 		&a.MaxTTFBMs, &a.MaxDownloadMs, &a.MaxTotalMs)
-	if err != nil {
-		return a, err
-	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT channel_id FROM monitor_channels WHERE monitor_id=$1 ORDER BY channel_id`, monitorID)
-	if err != nil {
-		return a, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return a, err
-		}
-		a.ChannelIDs = append(a.ChannelIDs, id)
-	}
-	return a, rows.Err()
+	return a, err
 }
 
-// SetAlert remplace les réglages d'alerte et la liste des canaux d'un monitor.
+// SetAlert remplace les réglages d'alerte d'un monitor.
 func (s *Store) SetAlert(ctx context.Context, monitorID int64, a model.AlertSettings) error {
-	ids := dedupe(a.ChannelIDs)
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
 	// bump updated_at : le checker relit ainsi la configuration.
-	res, err := tx.ExecContext(ctx, `UPDATE monitors SET alert_enabled=$2, failure_threshold=$3,
+	res, err := s.DB.ExecContext(ctx, `UPDATE monitors SET alert_enabled=$2, failure_threshold=$3,
 		max_dns_ms=$4, max_connect_ms=$5, max_tls_ms=$6, max_ttfb_ms=$7, max_download_ms=$8,
 		max_total_ms=$9, updated_at=now() WHERE id=$1`, monitorID, a.AlertEnabled, a.FailureThreshold,
 		a.MaxDNSMs, a.MaxConnectMs, a.MaxTLSMs, a.MaxTTFBMs, a.MaxDownloadMs, a.MaxTotalMs)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return sql.ErrNoRows
-	}
-	if len(ids) > 0 {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notification_channels WHERE id = ANY($1)`, ids).Scan(&n); err != nil {
-			return err
-		}
-		if n != len(ids) {
-			return fmt.Errorf("%w: canal de notification inexistant", ErrInvalid)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM monitor_channels WHERE monitor_id=$1`, monitorID); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO monitor_channels(monitor_id, channel_id) VALUES($1,$2)`, monitorID, id); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func dedupe(in []int64) []int64 {
-	seen := map[int64]bool{}
-	out := []int64{}
-	for _, v := range in {
-		if !seen[v] {
-			seen[v] = true
-			out = append(out, v)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
-}
-
-// ---------- canaux de notification ----------
-
-func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, type, config, enabled, created_at FROM notification_channels ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []model.Channel{}
-	for rows.Next() {
-		var c model.Channel
-		var cfg []byte
-		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &cfg, &c.Enabled, &c.CreatedAt); err != nil {
-			return nil, err
-		}
-		c.Config = cfg
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) CreateChannel(ctx context.Context, c *model.Channel) error {
-	if len(c.Config) == 0 {
-		c.Config = json.RawMessage("{}")
-	}
-	return s.DB.QueryRowContext(ctx, `INSERT INTO notification_channels(name, type, config, enabled)
-		VALUES($1,$2,$3,$4) RETURNING id, created_at`, c.Name, c.Type, []byte(c.Config), c.Enabled).Scan(&c.ID, &c.CreatedAt)
-}
-
-func (s *Store) DeleteChannel(ctx context.Context, id int64) error {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM notification_channels WHERE id=$1`, id)
 	if err != nil {
 		return err
 	}

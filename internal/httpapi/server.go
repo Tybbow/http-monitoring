@@ -16,16 +16,19 @@ import (
 	"time"
 
 	"monitoring/internal/db"
+	"monitoring/internal/mail"
 )
 
 type Server struct {
 	store      *db.Store
 	apiKey     string
 	corsOrigin string
+	mail       mail.Config
+	budget     mailBudget
 }
 
-func New(store *db.Store, apiKey, corsOrigin string) *Server {
-	return &Server{store: store, apiKey: apiKey, corsOrigin: corsOrigin}
+func New(store *db.Store, apiKey, corsOrigin string, mailCfg mail.Config) *Server {
+	return &Server{store: store, apiKey: apiKey, corsOrigin: corsOrigin, mail: mailCfg}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -63,9 +66,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/incidents", s.listIncidents)
 
-	mux.HandleFunc("GET /api/channels", s.listChannels)
-	mux.HandleFunc("POST /api/channels", s.createChannel)
-	mux.HandleFunc("DELETE /api/channels/{id}", s.deleteChannel)
+	mux.HandleFunc("POST /api/subscriptions", s.subscribe)
+	mux.HandleFunc("GET /api/subscription", s.getSubscription)
+	mux.HandleFunc("POST /api/subscription/confirm", s.confirmSubscription)
+	mux.HandleFunc("POST /api/subscription/unsubscribe", s.unsubscribe)
+	mux.HandleFunc("GET /api/subscribers", s.listSubscribers)
+	mux.HandleFunc("DELETE /api/subscribers/{id}", s.deleteSubscriber)
+	mux.HandleFunc("GET /api/settings/mail", s.mailSettings)
+	mux.HandleFunc("POST /api/settings/mail/test", s.testMail)
 
 	return logging(s.cors(s.auth(mux)))
 }

@@ -2,7 +2,6 @@
 package model
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -170,6 +169,23 @@ type Incident struct {
 	Kind        string     `json:"kind"` // "down" (échecs) ou "slow" (seuil de temps dépassé)
 }
 
+// Subscriber : une adresse abonnée aux alertes par mail. Le jeton des liens n'est jamais renvoyé par l'API.
+type Subscriber struct {
+	ID         int64       `json:"id"`
+	Email      string      `json:"email"`
+	Confirmed  bool        `json:"confirmed"`
+	AllDomains bool        `json:"all_domains"`
+	Domains    []DomainRef `json:"domains"`
+	CreatedAt  time.Time   `json:"created_at"`
+	Token      string      `json:"-"`
+}
+
+// DomainRef : un domaine désigné par son identifiant et son nom.
+type DomainRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // Stats agrège les checks d'un monitor sur une période.
 // Les moyennes et percentiles ne portent que sur les checks réussis (en ms).
 type Stats struct {
@@ -239,16 +255,6 @@ type AlertSettings struct {
 	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
 	MaxDownloadMs    *float64 `json:"max_download_ms"`
 	MaxTotalMs       *float64 `json:"max_total_ms"`
-	ChannelIDs       []int64  `json:"channel_ids"`
-}
-
-type Channel struct {
-	ID        int64           `json:"id"`
-	Name      string          `json:"name"`
-	Type      string          `json:"type"`
-	Config    json.RawMessage `json:"config"`
-	Enabled   bool            `json:"enabled"`
-	CreatedAt time.Time       `json:"created_at"`
 }
 
 type Overview struct {

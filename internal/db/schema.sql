@@ -73,22 +73,31 @@ CREATE TABLE IF NOT EXISTS incidents (
 CREATE INDEX IF NOT EXISTS idx_incidents_monitor ON incidents(monitor_id, started_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_incidents_one_open ON incidents(monitor_id) WHERE resolved_at IS NULL;
 
-CREATE TABLE IF NOT EXISTS notification_channels (
-    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name       TEXT    NOT NULL,
-    type       TEXT    NOT NULL,                      -- webhook, discord, slack, email
-    config     JSONB   NOT NULL DEFAULT '{}',
-    enabled    BOOLEAN NOT NULL DEFAULT true,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+-- Anciens canaux de notification (webhook…), jamais utilisés : remplacés par les abonnements par mail.
+DROP TABLE IF EXISTS monitor_channels;
+DROP TABLE IF EXISTS notification_channels;
+
+-- Abonnés aux alertes par mail, une ligne par adresse. Une adresse ne reçoit aucune alerte tant qu'elle n'a pas
+-- confirmé (lien envoyé par mail) : personne ne peut inscrire l'adresse d'un autre. Le jeton sert aux liens de
+-- confirmation et de désabonnement des mails ; l'API ne le renvoie jamais.
+CREATE TABLE IF NOT EXISTS subscribers (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email        TEXT        NOT NULL UNIQUE,              -- en minuscules
+    token        TEXT        NOT NULL UNIQUE,
+    all_domains  BOOLEAN     NOT NULL DEFAULT false,       -- alertes de tous les domaines, présents et futurs
+    confirmed_at TIMESTAMPTZ,
+    invited_at   TIMESTAMPTZ NOT NULL DEFAULT now(),       -- dernier mail de confirmation (limite les renvois)
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Canaux de notification utilisés par un monitor.
-CREATE TABLE IF NOT EXISTS monitor_channels (
-    monitor_id BIGINT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
-    channel_id BIGINT NOT NULL REFERENCES notification_channels(id) ON DELETE CASCADE,
-    PRIMARY KEY (monitor_id, channel_id)
+-- Domaines suivis par un abonné. Un domaine supprimé (avec sa dernière URL) emporte ses abonnements.
+CREATE TABLE IF NOT EXISTS subscriptions (
+    subscriber_id BIGINT      NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    domain_id     BIGINT      NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (subscriber_id, domain_id)
 );
-CREATE INDEX IF NOT EXISTS idx_monitor_channels_channel ON monitor_channels(channel_id); -- suppression d'un canal
+CREATE INDEX IF NOT EXISTS idx_subscriptions_domain ON subscriptions(domain_id); -- suppression d'un domaine
 
 -- Icône (favicon) d'un domaine, pour la vue « Favicons ». À part de domains : la liste des domaines, lue toutes les
 -- 30 s, ne touche jamais aux images. Une ligne sans image (data NULL) signifie « recherchée, rien trouvé ».
@@ -145,3 +154,12 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- Mails d'alerte : moment où l'ouverture et la fermeture d'un incident ont été traitées (NULL = à traiter). Les
+-- incidents antérieurs aux mails sont marqués traités : la valeur par défaut ne sert qu'à l'ajout de la colonne.
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS opened_notified_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE incidents ALTER COLUMN opened_notified_at DROP DEFAULT;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolved_notified_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE incidents ALTER COLUMN resolved_notified_at DROP DEFAULT;
+CREATE INDEX IF NOT EXISTS idx_incidents_to_notify ON incidents(id)
+    WHERE opened_notified_at IS NULL OR (resolved_at IS NOT NULL AND resolved_notified_at IS NULL);

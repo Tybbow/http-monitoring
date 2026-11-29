@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: 'indicateurs', label: 'Indicateurs' },
   { id: 'graphiques', label: 'Graphiques' },
   { id: 'incidents', label: 'Seuils et incidents' },
+  { id: 'mails', label: 'Alertes par mail' },
   { id: 'gestion', label: 'Gérer les URL' },
   { id: 'api', label: 'API' },
   { id: 'donnees', label: 'Données et accès' },
@@ -72,6 +73,9 @@ const READS = [
   { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
   { path: '/api/monitors/{id}/alert', params: '', role: 'Réglages d\'alerte de l\'URL.' },
   { path: '/api/incidents', params: 'status, domain_id, monitor_id, range, tz, limit', role: 'Incidents (panne ou lenteur).' },
+  { path: '/api/settings/mail', params: '', role: 'État de l\'envoi des mails : configuré ou non, serveur, port, expéditeur, adresse de l\'interface, fuseau horaire. Jamais le mot de passe.' },
+  { path: '/api/subscribers', params: '', role: 'Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
+  { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
 ]
 const WRITES = [
   { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
@@ -79,6 +83,11 @@ const WRITES = [
   { call: 'POST /api/monitors', role: 'Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
   { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
+  { call: 'POST /api/subscriptions', role: 'Abonne une adresse aux pannes d\'un domaine. Corps JSON : email et domain_id, ou email et all: true pour tous les domaines. Une adresse nouvelle reçoit un mail de confirmation (un au plus toutes les 10 minutes). Réponse : status pending, pending_recent, already ou subscribed.' },
+  { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
+  { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
+  { call: 'DELETE /api/subscribers/{id}', role: 'Retire un abonné.' },
+  { call: 'POST /api/settings/mail/test', role: 'Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
 ]
 const FIELDS = [
   { name: 'status', role: 'up, degraded, down, nodata ou paused (voir États).' },
@@ -154,8 +163,8 @@ const PARAMS = [
             <dt>Domaines</dt>
             <dd>
               Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique, p95 et disponibilité sur 24 h,
-              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. En liste et en grille,
-              l'icône du site est affichée entre la pastille d'état et le nom du domaine. En liste, un clic sur
+              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. L'icône du site est
+              affichée entre la pastille d'état et le nom du domaine en liste, en haut à droite de la carte en grille. En liste, un clic sur
               l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. En liste et en grille, les domaines s'affichent
               par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
@@ -186,6 +195,11 @@ const PARAMS = [
             </dd>
             <dt>Incidents</dt>
             <dd>Pannes et lenteurs, filtrables par état, par domaine et par période.</dd>
+            <dt>Paramètres</dt>
+            <dd>
+              La roue crantée, à côté de la cloche : l'état de l'envoi des mails, un mail de test, et la liste des
+              abonnés aux alertes (voir Alertes par mail).
+            </dd>
           </dl>
 
           <h3>Période et actualisation</h3>
@@ -281,8 +295,8 @@ const PARAMS = [
           <p>
             Le <strong>temps total</strong> va du début à la fin de la requête. Chaque requête ouvre une connexion
             neuve : DNS, connexion et TLS sont donc mesurés à chaque fois, comme pour un premier visiteur.
-            Quand l'URL redirige, DNS, connexion et TLS additionnent tous les sauts ; TTFB et Download concernent la
-            dernière réponse ; le total couvre l'ensemble.
+            Quand l'URL redirige, chaque phase additionne tous les sauts (l'attente de la réponse de redirection compte
+            dans le TTFB) : la somme des phases fait toujours le temps total.
           </p>
 
           <h3>Également relevé</h3>
@@ -437,7 +451,56 @@ const PARAMS = [
             « Voir toutes les notifications » ouvre la page Incidents.
           </p>
           <p>
-            Les envois vers l'extérieur (Discord, webhook, e-mail) ne sont pas encore en place.
+            Les pannes peuvent aussi être envoyées par mail : voir Alertes par mail.
+          </p>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
+        <section id="mails">
+          <h2>Alertes par mail</h2>
+          <p>
+            Un mail part quand un incident de panne s'ouvre, puis quand il se ferme. Les lenteurs n'envoient rien.
+            Toutes les 30 secondes, les pannes et les retours à la normale apparus depuis le passage précédent sont
+            réunis en un seul mail par abonné, regroupés par domaine : trois URL d'un domaine tombées ensemble font un
+            mail, pas trois. Une panne ouverte et refermée entre deux passages n'envoie rien.
+          </p>
+          <p>
+            Pour chaque URL en panne, le mail donne l'heure du début, la cause, l'étape où la requête s'est arrêtée
+            (« bloqué à l'étape TLS »), la durée de chaque phase atteinte et le lien vers la page de l'URL. Le mail de
+            retour donne la durée de la panne.
+          </p>
+          <p>
+            Quand au moins 5 domaines, et au moins la moitié des domaines suivis, tombent en même temps, le mail
+            l'annonce comme une panne générale probable : une coupure aussi large vient en général du réseau de la
+            surveillance (connexion, DNS) plutôt que des sites.
+          </p>
+          <h3>S'abonner</h3>
+          <p>
+            Sur la page d'un domaine, le champ « Recevoir les pannes de ce domaine par mail ». La page Paramètres
+            abonne une adresse à tous les domaines, présents et futurs. Une adresse ne reçoit rien tant qu'elle n'a pas
+            cliqué sur le lien du mail de confirmation : personne ne peut inscrire l'adresse d'un autre. Chaque mail
+            contient un lien pour arrêter les alertes d'un domaine, ou toutes. Ces liens ouvrent une page où il faut
+            cliquer : une messagerie qui ouvre les liens pour les analyser ne confirme ni ne désabonne personne. Un
+            domaine supprimé emporte ses abonnements.
+          </p>
+          <h3>Configurer l'envoi</h3>
+          <p>
+            Le serveur d'envoi se règle dans le fichier <code>.env</code>, jamais dans l'interface : l'application n'a
+            pas de comptes, un mot de passe saisi dans une page serait lisible par tous. Sans <code>SMTP_HOST</code>,
+            aucun mail ne part, et les incidents ne sont pas gardés en attente.
+          </p>
+          <pre><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
+SMTP_PORT=465                      # 465 : SSL dès la connexion ; 587 : STARTTLS
+SMTP_USER=notification@exemple.com
+SMTP_PASSWORD=mot-de-passe
+SMTP_FROM="Monitoring &lt;notification@exemple.com&gt;"   # défaut : SMTP_USER
+PUBLIC_URL=https://monitoring.exemple.com           # adresse de l'interface, pour les liens des mails
+MAIL_TZ=Europe/Paris                                # fuseau des heures écrites dans les mails</code></pre>
+          <p>
+            Puis <code>docker compose up -d api checker</code>. Le mot de passe ne circule jamais en clair : sur le port
+            587, un serveur qui ne propose pas STARTTLS est refusé. Si le serveur est injoignable, les mails attendent et
+            repartent plus tard (nouvel essai de plus en plus espacé, jusqu'à 15 minutes). L'API envoie au plus
+            30 mails par heure (confirmations et tests) : le formulaire est ouvert à tous.
           </p>
         </section>
 
