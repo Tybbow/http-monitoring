@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"slices"
@@ -106,7 +107,11 @@ func Fetch(ctx context.Context, rawURL string) (*model.Icon, error) {
 type finder struct{ client *http.Client }
 
 func newFinder() *finder {
+	// Cookies gardés le temps d'une recherche : beaucoup de sites (salle d'attente, consentement, session) redirigent
+	// en boucle tant que le cookie qu'ils posent n'est pas renvoyé.
+	jar, _ := cookiejar.New(nil)
 	return &finder{client: &http.Client{
+		Jar:     jar,
 		Timeout: requestTimeout,
 		Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
@@ -130,9 +135,11 @@ func (f *finder) fetch(ctx context.Context, rawURL, accept string, limit int) (b
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("User-Agent", probe.UserAgent)
+	// Mêmes en-têtes que les checks (ceux d'un navigateur) : beaucoup de sites refusent le reste, y compris leurs images.
+	for k, v := range probe.BrowserHeaders() {
+		req.Header.Set(k, v)
+	}
 	req.Header.Set("Accept", accept)
-	req.Header.Set("Accept-Language", "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7")
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, nil, err

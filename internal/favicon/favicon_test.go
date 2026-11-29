@@ -443,3 +443,54 @@ func TestOrder(t *testing.T) {
 		t.Errorf("ordre = %v ; attendu %s", names, want)
 	}
 }
+
+// Un site qui redirige en boucle tant que le cookie qu'il pose n'est pas renvoyé (salle d'attente, consentement).
+func TestFindKeepsCookies(t *testing.T) {
+	touch := pngOf(180)
+	srv, _ := newSite(t, nil)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/touch.png" {
+			serve("image/png", touch)(w, r)
+			return
+		}
+		if _, err := r.Cookie("session"); err != nil {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "1", Path: "/"})
+			http.Redirect(w, r, r.URL.Path, http.StatusFound) // boucle tant que le cookie manque
+			return
+		}
+		if r.URL.Path == "/" {
+			home(`<link rel="apple-touch-icon" href="/touch.png">`)(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	if _, data, _, err := find(t, srv); err != nil || !bytes.Equal(data, touch) {
+		t.Fatalf("le cookie doit être renvoyé : %v", err)
+	}
+}
+
+// Un site qui refuse (403) toute requête sans les en-têtes d'un navigateur, page comme image.
+func TestFindSendsBrowserHeaders(t *testing.T) {
+	touch := pngOf(180)
+	srv, _ := newSite(t, nil)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Mode") == "" || !strings.HasPrefix(r.Header.Get("User-Agent"), "Mozilla/5.0") {
+			http.Error(w, "interdit", http.StatusForbidden)
+			return
+		}
+		switch r.URL.Path {
+		case "/":
+			home(`<link rel="apple-touch-icon" href="/touch.png">`)(w, r)
+		case "/touch.png":
+			serve("image/png", touch)(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if _, data, _, err := find(t, srv); err != nil || !bytes.Equal(data, touch) {
+		t.Fatalf("les en-têtes de navigateur doivent être envoyés : %v", err)
+	}
+	if ic, err := Fetch(context.Background(), srv.URL+"/touch.png"); err != nil || ic == nil {
+		t.Fatalf("saisie manuelle : mêmes en-têtes : %v", err)
+	}
+}

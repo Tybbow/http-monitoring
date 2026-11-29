@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -41,6 +42,10 @@ var browserHeaders = map[string]string{
 	"Sec-Fetch-User":            "?1",
 	"Upgrade-Insecure-Requests": "1",
 }
+
+// BrowserHeaders retourne une copie des en-têtes d'un navigateur envoyés par défaut ; la recherche des icônes s'en sert
+// aussi : un site qui refuse (403) les requêtes sans eux refuserait aussi son icône.
+func BrowserHeaders() map[string]string { return maps.Clone(browserHeaders) }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 (29 novembre 2026)
+
+- Favicons : la recherche d'icônes envoie les mêmes en-têtes de navigateur que les requêtes de surveillance, pour la page comme pour les images (pagesjaunes.fr refusait son icône en 403 sans eux). La saisie à la main d'une adresse d'icône les utilise aussi.
+- Favicons : les cookies sont gardés le temps d'une recherche, ce qui sort des redirections en boucle que certains sites font tant que leur cookie n'est pas renvoyé.
+- Vue « Favicons » : contour vert autour des domaines en ligne, comme dans la ruche (la lueur reste réservée aux pannes et lenteurs), et légende complétée.
+
 ## 1.3.0 (29 novembre 2026)
 
 - Page Domaines : nouvel affichage « Favicons » (`?vue=favicons`, à côté de Liste, Grille et Ruche). Un grand rectangle où chaque domaine est représenté par l'icône de son site, sur une tuile claire estompée tant que tout va bien. Contour rouge (panne) ou jaune (lenteur) seulement en cas de problème, domaine en pause grisé, domaines en difficulté en haut à gauche. Le nom apparaît au survol. Sans icône, la tuile affiche les deux premières lettres.

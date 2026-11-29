@@ -165,8 +165,8 @@ const PARAMS = [
               données ou en pause. Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en
               panne, lentes, p95 et certificat.
               La vue <strong>Favicons</strong> réunit tous les domaines dans un grand rectangle : chaque domaine y est
-              représenté par l'icône de son site, sur une tuile claire estompée tant que tout va bien. Un contour rouge
-              (une URL au moins en panne) ou jaune (une URL au moins lente) s'allume seulement en cas de problème ; un
+              représenté par l'icône de son site, sur une tuile claire estompée. Le contour est vert quand toutes les URL
+              sont en ligne, rouge (une URL au moins en panne) ou jaune (une URL au moins lente) avec une lueur en cas de problème ; un
               domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à gauche. Le nom
               du domaine apparaît au survol, et un clic ouvre sa page. Sans icône, la tuile affiche les deux premières
               lettres du nom.

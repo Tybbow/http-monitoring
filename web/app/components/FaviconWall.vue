@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Vue « Favicons » : un grand rectangle où chaque domaine est représenté par l'icône de son site.
-// Les domaines en difficulté d'abord, en haut à gauche. La tuile est claire et estompée tant que tout va bien ; un
-// contour rouge (panne) ou jaune (lenteur) ne s'allume que s'il y a un problème ; un domaine en pause est grisé.
+// Les domaines en difficulté d'abord, en haut à gauche. La tuile est claire et estompée, avec un contour vert quand tout va bien ; un
+// contour rouge (panne) ou jaune (lenteur), avec une lueur, signale un problème ; un domaine en pause est grisé.
 // Le nom n'apparaît qu'au survol. Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
 import type { LocationQueryRaw } from 'vue-router'
 import type { DomainSummary } from '~/utils/types'
@@ -35,6 +35,7 @@ async function show(d: DomainSummary, e: Event) {
 <template>
   <div>
     <ul class="legend muted" aria-label="Légende">
+      <li><span class="sw ring-up" aria-hidden="true" />Contour vert : toutes les URL en ligne</li>
       <li><span class="sw ring-down" aria-hidden="true" />Contour rouge : une URL au moins en panne</li>
       <li><span class="sw ring-deg" aria-hidden="true" />Contour jaune : une URL au moins lente</li>
       <li><span class="sw dim" aria-hidden="true" />Estompé : en pause ou sans données</li>
@@ -65,6 +66,7 @@ async function show(d: DomainSummary, e: Event) {
 .legend { display: flex; flex-wrap: wrap; gap: 8px 24px; list-style: none; margin: 0 0 16px; padding: 0; font-size: var(--step--1); }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .sw { width: 14px; height: 14px; border-radius: 4px; background: #a9a7a4; }
+.sw.ring-up { box-shadow: 0 0 0 2px var(--up); }
 .sw.ring-down { box-shadow: 0 0 0 2px var(--down); }
 .sw.ring-deg { box-shadow: 0 0 0 2px var(--degraded); }
 .sw.dim { opacity: 0.35; }
@@ -86,6 +88,8 @@ async function show(d: DomainSummary, e: Event) {
 /* Le contour et sa lueur marquent le problème ; la panne l'emporte sur la lenteur (l'état du domaine est le pire de ses URL). */
 .tile.st-down { filter: none; box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--down), 0 0 14px 4px rgb(255 93 93 / 0.55); }
 .tile.st-degraded { filter: none; box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--degraded), 0 0 12px 2px rgb(242 179 61 / 0.45); }
+/* Domaine en ligne : contour vert, sans lueur (la lueur est réservée aux problèmes). */
+.tile.st-up { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--up); }
 .tile.st-nodata { filter: grayscale(0.6) brightness(0.6); }
 .tile.st-paused { opacity: 0.35; filter: grayscale(1); }
 
