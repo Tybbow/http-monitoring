@@ -101,6 +101,7 @@ type MonitorView struct {
 	Status      string     `json:"status"`
 	Violations  []string   `json:"violations"`   // phases au-delà du seuil sur le dernier check
 	StatusSince *time.Time `json:"status_since"` // début de la série réussite/échec en cours (détail uniquement)
+	FailStreak  int        `json:"fail_streak"`  // échecs consécutifs sur les derniers checks lus (au plus 20)
 	Uptime24h   *float64   `json:"uptime_24h"`
 	P95Total24h *float64   `json:"p95_total_24h"`
 	IconManual  bool       `json:"icon_manual"` // icône du domaine saisie à la main : jamais remplacée automatiquement

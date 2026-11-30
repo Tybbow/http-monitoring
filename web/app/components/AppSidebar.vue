@@ -5,15 +5,24 @@ import type { Overview } from '~/utils/types'
 const { lastUpdate } = useLiveState()
 const { data: o, refresh } = useApi<Overview>('/api/overview')
 watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation de la page affichée
+// Les compteurs de problèmes mènent à la liste, triée par état : les domaines concernés sont en tête.
+const route = useRoute()
+const toList = computed(() => ({ path: '/', query: { vue: 'liste', ...(route.query.range ? { range: route.query.range } : {}) } }))
 </script>
 
 <template>
   <aside class="side" aria-label="État global">
     <section v-if="o" class="health">
-      <h2 class="health-title">État global</h2>
+      <p class="health-title">État global</p>
       <ul>
-        <li class="down" :class="{ lit: o.counts.down > 0 }"><span class="n num">{{ o.counts.down }}</span> en panne</li>
-        <li class="degraded" :class="{ lit: o.counts.degraded > 0 }"><span class="n num">{{ o.counts.degraded }}</span> {{ o.counts.degraded > 1 ? 'lentes' : 'lente' }}</li>
+        <li class="down" :class="{ lit: o.counts.down > 0 }">
+          <NuxtLink v-if="o.counts.down" :to="toList" class="jump"><span class="n num">{{ o.counts.down }}</span> en panne</NuxtLink>
+          <template v-else><span class="n num">0</span> en panne</template>
+        </li>
+        <li class="degraded" :class="{ lit: o.counts.degraded > 0 }">
+          <NuxtLink v-if="o.counts.degraded" :to="toList" class="jump"><span class="n num">{{ o.counts.degraded }}</span> {{ o.counts.degraded > 1 ? 'lentes' : 'lente' }}</NuxtLink>
+          <template v-else><span class="n num">0</span> lente</template>
+        </li>
         <li class="up"><span class="n num">{{ o.counts.up }}</span> en ligne</li>
         <li v-if="o.counts.nodata" class="nodata"><span class="n num">{{ o.counts.nodata }}</span> sans données</li>
         <li v-if="o.counts.paused" class="paused"><span class="n num">{{ o.counts.paused }}</span> en pause</li>
@@ -33,7 +42,7 @@ watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation de la pa
   display: flex; flex-direction: column; gap: 24px; padding: 24px 18px 20px;
   border-right: 1px solid var(--line); background: var(--paper);
 }
-.health-title { font-size: var(--step--1); font-weight: 500; color: var(--ink-3); margin-bottom: 10px; }
+.health-title { margin: 0 0 10px; font-size: var(--step--1); font-weight: 500; color: var(--ink-3); }
 .health ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--step--1); color: var(--ink-2); }
 .health li { display: flex; align-items: baseline; gap: 10px; }
 .health .n { min-width: 2.2ch; text-align: right; font-size: var(--step-1); color: var(--ink-3); }
@@ -42,6 +51,8 @@ watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation de la pa
 .health .degraded.lit .n { color: var(--degraded); text-shadow: var(--glow-degraded); }
 .health .down.lit, .health .degraded.lit { color: var(--ink); }
 .health .up .n { color: var(--up); }
+.jump { display: flex; align-items: baseline; gap: 10px; color: inherit; text-decoration: none; }
+.jump:hover { text-decoration: underline; text-underline-offset: 3px; }
 .uptime {
   margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft);
   font-size: var(--step--1); color: var(--ink-2); display: flex; justify-content: space-between; gap: 8px;

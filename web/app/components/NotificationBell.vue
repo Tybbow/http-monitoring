@@ -175,7 +175,7 @@ function open1(i: Incident) { markRead(i.id); close() }
 .bell-btn:hover, .bell-btn[aria-expanded='true'] { color: var(--ink); background: var(--surface-2); }
 .count {
   position: absolute; top: 0; right: 0; min-width: 17px; height: 17px; padding: 0 4px; display: grid; place-items: center;
-  font-size: 0.6875rem; line-height: 1; color: #fff; background: var(--down); border-radius: 9px;
+  font-size: 0.6875rem; font-weight: 700; line-height: 1; color: var(--paper); background: var(--down); border-radius: 9px;
   box-shadow: var(--glow-down);
 }
 

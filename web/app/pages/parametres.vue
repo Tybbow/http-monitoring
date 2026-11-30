@@ -151,7 +151,7 @@ PUBLIC_URL=https://monitoring.exemple.com</code></pre>
 .head p { margin: 10px 0 0; }
 .block { margin-top: 40px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
-.intro { max-width: 72ch; margin: 10px 0 18px; }
+.intro { max-width: 62ch; margin: 10px 0 18px; text-wrap: pretty; }
 .conf { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 24px; }
 .conf dt { color: var(--ink-2); }
 .conf dd { margin: 0; overflow-wrap: anywhere; }

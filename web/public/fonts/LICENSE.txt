@@ -1,0 +1,10 @@
+Polices hébergées avec l'application, sous licence SIL Open Font License 1.1 (https://openfontlicense.org).
+
+IBM Plex Sans
+Copyright © 2017 IBM Corp. avec le nom réservé « Plex ».
+https://github.com/IBM/plex
+
+JetBrains Mono
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
+
+Fichiers WOFF2 (sous-ensembles latin et latin étendu) téléchargés depuis Google Fonts, sans modification.

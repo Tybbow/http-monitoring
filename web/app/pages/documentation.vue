@@ -64,7 +64,7 @@ const READS = [
   { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon) ; 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points', role: 'Historique (tranches de temps) de tous les domaines.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
-  { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h.' },
+  { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold).' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
   { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json).' },
@@ -102,7 +102,7 @@ const FIELDS = [
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
   { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche, favicons', role: 'Affichage des domaines' },
-  { name: 'tri', where: 'Domaines (liste)', values: 'domaine (défaut), en-ligne, historique, p95, dispo, panne, lente', role: 'Colonne qui trie la liste' },
+  { name: 'tri', where: 'Domaines (liste)', values: 'domaine, en-ligne, historique, p95, dispo, panne, lente ; absent : par état', role: 'Colonne qui trie la liste' },
   { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
   { name: 'page', where: 'Domaines (liste, grille)', values: 'numéro, 1 par défaut', role: 'Page affichée' },
   { name: 'par', where: 'Domaines (liste, grille)', values: '25 (défaut), 50, 100', role: 'Nombre de domaines par page (le dernier choix est mémorisé)' },
@@ -164,8 +164,10 @@ const PARAMS = [
             <dd>
               Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique, p95 et disponibilité sur 24 h,
               nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. L'icône du site est
-              affichée entre la pastille d'état et le nom du domaine en liste, en haut à droite de la carte en grille. En liste, un clic sur
-              l'en-tête d'une colonne trie les domaines, un second clic inverse le sens. En liste et en grille, les domaines s'affichent
+              affichée entre la pastille d'état et le nom du domaine en liste, en haut à droite de la carte en grille. Par défaut,
+              la liste met en tête les domaines en panne, puis lents, puis sans données, chacun par ordre alphabétique, comme
+              la grille et la ruche. Un clic sur l'en-tête d'une colonne trie les domaines, un second clic inverse le sens.
+              Dans la barre de gauche, « en panne » et « lentes » mènent à cette liste. En liste et en grille, les domaines s'affichent
               par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
               en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
               La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
@@ -444,6 +446,12 @@ const PARAMS = [
             incident en cours.
           </p>
           <p>
+            Entre le premier échec et le N-ième, l'URL est déjà en panne partout (pastille rouge), mais sans incident ni
+            mail. La page de l'URL, la fenêtre « En panne » et la page Incidents l'indiquent : « Pas encore d'incident :
+            1 échec de suite sur 3 ». La cause est donnée à côté : l'étape où la requête s'est arrêtée, ou ce que veut
+            dire le code reçu quand toutes les phases ont abouti (403 : accès refusé, souvent un filtrage des robots).
+          </p>
+          <p>
             La cloche, en haut à droite, liste les derniers incidents. Un nouvel incident fait aussi apparaître une
             fenêtre pendant 8 secondes : rouge pour une panne, jaune pour une lenteur. Elle se met en pause tant que la
             souris est dessus. Chaque notification se marque comme lue, une par une ou toutes ensemble ; cet état est
@@ -489,7 +497,7 @@ const PARAMS = [
             pas de comptes, un mot de passe saisi dans une page serait lisible par tous. Sans <code>SMTP_HOST</code>,
             aucun mail ne part, et les incidents ne sont pas gardés en attente.
           </p>
-          <pre><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
+          <pre class="inline-code" tabindex="0"><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
 SMTP_PORT=465                      # 465 : SSL dès la connexion ; 587 : STARTTLS
 SMTP_USER=notification@exemple.com
 SMTP_PASSWORD=mot-de-passe
@@ -511,6 +519,8 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
             <dt>Ajouter</dt>
             <dd>
               Bouton « Ajouter une URL » sur la page Domaines, ou sur la page d'un domaine pour préremplir son adresse.
+              Seuls l'adresse, le nom, l'icône et la fréquence sont affichés ; méthode, délai, réponse attendue et alertes
+              sont dans « Réglages avancés », dont le résumé donne les valeurs qui s'appliqueront.
               « Tester sans enregistrer » envoie une vraie requête et compare ses phases aux seuils saisis : pratique
               pour choisir des seuils réalistes.
             </dd>
@@ -689,7 +699,7 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
 
 <style scoped>
 .intro { margin: 16px 0 48px; }
-.lead { margin: 12px 0 0; max-width: 60ch; font-size: var(--step-1); }
+.lead { margin: 12px 0 0; max-width: 60ch; font-size: var(--step-1); text-wrap: pretty; }
 
 .doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
 .toc { position: sticky; top: 92px; }
@@ -697,7 +707,8 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
 .toc a { color: var(--ink-2); text-decoration: none; font-size: var(--step--1); }
 .toc a:hover { color: var(--ink); }
 
-.prose { max-width: 72ch; }
+.prose { max-width: 60ch; }
+.prose p, .prose li, .prose dd { text-wrap: pretty; }
 .prose section { scroll-margin-top: 84px; padding-bottom: 40px; margin-bottom: 40px; border-bottom: 1px solid var(--line-soft); }
 .prose section:last-child { border-bottom: 0; }
 .prose h2 { font-size: var(--step-3); font-weight: 700; font-stretch: 80%; letter-spacing: -0.005em; margin-bottom: 16px; }
@@ -739,7 +750,7 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
   border-radius: 10px; font-size: 0.82rem; line-height: 1.6;
 }
 .inline-code code { background: none; border: 0; padding: 0; font-size: inherit; }
-.prose .after { margin-top: 12px; font-size: var(--step--1); color: var(--ink-2); }
+.prose .after { margin-top: 12px; max-width: 64ch; font-size: var(--step--1); color: var(--ink-2); }
 .langs { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); margin: 4px 0 18px; }
 .langs button {
   border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);
@@ -761,11 +772,11 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
   background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
 }
 .copy:hover { color: var(--ink); border-color: var(--ink-2); }
-.note { margin: 18px 0 0; padding: 14px 18px; border-left: 3px solid var(--phase-ttfb); background: var(--surface); border-radius: 0 8px 8px 0; }
+.note { margin: 18px 0 0; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--phase-ttfb) 40%, var(--line)); background: var(--surface); border-radius: 8px; }
 .note p:last-child { margin-bottom: 0; }
 
 @media (max-width: 900px) {
-  .doc { grid-template-columns: 1fr; gap: 24px; }
+  .doc { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .toc { position: static; }
   .toc ul { display: flex; flex-wrap: wrap; gap: 6px 18px; border-left: 0; padding: 0; }
 }

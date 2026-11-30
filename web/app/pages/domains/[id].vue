@@ -122,6 +122,7 @@ const bars = computed<Bars>(() => {
                     <NuxtLink :to="{ path: `/monitors/${u.id}`, query: route.query }" @click.stop>{{ u.name }}</NuxtLink>
                   </div>
                   <div class="path muted"><span class="method">{{ u.method }}</span> {{ pathOf(u.url) }}</div>
+                  <div v-if="u.status === 'down'" class="cause">{{ failureCause(u.last_check) }}</div>
                 </td>
                 <td class="r num" :class="{ 'down-t': u.last_check && !u.last_check.success }">{{ u.last_check?.status_code || '—' }}</td>
                 <td v-for="p in PHASES" :key="p.key" class="r num hide-sm" :class="{ 'deg-t': slow(u, p), 'down-t': stalled(u, p) }"
@@ -162,6 +163,7 @@ const bars = computed<Bars>(() => {
 .uname a { text-decoration: none; }
 .uname a:hover { text-decoration: underline; }
 .path { margin: 2px 0 0 20px; font-size: var(--step--1); overflow-wrap: anywhere; }
+.cause { margin: 4px 0 0 20px; max-width: 46ch; font-size: var(--step--1); color: var(--down); text-wrap: pretty; }
 .method { font-weight: 600; font-stretch: 85%; color: var(--ink-3); }
 .down-t { color: var(--down); }
 .deg-t { color: var(--degraded); }

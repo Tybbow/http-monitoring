@@ -9,6 +9,7 @@ import type { DomainSummary } from '~/utils/types'
 const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown> }>()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
+const MIN_W = 40 // en dessous, les initiales deviennent illisibles : la ruche défile alors de côté
 const SQ3 = Math.sqrt(3)
 
 const box = ref<HTMLElement>()
@@ -43,7 +44,9 @@ function rows(R: number) {
 }
 
 // Taille : tout est proportionnel à la largeur W d'une alvéole. L'hexagone de la ruche a 2·(2,16·R + 1,8)·W de large environ.
-const W = computed(() => Math.max(30, Math.min(MAX_W, Math.floor(width.value / (2.16 * rings.value + 1.8)))))
+const W = computed(() => Math.max(MIN_W, Math.min(MAX_W, Math.floor(width.value / (2.16 * rings.value + 1.8)))))
+// Largeur dessinée : celle de l'écran, ou plus quand les alvéoles ont atteint leur taille minimale.
+const inner = computed(() => Math.max(width.value, Math.ceil((2.16 * rings.value + 1.8) * W.value)))
 const H = computed(() => (W.value * 2) / SQ3)
 const GAP = computed(() => W.value * 0.08)
 const sx = computed(() => W.value + GAP.value)
@@ -53,7 +56,7 @@ const radius = computed(() => apothem.value / (SQ3 / 2)) // distance du centre a
 const height = computed(() => Math.ceil(apothem.value * 2))
 
 const slots = computed(() => {
-  const cx = width.value / 2, cy = apothem.value
+  const cx = inner.value / 2, cy = apothem.value
   return rows(rings.value).map(([q, r], i) => ({ x: cx + sx.value * (q + r / 2), y: cy + sy.value * r, d: sorted.value[i] }))
 })
 const cells = computed(() => slots.value.filter((s): s is typeof s & { d: DomainSummary } => !!s.d))
@@ -61,7 +64,7 @@ const empty = computed(() => slots.value.filter(s => !s.d))
 
 // Grand hexagone (côtés plats en haut et en bas), centré.
 const outline = computed(() => {
-  const cx = width.value / 2, cy = apothem.value, a = radius.value, h = apothem.value
+  const cx = inner.value / 2, cy = apothem.value, a = radius.value, h = apothem.value
   return [[cx - a, cy], [cx - a / 2, cy - h], [cx + a / 2, cy - h], [cx + a, cy], [cx + a / 2, cy + h], [cx - a / 2, cy + h]]
     .map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')
 })
@@ -79,7 +82,7 @@ const active = ref<(typeof cells.value)[number] | null>(null)
 const tip = computed(() => {
   const a = active.value
   if (!a) return null
-  const left = Math.min(Math.max(a.x, TIP_WIDTH / 2), Math.max(width.value - TIP_WIDTH / 2, TIP_WIDTH / 2))
+  const left = Math.min(Math.max(a.x, TIP_WIDTH / 2), Math.max(inner.value - TIP_WIDTH / 2, TIP_WIDTH / 2))
   const below = a.y - H.value / 2 < 200
   return { left, top: below ? a.y + H.value / 2 + 8 : a.y - H.value / 2 - 8, below }
 })
@@ -94,9 +97,10 @@ const tip = computed(() => {
       <li><span class="sw none" aria-hidden="true" />Gris : sans données ou en pause</li>
     </ul>
 
-    <div ref="box" class="hive" :style="{ height: `${height}px`, '--w': `${W}px` }">
+    <div ref="box" class="scroll">
+    <div class="hive" :style="{ width: width ? `${inner}px` : undefined, height: `${height}px`, '--w': `${W}px` }">
       <template v-if="width">
-        <svg class="shape" :width="width" :height="height" aria-hidden="true">
+        <svg class="shape" :width="inner" :height="height" aria-hidden="true">
           <polygon :points="outline" />
         </svg>
         <span
@@ -115,6 +119,7 @@ const tip = computed(() => {
         <DomainTip v-if="tip && active" :d="active.d" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
       </template>
     </div>
+    </div>
   </div>
 </template>
 
@@ -122,12 +127,13 @@ const tip = computed(() => {
 .legend { display: flex; flex-wrap: wrap; gap: 8px 24px; list-style: none; margin: 0 0 16px; padding: 0; font-size: var(--step--1); }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .sw { width: 14px; height: 16px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--c); }
-.sw.good { --c: var(--up-bar); }
+.sw.good { --c: var(--up-cell); }
 .sw.ring-down { --c: var(--down); }
 .sw.ring-deg { --c: var(--degraded); }
 .sw.none { --c: var(--nodata); }
 
-.hive { position: relative; margin: 0 0 24px; }
+.scroll { overflow-x: auto; margin: 0 0 24px; }
+.hive { position: relative; }
 .shape { position: absolute; inset: 0; }
 .shape polygon { fill: #0b0b0b; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; }
 .cell {
@@ -146,7 +152,7 @@ a.cell:focus-visible .ring { background: var(--focus); }
 .abbr { font-family: var(--font-mono); font-weight: 600; font-size: calc(var(--w) * 0.28); letter-spacing: -0.02em; color: var(--on-fill); }
 
 /* Intérieur : la disponibilité du site. */
-.f-good { --fill: var(--up-bar); --on-fill: #04210f; }
+.f-good { --fill: var(--up-cell); --on-fill: #04210f; }
 .f-none { --fill: var(--nodata-soft); --on-fill: var(--ink-2); }
 .f-paused { --fill: var(--surface); --on-fill: var(--ink-3); }
 /* Contour : l'état du domaine. La panne l'emporte sur la lenteur ; sans problème il reste discret.

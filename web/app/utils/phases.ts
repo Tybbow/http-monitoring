@@ -48,3 +48,35 @@ export function phaseText(c: Check, p: Phase): string {
   const v = p.check(c)
   return !c.status_code && v <= 0 ? '—' : fmtMs(v)
 }
+
+/**
+ * Cause lisible d'un échec, pour dire où chercher : l'étape où la requête s'est arrêtée, ou ce que signifie le code
+ * reçu quand toutes les phases ont abouti (le réseau et le chiffrement vont bien, c'est le serveur qui répond mal).
+ */
+export function failureCause(c: Check | null | undefined): string {
+  if (!c) return 'Aucun résultat'
+  const st = stalledPhase(c)
+  if (st) return `${c.error || 'Pas de réponse'}, bloqué à l'étape ${PHASES.find(p => p.key === st)!.label}`
+  const code = c.status_code
+  const byStatus = !c.error || c.error.startsWith('statut')
+  if (code && byStatus) {
+    if (code === 401 || code === 403 || code === 429) {
+      return `Réponse ${code} : le serveur refuse l'accès, souvent un filtrage des robots. DNS, connexion et TLS ont abouti`
+    }
+    if (code >= 500) return `Réponse ${code} : erreur du serveur. DNS, connexion et TLS ont abouti`
+    if (code === 404) return 'Réponse 404 : page introuvable'
+  }
+  return c.error || (code ? `Réponse ${code}` : 'Échec')
+}
+
+/**
+ * URL en échec dont l'incident n'est pas (encore) ouvert : le checker attend N échecs de suite avant d'ouvrir un
+ * incident et d'envoyer le mail. '' quand l'URL n'est pas en panne ou que son incident est ouvert.
+ */
+export function outageStage(m: Monitor): string {
+  if (m.status !== 'down') return ''
+  if (!m.alert_enabled) return 'Alertes désactivées sur cette URL : ni incident ni mail.'
+  const n = Math.max(1, m.failure_threshold)
+  if (m.fail_streak >= n) return ''
+  return `Pas encore d'incident : ${m.fail_streak} échec${m.fail_streak > 1 ? 's' : ''} de suite sur ${n}. L'incident et le mail partent au ${n}e.`
+}

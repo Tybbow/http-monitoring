@@ -32,8 +32,10 @@ const search = computed({
   get: () => (typeof route.query.domaine === 'string' ? route.query.domaine : ''),
   set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined, page: undefined } }) },
 })
-// Tri de la liste : /?tri=p95&ordre=desc (partageable). Par défaut : domaine, croissant. Les valeurs absentes vont toujours en dernier.
-type SortKey = 'domaine' | 'en-ligne' | 'historique' | 'p95' | 'dispo' | 'panne' | 'lente'
+// Tri de la liste : /?tri=p95&ordre=desc (partageable). Les valeurs absentes vont toujours en dernier.
+// Par défaut (« état ») : les domaines en panne, puis lents, puis sans données, puis en ligne, chacun par nom,
+// comme la grille et la ruche : une panne reste en haut de la page 1 au lieu de se perdre dans l'alphabet.
+type SortKey = 'etat' | 'domaine' | 'en-ligne' | 'historique' | 'p95' | 'dispo' | 'panne' | 'lente'
 const COLUMNS: Array<{ key: SortKey, label: string, cls: string }> = [
   { key: 'domaine', label: 'Domaine', cls: '' },
   { key: 'en-ligne', label: 'En ligne', cls: 'r' },
@@ -43,18 +45,18 @@ const COLUMNS: Array<{ key: SortKey, label: string, cls: string }> = [
   { key: 'panne', label: 'En panne', cls: 'r' },
   { key: 'lente', label: 'Lente', cls: 'r' },
 ]
-const sortKey = computed<SortKey>(() => COLUMNS.find(c => c.key === route.query.tri)?.key ?? 'domaine')
+const sortKey = computed<SortKey>(() => COLUMNS.find(c => c.key === route.query.tri)?.key ?? 'etat')
 const sortDir = computed<'asc' | 'desc'>(() => (route.query.ordre === 'desc' ? 'desc' : 'asc'))
 function sortBy(key: SortKey) {
   const dir = key === sortKey.value && sortDir.value === 'asc' ? 'desc' : 'asc' // même colonne : on inverse
-  const isDefault = key === 'domaine' && dir === 'asc'
-  router.replace({ query: { ...route.query, tri: isDefault ? undefined : key, ordre: isDefault || dir === 'asc' ? undefined : dir, page: undefined } })
+  router.replace({ query: { ...route.query, tri: key, ordre: dir === 'asc' ? undefined : dir, page: undefined } })
 }
 const ariaSort = (key: SortKey) => (key !== sortKey.value ? 'none' : sortDir.value === 'asc' ? 'ascending' : 'descending')
 
 // Valeur triée de chaque colonne. « En ligne » : part des URL en ligne (3 / 4 passe avant 1 / 1 en ordre croissant, c'est le plus malade).
 // « Historique » : nombre de tranches de la période où il y a eu une panne ou une lenteur.
 const sortValue: Record<SortKey, (d: DomainSummary) => string | number | null> = {
+  'etat': d => statusRank[d.status],
   'domaine': d => d.name,
   'en-ligne': (d) => { const active = d.monitors - d.counts.paused; return active > 0 ? d.counts.up / active : null },
   'historique': (d) => {

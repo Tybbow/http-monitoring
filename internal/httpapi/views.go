@@ -53,6 +53,12 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 			v.LastCheck = &c
 			v.Violations = m.Violations(c)
 		}
+		for _, c := range rc { // du plus récent au plus ancien : l'incident de panne s'ouvre quand ce nombre atteint le seuil
+			if c.Success {
+				break
+			}
+			v.FailStreak++
+		}
 		v.Status = model.ComputeStatus(m, rc, now)
 		v.Uptime24h, v.P95Total24h = agg[m.ID].Uptime, agg[m.ID].P95
 		if detail && v.LastCheck != nil {

@@ -82,12 +82,13 @@ const hint = computed(() => message.value || props.note || "Adresse d'une image 
       </svg>
       <button type="button" class="btn" :disabled="searching || !canSearch" @click="search">Fetch favicon</button>
     </div>
-    <small class="faint" aria-live="polite">{{ hint }}</small>
+    <small class="faint hint" aria-live="polite">{{ hint }}</small>
   </div>
 </template>
 
 <style scoped>
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
+.hint { font-size: var(--step--1); }
 .row { display: flex; align-items: center; gap: 10px; }
 .row .input { flex: 1; min-width: 0; }
 .row .btn { flex: none; white-space: nowrap; }

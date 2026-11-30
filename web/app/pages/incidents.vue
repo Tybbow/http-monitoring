@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DomainSummary, Incident } from '~/utils/types'
+import type { DomainSummary, Incident, Monitor } from '~/utils/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,7 +21,12 @@ const domainId = computed(() => Number(route.query.domain) || 0)
 const { data, error, refresh } = useApi<Incident[]>('/api/incidents', {
   query: computed(() => ({ status: status.value || undefined, domain_id: domainId.value || undefined, range: range.value })),
 })
-useLive(refresh)
+// URL en échec dont l'incident n'est pas encore ouvert (ou dont les alertes sont coupées) : rouges partout ailleurs,
+// elles doivent apparaître ici aussi, sinon la page dit « rien » au moment où l'on vient vérifier.
+const { data: monitors, refresh: refreshMonitors } = useApi<Monitor[]>('/api/monitors')
+const pending = computed(() => status.value === 'resolved' ? [] : (monitors.value ?? [])
+  .filter(m => outageStage(m) && (!domainId.value || m.domain_id === domainId.value)))
+useLive(refresh, refreshMonitors)
 useHead({ title: 'Incidents · Monitoring' })
 
 function setStatus(v: string) {
@@ -49,6 +54,18 @@ function duration(i: Incident) {
         <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.name }}</option>
       </select>
     </div>
+
+    <section v-if="pending.length" class="pending" aria-labelledby="pending-title">
+      <h2 id="pending-title" class="pending-title">{{ pending.length > 1 ? `${pending.length} URL en échec` : '1 URL en échec' }}, sans incident pour l'instant</h2>
+      <ul>
+        <li v-for="m in pending" :key="m.id">
+          <NuxtLink :to="`/monitors/${m.id}`" class="iname">{{ m.name }}</NuxtLink>
+          <span class="muted small">{{ m.domain }}</span>
+          <span class="down-t small">{{ failureCause(m.last_check) }}</span>
+          <span class="muted small">{{ outageStage(m) }}</span>
+        </li>
+      </ul>
+    </section>
 
     <LoadError v-if="error" :error="error" />
     <LoadingSpinner v-else-if="!data" />
@@ -89,6 +106,10 @@ function duration(i: Incident) {
   border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer;
 }
 .pills button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pending { margin: 0 0 32px; padding: 16px 20px; border: 1px solid color-mix(in srgb, var(--down) 45%, var(--line)); border-radius: var(--radius); background: var(--down-soft); }
+.pending-title { margin: 0 0 12px; font-size: var(--step-0); font-weight: 600; }
+.pending ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.pending li { display: grid; gap: 2px; }
 .iname { font-weight: 600; text-decoration: none; }
 .iname:hover { text-decoration: underline; }
 .small { font-size: var(--step--1); }

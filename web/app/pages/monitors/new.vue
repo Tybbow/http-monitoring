@@ -33,6 +33,31 @@ const payload = () => ({
   ...alertPayload(form.alert),
 })
 
+// Adresse vérifiée à la sortie du champ, pour signaler l'erreur sous le champ plutôt qu'au clic.
+const urlTouched = ref(false)
+const urlError = computed(() => {
+  const v = form.url.trim()
+  if (!urlTouched.value || !v) return ''
+  try {
+    const u = new URL(v)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'L\'adresse doit commencer par http:// ou https://.'
+    if (!u.hostname) return 'Il manque le nom du site après http(s)://.'
+    return ''
+  } catch {
+    return 'Adresse incomplète : écrivez-la en entier, par exemple https://exemple.fr/page.'
+  }
+})
+
+// Réglages avancés repliés : le résumé dit ce qui s'appliquera si on ne les ouvre pas.
+const advanced = ref(false)
+const advancedSummary = computed(() => {
+  const bits = [form.method, `délai ${form.timeout_seconds} s`, form.expected_status ? `code ${form.expected_status}` : 'code 2xx ou 3xx']
+  if (form.expected_body.trim()) bits.push('texte attendu')
+  if (form.follow_redirects) bits.push('redirections suivies')
+  bits.push(form.alert.alert_enabled ? `incident après ${form.alert.failure_threshold} échecs de suite` : 'alertes désactivées')
+  return bits.join(', ')
+})
+
 const error = ref('')
 const testing = ref(false)
 const saving = ref(false)
@@ -84,11 +109,13 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
     <h1 class="headline">Ajouter une URL</h1>
     <p class="muted intro">Le domaine est créé automatiquement. La première vérification a lieu dans les secondes qui suivent.</p>
 
-    <form class="form" @submit.prevent="save">
+    <form class="form" @submit.prevent="save" @invalid.capture="advanced = true">
       <section class="grp">
         <label class="field wide">
           <span>URL à surveiller</span>
-          <input v-model="form.url" type="url" class="input" placeholder="https://exemple.fr/page" required autofocus>
+          <input v-model="form.url" type="url" class="input" placeholder="https://exemple.fr/page" required autofocus
+                 :aria-invalid="urlError ? 'true' : undefined" aria-describedby="url-error" @blur="urlTouched = true">
+          <span id="url-error" class="field-err" aria-live="polite">{{ urlError }}</span>
         </label>
         <label class="field wide">
           <span>Nom (facultatif)</span>
@@ -96,42 +123,54 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         </label>
         <IconField v-model="form.icon_url" v-model:found="form.icon_found" :page-url="form.url" auto class="wide" />
         <label class="field">
-          <span>Méthode</span>
-          <select v-model="form.method" class="input">
-            <option v-for="m in METHODS" :key="m">{{ m }}</option>
-          </select>
-        </label>
-        <label class="field">
           <span>Fréquence</span>
           <select v-model.number="form.interval_seconds" class="input">
             <option v-for="i in intervalChoices()" :key="i.value" :value="i.value">{{ i.label }}</option>
           </select>
         </label>
-        <label class="field">
-          <span>Délai maximum (s)</span>
-          <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
-        </label>
       </section>
 
-      <section class="grp">
-        <h2 class="section-title wide">Réponse attendue</h2>
-        <label class="field">
-          <span>Code HTTP</span>
-          <input v-model="form.expected_status" type="number" min="100" max="599" class="input" placeholder="2xx ou 3xx">
-        </label>
-        <label class="field wide">
-          <span>Texte présent dans la réponse</span>
-          <input v-model="form.expected_body" type="text" class="input" placeholder="Aucun">
-        </label>
-        <label class="check wide">
-          <input v-model="form.follow_redirects" type="checkbox"> Suivre les redirections
-        </label>
-      </section>
+      <details class="advanced" :open="advanced" @toggle="advanced = ($event.target as HTMLDetailsElement).open">
+        <summary>
+          <span class="adv-title">Réglages avancés</span>
+          <span class="adv-sum muted">{{ advancedSummary }}</span>
+        </summary>
+        <div class="adv-body">
+          <section class="grp">
+            <h2 class="section-title wide">Requête</h2>
+            <label class="field">
+              <span>Méthode</span>
+              <select v-model="form.method" class="input">
+                <option v-for="m in METHODS" :key="m">{{ m }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Délai maximum (s)</span>
+              <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
+            </label>
+          </section>
 
-      <section class="grp one">
-        <h2 class="section-title">Alertes</h2>
-        <AlertFields :form="form.alert" />
-      </section>
+          <section class="grp">
+            <h2 class="section-title wide">Réponse attendue</h2>
+            <label class="field">
+              <span>Code HTTP</span>
+              <input v-model="form.expected_status" type="number" min="100" max="599" class="input" placeholder="2xx ou 3xx">
+            </label>
+            <label class="field wide">
+              <span>Texte présent dans la réponse</span>
+              <input v-model="form.expected_body" type="text" class="input" placeholder="Aucun">
+            </label>
+            <label class="check wide">
+              <input v-model="form.follow_redirects" type="checkbox"> Suivre les redirections
+            </label>
+          </section>
+
+          <section class="grp one">
+            <h2 class="section-title">Alertes</h2>
+            <AlertFields :form="form.alert" />
+          </section>
+        </div>
+      </details>
 
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
@@ -169,6 +208,21 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 .wide { grid-column: 1 / -1; }
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
 .check { display: flex; align-items: center; gap: 8px; }
+.field-err { min-height: 0; color: var(--down); font-weight: 600; }
+.field-err:empty { display: none; }
+.input[aria-invalid='true'] { border-color: var(--down); }
+.advanced { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.advanced summary { display: grid; gap: 2px; padding: 14px 18px 14px 40px; cursor: pointer; list-style: none; position: relative; }
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced summary::before {
+  content: ''; position: absolute; left: 18px; top: 20px; width: 7px; height: 7px;
+  border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform 150ms;
+}
+.advanced[open] summary::before { transform: rotate(45deg); }
+.advanced summary:hover .adv-title { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.adv-title { font-weight: 600; color: var(--ink); }
+.adv-sum { font-size: var(--step--1); }
+.adv-body { display: grid; gap: 40px; padding: 8px 18px 24px; border-top: 1px solid var(--line-soft); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .err { margin: 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
 .result { margin-top: 48px; max-width: 760px; }

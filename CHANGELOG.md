@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.1 (30 novembre 2026)
+
+- Liste des domaines : par défaut, les domaines en panne, puis lents, puis sans données passent en tête, comme dans la grille et la ruche ; une panne ne se perd plus en page 4. Le tri par nom reste disponible sur l'en-tête « Domaine ». Dans la barre de gauche, « en panne » et « lentes » mènent à cette liste.
+- URL en échec avant l'ouverture de l'incident : la page de l'URL, la fenêtre « En panne » et la page Incidents disent « Pas encore d'incident : 1 échec de suite sur 3 ». L'API renvoie `fail_streak` pour chaque URL.
+- Cause d'une panne écrite en clair (page de l'URL, page du domaine, fenêtre « En panne », Incidents) : l'étape où la requête s'est arrêtée, ou le sens du code reçu quand toutes les phases ont abouti (« Réponse 403 : le serveur refuse l'accès, souvent un filtrage des robots »).
+- Barres d'historique « tout va bien » en vert plus sombre : le rouge et l'ambre ressortent. La ruche garde son vert vif.
+- Ajouter une URL : méthode, délai, réponse attendue et alertes passent dans « Réglages avancés », replié, dont le résumé donne les valeurs qui s'appliqueront. L'adresse est vérifiée à la sortie du champ, avec le message sous le champ.
+- Polices hébergées avec l'application : plus aucun appel à Google Fonts (utile sur un réseau sans Internet).
+- Documentation sur téléphone : la page ne défile plus de côté (le bloc `.env` de la section mails n'avait pas le style des autres blocs de code). Paragraphes plus étroits, encadré sans barre latérale.
+- Ruche sur téléphone : alvéoles de 40 px au moins (initiales lisibles) ; la ruche défile de côté si besoin.
+- Page d'une URL : un peu plus d'espace entre le titre « Latence par phase » et ses boutons.
+- README (français et anglais) : captures refaites (liste, ruche, favicons, page d'un domaine, page d'une URL), section « Alertes par mail » (mise en route avec OVH), `shm_size` corrigé à `1024mb`.
+- Accessibilité : chiffre de la cloche noir sur rouge (contraste 7:1 au lieu de 3:1), bleu de la phase DNS éclairci (3:1 sur le noir), texte d'aide du champ Icône à 13 px, titre « État global » qui ne précède plus le titre de la page.
+
 ## 1.4.0 (29 novembre 2026)
 
 - Alertes de panne par mail. Un mail part à l'ouverture d'une panne, puis à son retour ; les lenteurs n'envoient rien. Un seul mail par abonné et par passage (toutes les 30 s), regroupé par domaine. Pour chaque URL : début de la panne, cause, étape où la requête s'est arrêtée (« bloqué à l'étape TLS »), durée de chaque phase et lien vers la page. Quand au moins 5 domaines et la moitié des domaines suivis tombent ensemble, le mail annonce une panne générale probable côté surveillance.

@@ -20,7 +20,8 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
   - server response time (TTFB, up to the first byte);
   - data download time.
 
-  It also records the HTTP status code, response size, IP address reached, DNS server used and certificate expiry date.
+  It also records the HTTP status code, response size, IP address reached, DNS server used and certificate expiry date. When the URL redirects, each phase adds up every step of the redirect, so the phases always add up to the total time.
+- **Alerting.** Anyone can subscribe by email to outages of the domains they care about, right from the domain's page.
 - **Readable.** URLs are grouped by domain, with four views: list, grid, honeycomb and favicons.
 - **Lightweight.** A Go checker and API, PostgreSQL, a Nuxt interface. Everything starts with Docker Compose.
 
@@ -40,9 +41,13 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - "Favicons" view: one large rectangle with the icon of every site. The favicon is looked up automatically when a URL is added (the sharpest one is kept) and can also be entered by hand.
 - Duplicate detection (`www.` included).
 
-| Honeycomb | URL page |
+| Honeycomb | Favicons |
 |---|---|
-| ![Honeycomb view](docs/captures/ruche.png) | ![URL detail](docs/captures/url.png) |
+| ![Honeycomb view](docs/captures/ruche.png) | ![Favicons view](docs/captures/favicons.png) |
+
+| Domain page | URL page |
+|---|---|
+| ![Domain page, with email alert subscription](docs/captures/domaine.png) | ![URL detail, raw data](docs/captures/url.png) |
 
 ## Quick start
 
@@ -79,6 +84,30 @@ Settings live in the `.env` file:
 | `PUBLIC_URL` | `http://localhost:3000` | Interface address, used for links in emails. |
 | `MAIL_TZ` | `Europe/Paris` | Time zone of the times written in emails. |
 
+## Email alerts
+
+Alerts are sent from an ordinary mailbox. The mail server is configured in `.env` only: the interface has no accounts, so a password typed into a page would be readable by everyone.
+
+1. Create a sending mailbox, for example `notification@example.com`.
+2. Add it to `.env` (OVH example):
+
+   ```sh
+   SMTP_HOST=ssl0.ovh.net
+   SMTP_PORT=465
+   SMTP_USER=notification@example.com
+   SMTP_PASSWORD=mailbox-password
+   SMTP_FROM="Monitoring <notification@example.com>"
+   PUBLIC_URL=https://monitoring.example.com
+   ```
+
+   `PUBLIC_URL` is the address recipients use to open the interface; it is used for the links in emails.
+3. Restart the API and the checker: `docker compose up -d api checker`.
+4. Open **Paramètres** (Settings, the gear icon at the top right) and send a test email.
+
+From then on, anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. The Settings page lists subscribers and can subscribe an address to every domain.
+
+To keep emails out of spam folders, make sure the sender's domain publishes an SPF record and signs its mail with DKIM.
+
 ## PostgreSQL tuning
 
 PostgreSQL ignores the memory given to its container: left alone, it keeps its defaults (128 MB of cache), even on a large machine. Here, the [`db/tune.sh`](db/tune.sh) script reads the container's memory at startup and derives the settings from it.
@@ -94,7 +123,7 @@ The value feeds `mem_limit` of the `db` service in `docker-compose.yml`:
 ```yaml
 db:
   mem_limit: ${DB_MEMORY:-1g}
-  shm_size: 256mb
+  shm_size: 1024mb
 ```
 
 Settings derived from that memory:
@@ -123,12 +152,14 @@ The logs show a line like `tune.sh : 1024 Mo -> shared_buffers=256MB …`. Incre
 browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreSQL 17
                                                          ▲
                                    checker (Go) ─────────┘
-                                   polls the URLs and stores the measurements
+                                   polls the URLs, stores the measurements
+                                   and sends email alerts
 ```
 
-- `cmd/checker`: schedules and runs the requests.
+- `cmd/checker`: schedules and runs the requests, opens incidents and sends alerts.
 - `cmd/api`: JSON API read by the interface.
 - `internal/probe`: the phase-by-phase measurement (`net/http` + `httptrace`).
+- `internal/mail`: email sending (SMTP, TLS or STARTTLS).
 - `web/`: the Nuxt 4 interface.
 
 ## Limitations of this version

@@ -52,6 +52,7 @@ export interface Monitor {
   status: Status
   violations: string[]
   status_since: string | null
+  fail_streak: number // échecs consécutifs (au plus 20) ; l'incident de panne s'ouvre au seuil failure_threshold
   uptime_24h: number | null
   p95_total_24h: number | null
 }

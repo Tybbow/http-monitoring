@@ -18,7 +18,8 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
   - le temps de réponse du serveur (TTFB, jusqu'au premier octet) ;
   - le temps de téléchargement des données.
 
-  S'y ajoutent le code HTTP, la taille de la réponse, l'adresse IP contactée, le serveur DNS utilisé et la date d'expiration du certificat.
+  S'y ajoutent le code HTTP, la taille de la réponse, l'adresse IP contactée, le serveur DNS utilisé et la date d'expiration du certificat. Quand l'URL redirige, chaque phase additionne toutes les étapes de la redirection : la somme des phases fait toujours le temps total.
+- **Alerté.** Chacun s'abonne par mail aux pannes des domaines qui le concernent, directement depuis la page du domaine.
 - **Lisible.** Les URL sont regroupées par domaine, avec quatre affichages : liste, grille, ruche et favicons.
 - **Léger.** Un checker et une API en Go, PostgreSQL, une interface Nuxt. Le tout démarre avec Docker Compose.
 
@@ -38,9 +39,13 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Détection des doublons (`www.` compris).
 - Vue « Favicons » : un grand rectangle avec l'icône de chaque site. Le favicon est cherché automatiquement à l'ajout d'une URL (le plus net est gardé) et peut être saisi à la main.
 
-| Ruche | Page d'une URL |
+| Ruche | Favicons |
 |---|---|
-| ![Vue ruche](docs/captures/ruche.png) | ![Détail d'une URL](docs/captures/url.png) |
+| ![Vue ruche](docs/captures/ruche.png) | ![Vue favicons](docs/captures/favicons.png) |
+
+| Page d'un domaine | Page d'une URL |
+|---|---|
+| ![Page d'un domaine, avec l'abonnement aux alertes par mail](docs/captures/domaine.png) | ![Détail d'une URL, données brutes](docs/captures/url.png) |
 
 ## Démarrage rapide
 
@@ -77,6 +82,30 @@ Les réglages se font dans le fichier `.env` :
 | `PUBLIC_URL` | `http://localhost:3000` | Adresse de l'interface, pour les liens des mails. |
 | `MAIL_TZ` | `Europe/Paris` | Fuseau horaire des heures écrites dans les mails. |
 
+## Alertes par mail
+
+Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle uniquement dans `.env` : l'interface n'a pas de comptes, un mot de passe saisi dans une page serait lisible par tous.
+
+1. Créez une boîte d'envoi, par exemple `notification@exemple.com`.
+2. Renseignez-la dans `.env` (exemple avec OVH) :
+
+   ```sh
+   SMTP_HOST=ssl0.ovh.net
+   SMTP_PORT=465
+   SMTP_USER=notification@exemple.com
+   SMTP_PASSWORD=mot-de-passe-de-la-boite
+   SMTP_FROM="Monitoring <notification@exemple.com>"
+   PUBLIC_URL=https://monitoring.exemple.com
+   ```
+
+   `PUBLIC_URL` est l'adresse à laquelle les destinataires ouvrent l'interface : elle sert aux liens des mails.
+3. Relancez l'API et le checker : `docker compose up -d api checker`.
+4. Ouvrez **Paramètres** (roue crantée en haut à droite) et envoyez un mail de test.
+
+Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Paramètres liste les abonnés et permet d'abonner une adresse à tous les domaines.
+
+Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
+
 ## Optimisation de PostgreSQL
 
 PostgreSQL ne tient pas compte de la mémoire accordée à son conteneur : sans réglage, il garde ses valeurs par défaut (128 Mo de cache), même sur une grosse machine. Ici, le script [`db/tune.sh`](db/tune.sh) lit la mémoire du conteneur au démarrage et en déduit les réglages.
@@ -92,7 +121,7 @@ La valeur alimente `mem_limit` du service `db` dans `docker-compose.yml` :
 ```yaml
 db:
   mem_limit: ${DB_MEMORY:-1g}
-  shm_size: 256mb
+  shm_size: 1024mb
 ```
 
 Réglages calculés à partir de cette mémoire :
@@ -121,12 +150,14 @@ Les journaux affichent une ligne de la forme `tune.sh : 1024 Mo -> shared_buffer
 navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreSQL 17
                                                             ▲
                                       checker (Go) ─────────┘
-                                      interroge les URL et enregistre les mesures
+                                      interroge les URL, enregistre les mesures
+                                      et envoie les alertes par mail
 ```
 
-- `cmd/checker` : planifie et exécute les requêtes.
+- `cmd/checker` : planifie et exécute les requêtes, ouvre les incidents et envoie les alertes.
 - `cmd/api` : API JSON lue par l'interface.
 - `internal/probe` : la mesure phase par phase (`net/http` + `httptrace`).
+- `internal/mail` : l'envoi des mails (SMTP, SSL ou STARTTLS).
 - `web/` : l'interface Nuxt 4.
 
 ## Limites de cette version

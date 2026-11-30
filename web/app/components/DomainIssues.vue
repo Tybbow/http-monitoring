@@ -48,11 +48,6 @@ function slowPhases(m: Monitor) {
       : { label: 'Temps total', value: c.total_ms, limit: m.max_total_ms }
   })
 }
-function reason(m: Monitor) {
-  const c = m.last_check
-  if (!c) return 'Aucun résultat'
-  return c.error || (c.status_code ? `Code ${c.status_code}` : 'Échec')
-}
 </script>
 
 <template>
@@ -71,8 +66,9 @@ function reason(m: Monitor) {
               <strong>{{ m.name }}</strong>
               <span class="url">{{ readableUrl(m.url) }}</span>
               <template v-if="kind === 'down'">
-                <span class="t-down">{{ reason(m) }}</span>
+                <span class="t-down">{{ failureCause(m.last_check) }}</span>
                 <span class="muted">En panne depuis {{ fmtDuration(m.status_since ?? m.last_check?.checked_at, now) }}. Dispo. 24 h : {{ fmtPct(m.uptime_24h) }}</span>
+                <span v-if="outageStage(m)" class="muted">{{ outageStage(m) }}</span>
               </template>
               <template v-else>
                 <span v-for="s in slowPhases(m)" :key="s.label" class="t-degraded">

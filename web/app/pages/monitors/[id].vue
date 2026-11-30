@@ -58,7 +58,7 @@ const sentence = computed(() => {
 })
 const detail = computed(() => {
   const x = m.value
-  if (x?.status === 'down' && x.last_check?.error) return x.last_check.error
+  if (x?.status === 'down') return `${failureCause(x.last_check)}.`
   if (x?.status === 'nodata' && x.last_check) return `Le checker devait passer toutes les ${x.interval_seconds} s : vérifiez qu'il tourne.`
   return ''
 })
@@ -317,6 +317,7 @@ const nextPoll = computed(() => {
           <div>
             <p class="sentence">{{ sentence }}</p>
             <p v-if="detail" class="detail">{{ detail }}</p>
+            <p v-if="outageStage(m)" class="stage">{{ outageStage(m) }}</p>
           </div>
         </div>
       </header>
@@ -541,11 +542,12 @@ const nextPoll = computed(() => {
 .head.degraded .state { box-shadow: 0 -8px 16px -12px var(--degraded); }
 .sentence { margin: 0; font-family: var(--font-mono); font-size: var(--step-2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 .detail { margin: 6px 0 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
+.stage { margin: 6px 0 0; color: var(--ink-2); font-size: var(--step--1); }
 .metrics { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 20px 24px; margin: 0 0 8px; }
 .block { margin-top: 48px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 4px; }
 .hint { margin: 4px 0 16px; font-size: var(--step--1); }
-.chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin: 4px 0 12px; }
+.chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin: 12px 0 12px; }
 .pickers { display: flex; gap: 6px; }
 .picker { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); }
 .picker button {
