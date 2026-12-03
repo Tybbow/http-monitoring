@@ -4,17 +4,28 @@ import type { Phase } from '~/utils/phases'
 import type { Bars } from '~/components/MultiLineChart.vue'
 
 const route = useRoute()
+const { home } = useSite()
 // Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
 const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
 const { range, label: rangeLabel } = useRange()
 const { now } = useLiveState()
 
-const { data: domain, error, refresh: r1 } = useApi<DomainDetail>(() => `/api/domains/${id.value}`)
+// Rendu sur le serveur : le titre, le titre principal et le texte de la page sont dans le HTML que lisent les moteurs de recherche.
+const { data: domain, error, refresh: r1 } = useApi<DomainDetail>(() => `/api/domains/${id.value}`, { server: true })
 const { data: series, refresh: r2 } = useApi<Series[]>(() => `/api/domains/${id.value}/series`, {
   query: computed(() => ({ range: range.value, points: 48 })),
 })
 useLive(r1, r2)
-useHead({ title: computed(() => domain.value ? `${domain.value.name} · Monitoring` : 'Monitoring') })
+useSeoPage({
+  title: () => (domain.value ? `${domain.value.name} : disponibilité et état · ntwrkperf` : 'ntwrkperf'),
+  description: () => {
+    const d = domain.value
+    if (!d) return ''
+    const up = d.uptime_24h != null ? ` Disponibilité sur 24 h : ${fmtPct(d.uptime_24h)}.` : ''
+    return `Monitoring pour ${d.name} : ${plural(d.monitors, 'URL', 'URL')}, temps de réponse par phase et incidents.${up}`
+  },
+  path: () => `/domains/${id.value}`,
+})
 
 const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s])))
 // Temps d'une phase pour la dernière requête. Sans réponse HTTP (délai dépassé…), on garde les phases atteintes :
@@ -29,13 +40,45 @@ const slow = (u: Monitor, p: Phase) => {
   return !!c && c.status_code > 0 && lim != null && p.check(c) > lim
 }
 
-// Adresse proposée pour « Ajouter une URL » : l'hôte réellement surveillé (avec ou sans www), pas le nom du domaine.
-const newUrlStart = computed(() => {
-  const first = domain.value?.urls[0]?.url
-  try { return first ? `${new URL(first).origin}/` : `https://${domain.value?.name}/` } catch { return `https://${domain.value?.name}/` }
-})
 const certDays = computed(() => daysUntil(domain.value?.tls_expiry, now.value))
 // Une ligne par information.
+// Résumé rédigé à partir des mesures : un texte propre à chaque domaine, lisible par les moteurs de recherche.
+const every = (s: number) => (s === 60 ? 'chaque minute' : s === 3600 ? 'chaque heure' : s % 3600 === 0 ? `toutes les ${s / 3600} h` : s % 60 === 0 ? `toutes les ${s / 60} min` : `toutes les ${s} s`)
+const summary = computed(() => {
+  const d = domain.value
+  if (!d || !d.urls.length) return []
+  const names = d.urls.map(u => u.name)
+  const shown = names.length > 6 ? `${names.slice(0, 6).join(', ')}…` : names.join(', ')
+  const fastest = Math.min(...d.urls.map(u => u.interval_seconds))
+  const out = [`${d.name} est surveillé à travers ${plural(d.monitors, 'URL', 'URL')} (${shown}), la plus suivie étant vérifiée ${every(fastest)}.`]
+
+  const down = d.urls.filter(u => u.status === 'down'), slow = d.urls.filter(u => u.status === 'degraded')
+  const paused = d.urls.filter(u => u.status === 'paused').length
+  let state = down.length
+    ? `En ce moment, ${plural(down.length, 'URL est en panne', 'URL sont en panne')} : ${down.map(u => u.name).join(', ')}.`
+    : slow.length
+      ? `En ce moment, ${plural(slow.length, 'URL répond lentement', 'URL répondent lentement')} : ${slow.map(u => u.name).join(', ')}.`
+      : d.counts.up ? 'En ce moment, toutes ses URL actives répondent normalement.' : 'Aucune mesure récente pour l\'instant.'
+  if (paused) state += ` ${plural(paused, 'URL est en pause', 'URL sont en pause')}.`
+  state += d.open_incidents ? ` ${plural(d.open_incidents, 'incident est ouvert', 'incidents sont ouverts')}.` : ' Aucun incident n\'est ouvert.'
+  out.push(state)
+
+  const facts: string[] = []
+  if (d.uptime_24h != null) {
+    facts.push(d.uptime_source === 'home'
+      ? `Sur les dernières 24 heures, sa page d'accueil a été disponible ${fmtPct(d.uptime_24h)} du temps`
+      : `Sur les dernières 24 heures, ses URL ont été disponibles ${fmtPct(d.uptime_24h)} du temps en moyenne`)
+  }
+  if (d.p95_total_24h != null) facts.push(`95 % des requêtes ont reçu leur réponse en moins de ${fmtMs(d.p95_total_24h)}`)
+  let perf = facts.length ? `${facts.join(', et ')}.` : ''
+  if (certDays.value != null) perf += `${perf ? ' ' : ''}Son certificat TLS expire dans ${plural(certDays.value, 'jour', 'jours')}.`
+  if (perf) out.push(perf)
+
+  out.push('Chaque requête est découpée en cinq phases : DNS, connexion TCP, TLS, attente du serveur (TTFB) et téléchargement. '
+    + 'Le tableau ci-dessus montre où chaque URL passe son temps et, quand une requête échoue, l\'étape où elle s\'est arrêtée.')
+  return out.map(fr)
+})
+
 const sublines = computed(() => {
   const d = domain.value
   if (!d) return []
@@ -43,7 +86,7 @@ const sublines = computed(() => {
   if (d.uptime_24h != null) {
     lines.push(d.uptime_source === 'home'
       ? `Disponibilité du site sur 24 h : ${fmtPct(d.uptime_24h)} (page d'accueil)`
-      : `Disponibilité du site sur 24 h : ${fmtPct(d.uptime_24h)} (aucune page d'accueil surveillée, moyenne des URL)`)
+      : `Disponibilité du site sur 24 h : ${fmtPct(d.uptime_24h)} (aucune page d'accueil définie, moyenne des URL)`)
     if (d.uptime_source === 'home' && d.uptime_urls_24h != null) lines.push(`Disponibilité moyenne des URL sur 24 h : ${fmtPct(d.uptime_urls_24h)}`)
   }
   if (certDays.value != null) lines.push(`Certificat valable ${certDays.value} j.`)
@@ -81,7 +124,7 @@ const bars = computed<Bars>(() => {
     <LoadingSpinner v-else-if="!domain" />
     <template v-else>
       <nav class="crumbs" aria-label="Fil d'Ariane">
-        <NuxtLink :to="{ path: '/', query: route.query }">Domaines</NuxtLink>
+        <NuxtLink :to="{ path: home, query: route.query }">Domaines</NuxtLink>
       </nav>
       <header class="hero">
         <StatusDot :status="domain.status" size="md" class="hero-dot" />
@@ -96,7 +139,6 @@ const bars = computed<Bars>(() => {
       <section class="block">
         <div class="block-head">
           <h2 class="section-title">URL surveillées</h2>
-          <NuxtLink :to="{ path: '/monitors/new', query: { url: newUrlStart, ...(route.query.range ? { range: route.query.range } : {}) } }" class="btn">Ajouter une URL</NuxtLink>
         </div>
         <div class="table-scroll">
           <table class="grid-table urls">
@@ -145,6 +187,15 @@ const bars = computed<Bars>(() => {
         </div>
         <MultiLineChart :lines="lines" :bars="bars" />
       </section>
+
+      <section v-if="summary.length" class="block summary">
+        <h2 class="section-title">Surveillance de {{ domain.name }}</h2>
+        <p v-for="(t, i) in summary" :key="i">{{ t }}</p>
+        <p>
+          Les mesures et les seuils sont expliqués dans la <NuxtLink to="/documentation">documentation</NuxtLink>.
+          Pour être prévenu par mail d'une panne, abonnez-vous en haut de cette page.
+        </p>
+      </section>
     </template>
   </div>
 </template>
@@ -157,6 +208,8 @@ const bars = computed<Bars>(() => {
 .hero-dot { align-self: center; transform: none; } /* le titre porte l'icône : on centre la pastille sur la ligne */
 .subscribe { grid-column: 2; margin-top: 20px; }
 .block { margin-top: 48px; }
+.summary p { margin: 12px 0 0; max-width: 75ch; color: var(--ink-2); text-wrap: pretty; }
+.summary h2 { margin-bottom: 4px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 16px; }
 .table-scroll { overflow-x: auto; }
 .uname { display: flex; align-items: center; gap: 10px; font-weight: 600; }

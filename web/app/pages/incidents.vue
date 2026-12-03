@@ -27,7 +27,11 @@ const { data: monitors, refresh: refreshMonitors } = useApi<Monitor[]>('/api/mon
 const pending = computed(() => status.value === 'resolved' ? [] : (monitors.value ?? [])
   .filter(m => outageStage(m) && (!domainId.value || m.domain_id === domainId.value)))
 useLive(refresh, refreshMonitors)
-useHead({ title: 'Incidents · Monitoring' })
+useSeoPage({
+  title: 'Incidents : pannes et lenteurs en cours · ntwrkperf',
+  description: 'Pannes et lenteurs des sites surveillés, en cours ou résolues : durée, étape en cause et code reçu.',
+  path: '/incidents',
+})
 
 function setStatus(v: string) {
   router.replace({ query: { ...route.query, status: v === 'open' ? undefined : v || 'all' } })

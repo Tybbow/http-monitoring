@@ -43,7 +43,9 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       DNS_SERVER: ${DNS_SERVER:-cloudflare}   # le même que le checker, pour le bouton « Tester »
     ports:
-      - "${API_PORT:-8080}:8080"
+      # Local uniquement : l'interface (service web) joint l'API par le réseau Docker, et les scripts passent par le
+      # port de l'interface avec la clé d'API (en-tête X-API-Key). Pour ouvrir ce port : API_HOST=0.0.0.0.
+      - "${API_HOST:-127.0.0.1}:${API_PORT:-8080}:8080"
 
   checker:
     build: { context: ., target: checker }
@@ -65,8 +67,13 @@ services:
       # La clé reste côté serveur Nuxt : le navigateur ne la voit jamais.
       NUXT_API_BASE: http://api:8080
       NUXT_API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
+      # Espace d'administration : adresse secrète (https://…/<ADMIN_PATH>) et mot de passe de 12 caractères au moins.
+      NUXT_ADMIN_PATH: ${ADMIN_PATH:?Définir ADMIN_PATH dans le fichier .env (adresse secrète de l'espace d'administration)}
+      NUXT_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Définir ADMIN_PASSWORD dans le fichier .env (12 caractères au moins)}
+      NUXT_PUBLIC_SITE_URL: ${PUBLIC_URL:-http://localhost:3000}   # balises SEO, robots.txt et sitemap.xml
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      # Derrière un serveur HTTPS placé sur la même machine : WEB_HOST=127.0.0.1 (voir « Mettre en ligne » du README).
+      - "${WEB_HOST:-0.0.0.0}:${WEB_PORT:-3000}:3000"
 
 volumes:
   pgdata:

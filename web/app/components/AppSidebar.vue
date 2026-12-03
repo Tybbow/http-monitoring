@@ -7,7 +7,8 @@ const { data: o, refresh } = useApi<Overview>('/api/overview')
 watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation de la page affichée
 // Les compteurs de problèmes mènent à la liste, triée par état : les domaines concernés sont en tête.
 const route = useRoute()
-const toList = computed(() => ({ path: '/', query: { vue: 'liste', ...(route.query.range ? { range: route.query.range } : {}) } }))
+const { home } = useSite()
+const toList = computed(() => ({ path: home.value, query: { vue: 'liste', ...(route.query.range ? { range: route.query.range } : {}) } }))
 </script>
 
 <template>

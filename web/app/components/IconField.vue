@@ -4,6 +4,7 @@
 // Rien trouvé : le champ reste comme il était. `found` dit que l'adresse vient de la recherche (et non d'une saisie) :
 // à l'enregistrement, le serveur refait alors lui-même la recherche, et l'icône reste « trouvée sur le site ».
 const props = defineProps<{ pageUrl: string; auto?: boolean; stored?: string; note?: string }>()
+const { api } = useAdmin() // la recherche d'icône est une action de l'administration
 const address = defineModel<string>({ default: '' })
 const found = defineModel<boolean>('found', { default: false })
 
@@ -29,7 +30,7 @@ async function search() {
   searching.value = true
   message.value = ''
   try {
-    const r = await $fetch<{ icon_url: string; preview: string }>('/api/favicon', { method: 'POST', body: { url: props.pageUrl.trim() } })
+    const r = await api<{ icon_url: string; preview: string }>('favicon', { method: 'POST', body: { url: props.pageUrl.trim() } })
     if (mine !== token) return
     lastOrigin = origin
     if (r.icon_url) {
@@ -57,7 +58,7 @@ watch(() => props.pageUrl, (u) => {
     const origin = originOf(u)
     if (origin && origin !== lastOrigin && (!address.value || found.value)) search()
   }, 800)
-}, { immediate: true }) // une URL déjà remplie à l'ouverture (bouton « Ajouter une URL » d'un domaine) lance aussi la recherche
+}, { immediate: true }) // une URL déjà remplie à l'ouverture (adresse proposée à l'ouverture du formulaire) lance aussi la recherche
 onBeforeUnmount(() => { clearTimeout(timer); token++ })
 
 function typed() { found.value = false; preview.value = ''; message.value = '' }

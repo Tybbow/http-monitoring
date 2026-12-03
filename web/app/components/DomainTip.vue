@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Infobulle d'un domaine, commune aux vues Ruche et Favicons : nom, état et chiffres du domaine.
 // Le parent la place (style left/top, classe `below` quand elle s'ouvre sous l'élément survolé).
-import type { DomainSummary } from '~/utils/types'
+import type { DomainSummary, Series } from '~/utils/types'
 
-const props = defineProps<{ d: DomainSummary }>()
+const props = defineProps<{ d: DomainSummary; series?: Series }>()
+const { label: rangeLabel } = useRange()
 const { now } = useLiveState()
 const certDays = computed(() => daysUntil(props.d.tls_expiry, now.value))
 </script>
@@ -19,7 +20,11 @@ const certDays = computed(() => daysUntil(props.d.tls_expiry, now.value))
       <dt>p95 (24 h)</dt><dd class="num">{{ fmtMs(d.p95_total_24h) }}</dd>
       <template v-if="certDays != null"><dt>Certificat</dt><dd class="num">{{ certDays }} j</dd></template>
     </dl>
-    <p v-if="d.uptime_source === 'urls'" class="tip-note muted">Aucune page d'accueil surveillée : moyenne des URL.</p>
+    <div v-if="series" class="tip-hist">
+      <span class="muted cap">Historique ({{ rangeLabel }})</span>
+      <HistoryStrip :buckets="series.buckets" :height="18" fit />
+    </div>
+    <p v-if="d.uptime_source === 'urls'" class="tip-note muted">Aucune page d'accueil définie : moyenne des URL.</p>
   </div>
 </template>
 
@@ -35,5 +40,8 @@ const certDays = computed(() => daysUntil(props.d.tls_expiry, now.value))
 .tip dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 0; }
 .tip dt { color: var(--ink-2); font-size: var(--step--1); }
 .tip dd { margin: 0; text-align: right; }
+/* Même écart que entre les lignes de chiffres (4 px). */
+.tip-hist { display: grid; gap: 4px; margin-top: 4px; }
+.cap { font-size: var(--step--1); }
 .tip-note { margin: 8px 0 0; font-size: var(--step--1); }
 </style>

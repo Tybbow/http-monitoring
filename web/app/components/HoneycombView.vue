@@ -4,9 +4,9 @@
 // là où commence la lecture ; les places libres restent en bas.
 // Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
-import type { DomainSummary } from '~/utils/types'
+import type { DomainSummary, Series } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown> }>()
+const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown>; series?: Map<number, Series> }>()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
 const MIN_W = 40 // en dessous, les initiales deviennent illisibles : la ruche défile alors de côté
@@ -48,6 +48,9 @@ const W = computed(() => Math.max(MIN_W, Math.min(MAX_W, Math.floor(width.value 
 // Largeur dessinée : celle de l'écran, ou plus quand les alvéoles ont atteint leur taille minimale.
 const inner = computed(() => Math.max(width.value, Math.ceil((2.16 * rings.value + 1.8) * W.value)))
 const H = computed(() => (W.value * 2) / SQ3)
+// Disponibilité sur 24 h sous les lettres : lisible à partir de 48 px de large (en dessous, elle reste dans l'infobulle).
+const showPct = computed(() => W.value >= 48)
+const pct = (d: DomainSummary) => fmtPct(d.uptime_24h).replace(/\s/g, '')
 const GAP = computed(() => W.value * 0.08)
 const sx = computed(() => W.value + GAP.value)
 const sy = computed(() => H.value * 0.75 + GAP.value * (SQ3 / 2))
@@ -83,7 +86,7 @@ const tip = computed(() => {
   const a = active.value
   if (!a) return null
   const left = Math.min(Math.max(a.x, TIP_WIDTH / 2), Math.max(inner.value - TIP_WIDTH / 2, TIP_WIDTH / 2))
-  const below = a.y - H.value / 2 < 200
+  const below = a.y - H.value / 2 < 250
   return { left, top: below ? a.y + H.value / 2 + 8 : a.y - H.value / 2 - 8, below }
 })
 </script>
@@ -113,10 +116,10 @@ const tip = computed(() => {
           :style="{ left: `${c.x - W / 2}px`, top: `${c.y - H / 2}px`, width: `${W}px`, height: `${H}px` }" :aria-label="label(c.d)"
           @mouseenter="active = c" @mouseleave="active = null" @focus="active = c" @blur="active = null"
         >
-          <span class="ring"><span class="fill"><span class="abbr">{{ domainAbbr(c.d.name) }}</span></span></span>
+          <span class="ring"><span class="fill"><span class="abbr">{{ domainAbbr(c.d.name) }}</span><span v-if="showPct && c.d.uptime_24h != null" class="pct">{{ pct(c.d) }}</span></span></span>
         </NuxtLink>
 
-        <DomainTip v-if="tip && active" :d="active.d" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
+        <DomainTip v-if="tip && active" :d="active.d" :series="series?.get(active.d.id)" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
       </template>
     </div>
     </div>
@@ -146,10 +149,11 @@ const tip = computed(() => {
 .hole { background: var(--surface); clip-path: var(--hex); opacity: 0.55; }
 a.cell:hover, a.cell:focus-visible { transform: scale(1.08); z-index: 2; outline: none; }
 a.cell:focus-visible .ring { background: var(--focus); }
-.ring, .fill { position: absolute; display: grid; place-items: center; clip-path: var(--hex); }
+.ring, .fill { position: absolute; display: grid; place-items: center; align-content: center; clip-path: var(--hex); }
 .ring { inset: 0; background: var(--ring); }
 .fill { inset: calc(var(--r) * 1.1547) var(--r); background: var(--fill); }
-.abbr { font-family: var(--font-mono); font-weight: 600; font-size: calc(var(--w) * 0.28); letter-spacing: -0.02em; color: var(--on-fill); }
+.pct { font-family: var(--font-mono); font-weight: 500; font-size: calc(var(--w) * 0.17); letter-spacing: -0.04em; line-height: 1; color: var(--on-fill); opacity: 0.85; margin-top: calc(var(--w) * 0.05); }
+.abbr { line-height: 1.1; font-family: var(--font-mono); font-weight: 600; font-size: calc(var(--w) * 0.28); letter-spacing: -0.02em; color: var(--on-fill); }
 
 /* Intérieur : la disponibilité du site. */
 .f-good { --fill: var(--up-cell); --on-fill: #04210f; }

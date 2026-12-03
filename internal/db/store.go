@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ const monitorCols = `m.id, m.domain_id, d.name, m.name, m.url, m.method, m.heade
 	m.interval_seconds, m.timeout_seconds, m.expected_status, m.expected_body, m.max_body_bytes,
 	m.follow_redirects, m.enabled, m.alert_enabled, m.failure_threshold,
 	m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms,
-	m.created_at, m.updated_at`
+	m.created_at, m.updated_at, m.is_home`
 
 const monitorFrom = ` FROM monitors m JOIN domains d ON d.id = m.domain_id`
 
@@ -32,7 +33,7 @@ func scanMonitor(sc interface{ Scan(...any) error }) (model.Monitor, error) {
 		&m.IntervalSeconds, &m.TimeoutSeconds, &m.ExpectedStatus, &m.ExpectedBody, &m.MaxBodyBytes,
 		&m.FollowRedirects, &m.Enabled, &m.AlertEnabled, &m.FailureThreshold,
 		&m.MaxDNSMs, &m.MaxConnectMs, &m.MaxTLSMs, &m.MaxTTFBMs, &m.MaxDownloadMs, &m.MaxTotalMs,
-		&m.CreatedAt, &m.UpdatedAt)
+		&m.CreatedAt, &m.UpdatedAt, &m.IsHome)
 	if err != nil {
 		return m, err
 	}
@@ -90,6 +91,20 @@ func canonicalURL(raw string) string {
 		u.Path = "/"
 	}
 	return u.String()
+}
+
+// FindOtherHome : un autre monitor du même domaine est-il déjà la page d'accueil ?
+func (s *Store) FindOtherHome(ctx context.Context, m *model.Monitor) (id int64, name string, found bool, err error) {
+	domain, err := DomainOf(m.URL)
+	if err != nil {
+		return 0, "", false, err
+	}
+	err = s.DB.QueryRowContext(ctx, `SELECT mo.id, mo.name FROM monitors mo JOIN domains d ON d.id = mo.domain_id
+		WHERE d.name = $1 AND mo.is_home AND mo.id <> $2`, domain, m.ID).Scan(&id, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	return id, name, err == nil, err
 }
 
 // FindDuplicate cherche un autre monitor qui surveille déjà la même URL avec la même méthode et le même corps.
@@ -162,13 +177,13 @@ func (s *Store) CreateMonitor(ctx context.Context, m *model.Monitor) error {
 	err = tx.QueryRowContext(ctx, `INSERT INTO monitors
 		(domain_id,name,url,method,headers,body,interval_seconds,timeout_seconds,expected_status,expected_body,
 		 max_body_bytes,follow_redirects,enabled,alert_enabled,failure_threshold,
-		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms,is_home)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
 		RETURNING id, created_at, updated_at`,
 		m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds, m.TimeoutSeconds,
 		m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes, m.FollowRedirects, m.Enabled,
 		m.AlertEnabled, m.FailureThreshold,
-		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
+		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		return err
 	}

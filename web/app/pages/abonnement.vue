@@ -4,7 +4,7 @@
 // ne confirment ni ne désabonnent personne à sa place.
 import type { Subscriber } from '~/utils/types'
 
-useHead({ title: 'Alertes par mail · Monitoring', meta: [{ name: 'robots', content: 'noindex' }] })
+useHead({ title: 'Alertes par mail · ntwrkperf', meta: [{ name: 'robots', content: 'noindex' }] })
 const route = useRoute()
 const token = computed(() => typeof route.query.jeton === 'string' ? route.query.jeton : '')
 

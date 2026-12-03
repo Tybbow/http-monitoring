@@ -75,6 +75,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings/mail", s.mailSettings)
 	mux.HandleFunc("POST /api/settings/mail/test", s.testMail)
 
+	mux.HandleFunc("GET /api/site", s.siteInfo)
+	mux.HandleFunc("PUT /api/settings/site", s.putSite)
+	mux.HandleFunc("GET /api/admin/stats", s.adminStats)
+
 	return logging(s.cors(s.auth(mux)))
 }
 
@@ -147,6 +151,8 @@ func dbErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusNotFound, "introuvable")
 	case errors.Is(err, db.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case strings.Contains(err.Error(), "idx_monitors_one_home"): // deux requêtes simultanées : l'index unique tranche
+		writeErr(w, http.StatusConflict, "Ce domaine a déjà une page d'accueil.")
 	default:
 		slog.Error("erreur base de données", "err", err)
 		writeErr(w, http.StatusInternalServerError, "erreur interne")

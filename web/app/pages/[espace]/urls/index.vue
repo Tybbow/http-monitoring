@@ -1,0 +1,233 @@
+<script setup lang="ts">
+// Gestion des URL : ajouter, modifier, mettre en pause, supprimer. Les états viennent de l'API publique ; les actions
+// passent par l'API d'administration.
+import type { Monitor } from '~/utils/types'
+
+const L = adminLabels.urls
+const route = useRoute()
+const router = useRouter()
+const root = computed(() => `/${String(route.params.espace)}`)
+const { api } = useAdmin()
+const { now } = useLiveState()
+useHead({ title: `${L.title} · Administration · ntwrkperf` })
+
+const { data: monitors, error, refresh } = useApi<Monitor[]>('/api/monitors')
+useLive(refresh)
+
+// ---- recherche, filtre, pagination (dans l'adresse : partageable) ----
+type Filter = 'all' | 'down' | 'degraded' | 'paused'
+const filter = computed<Filter>(() => {
+  const f = route.query.etat
+  return f === 'down' || f === 'degraded' || f === 'paused' ? f : 'all'
+})
+const search = computed({
+  get: () => (typeof route.query.q === 'string' ? route.query.q : ''),
+  set: (v: string) => { router.replace({ query: { ...route.query, q: v || undefined, page: undefined } }) },
+})
+function setFilter(f: Filter) { router.replace({ query: { ...route.query, etat: f === 'all' ? undefined : f, page: undefined } }) }
+
+const PER_PAGE = [25, 50, 100] as const
+const perPage = ref(50)
+const matches = (m: Monitor) => {
+  const q = search.value.trim().toLowerCase()
+  return !q || m.name.toLowerCase().includes(q) || m.url.toLowerCase().includes(q) || m.domain.toLowerCase().includes(q)
+}
+const counts = computed(() => {
+  const list = (monitors.value ?? []).filter(matches)
+  return { all: list.length, down: list.filter(m => m.status === 'down').length, degraded: list.filter(m => m.status === 'degraded').length, paused: list.filter(m => m.status === 'paused').length }
+})
+const shown = computed(() => (monitors.value ?? [])
+  .filter(matches)
+  .filter(m => filter.value === 'all' || m.status === filter.value)
+  .sort((a, b) => a.domain.localeCompare(b.domain, 'fr', { numeric: true }) || a.url.localeCompare(b.url)))
+const pageCount = computed(() => Math.max(1, Math.ceil(shown.value.length / perPage.value)))
+const page = computed(() => Math.min(Math.max(1, Math.floor(Number(route.query.page)) || 1), pageCount.value))
+const pageRows = computed(() => shown.value.slice((page.value - 1) * perPage.value, page.value * perPage.value))
+const setPage = (p: number) => router.replace({ query: { ...route.query, page: p > 1 ? p : undefined } })
+const setPerPage = (n: number) => { perPage.value = n; setPage(1) }
+
+// ---- actions ----
+const busyId = ref<number | null>(null)
+const removing = ref<number | null>(null) // URL dont on demande la confirmation de suppression
+const failure = ref('')
+
+async function toggle(m: Monitor) {
+  busyId.value = m.id
+  failure.value = ''
+  try {
+    await api(`monitors/${m.id}`, { method: 'PATCH', body: { enabled: !m.enabled } })
+    await refresh()
+  } catch (e) {
+    failure.value = apiError(e)
+  } finally {
+    busyId.value = null
+  }
+}
+async function remove(m: Monitor) {
+  busyId.value = m.id
+  failure.value = ''
+  try {
+    await api(`monitors/${m.id}`, { method: 'DELETE' })
+    removing.value = null
+    await refresh()
+  } catch (e) {
+    failure.value = apiError(e)
+  } finally {
+    busyId.value = null
+  }
+}
+
+// Après un ajout, la liste le confirme et mène à la page de l'URL.
+const added = computed(() => {
+  const id = Number(route.query.ajoutee)
+  return id ? (monitors.value ?? []).find(m => m.id === id) : undefined
+})
+// Dernière requête en une ligne courte ; la cause complète est dans l'infobulle.
+const lastText = (m: Monitor) => {
+  const c = m.last_check
+  if (!m.enabled) return L.paused
+  if (!c) return L.noReply
+  if (c.status_code) return `${c.status_code} · ${fmtMs(c.total_ms)}`
+  const stuck = stalledPhase(c)
+  return stuck ? `Bloquée à l'étape ${PHASES.find(p => p.key === stuck)!.label}` : 'Pas de réponse'
+}
+const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.success ? failureCause(m.last_check) : undefined)
+</script>
+
+<template>
+  <div>
+    <header class="head">
+      <div>
+        <h1 class="headline">{{ L.title }}</h1>
+        <p class="muted intro">{{ L.intro }}</p>
+      </div>
+      <NuxtLink :to="`${root}/urls/nouvelle`" class="btn primary">{{ L.add }}</NuxtLink>
+    </header>
+
+    <p v-if="added" class="added" role="status">
+      URL ajoutée : <strong>{{ added.name }}</strong>. <NuxtLink :to="`/monitors/${added.id}`">Voir sa page</NuxtLink>
+    </p>
+    <p v-if="failure" class="err" role="alert">{{ failure }}</p>
+
+    <p v-if="error" class="err" role="alert">{{ adminLabels.common.error }}</p>
+    <LoadingSpinner v-else-if="!monitors" />
+    <p v-else-if="!monitors.length" class="empty"><strong>{{ L.empty }}</strong></p>
+    <template v-else>
+      <div class="tools">
+        <input v-model="search" type="search" class="search" :placeholder="L.search" :aria-label="L.search">
+        <div class="toggle" role="group" aria-label="Filtrer par état">
+          <button v-for="f in (['all', 'down', 'degraded', 'paused'] as const)" :key="f" type="button" :aria-pressed="filter === f" @click="setFilter(f)">
+            {{ L.filters[f] }} <span class="c num">{{ counts[f] }}</span>
+          </button>
+        </div>
+      </div>
+
+      <p v-if="!shown.length" class="muted">{{ L.emptyFilter }}</p>
+      <div v-else class="table-scroll">
+        <table class="grid-table">
+          <thead>
+            <tr>
+              <th>{{ L.cols.state }}</th><th>{{ L.cols.name }}</th><th>{{ L.cols.every }}</th><th>{{ L.cols.last }}</th>
+              <th class="r">{{ L.cols.actions }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-for="m in pageRows" :key="m.id">
+              <tr class="row" :class="[`st-${m.status}`, { confirm: removing === m.id }]">
+                <td class="c-state"><StatusDot :status="m.status" label /></td>
+                <td class="url c-url">
+                  <NuxtLink :to="`${root}/urls/${m.id}`" class="name">{{ m.name }}</NuxtLink>
+                  <span v-if="m.is_home" class="home-tag" title="Page d'accueil du domaine : sa disponibilité est celle du site">{{ L.home }}</span>
+                  <div class="path muted"><span class="method">{{ m.method }}</span> {{ readableUrl(m.url) }}</div>
+                </td>
+                <td class="num nowrap c-every">{{ L.every(m.interval_seconds) }}</td>
+                <td class="num nowrap c-last" :class="{ 'down-t': m.status === 'down' }" :title="lastTitle(m)">
+                  {{ lastText(m) }}
+                  <span v-if="m.last_check && m.enabled" class="muted ago"><ClientOnly>{{ fmtAgo(m.last_check.checked_at, now) }}</ClientOnly></span>
+                </td>
+                <td class="r c-acts">
+                  <span class="acts">
+                    <NuxtLink :to="`${root}/urls/${m.id}`" class="btn">{{ L.edit }}</NuxtLink>
+                    <button type="button" class="btn" :disabled="busyId === m.id" @click="toggle(m)">{{ m.enabled ? L.pause : L.resume }}</button>
+                    <button type="button" class="btn danger" :disabled="busyId === m.id" @click="removing = m.id">{{ L.remove }}</button>
+                  </span>
+                </td>
+              </tr>
+              <tr v-if="removing === m.id" class="ask-row">
+                <td colspan="5">
+                  <div role="alertdialog" :aria-label="`${L.remove} ${m.name}`" class="ask">
+                    <p>{{ L.removeAsk }}</p>
+                    <span class="acts">
+                      <button type="button" class="btn danger" :disabled="busyId === m.id" @click="remove(m)">{{ busyId === m.id ? L.removing : L.removeConfirm }}</button>
+                      <button type="button" class="btn" :disabled="busyId === m.id" @click="removing = null">{{ L.cancel }}</button>
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <PaginationBar
+        v-if="shown.length" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE" :noun="[L.nounOne, L.nounMany]"
+        @update:page="setPage" @update:per-page="setPerPage"
+      />
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 32px; margin-bottom: 28px; }
+.intro { margin: 10px 0 0; max-width: 62ch; text-wrap: pretty; }
+.added { margin: 0 0 20px; color: var(--up); }
+.err { color: var(--down); font-weight: 600; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 20px; }
+.search {
+  font: inherit; width: min(100%, 340px); margin: 0; padding: 9px 12px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.search::placeholder { color: var(--ink-3); }
+.search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.toggle { display: flex; flex-wrap: wrap; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; background: var(--surface); }
+.toggle button {
+  border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);
+  padding: 6px 12px; border-radius: 4px; cursor: pointer;
+}
+.toggle button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.toggle button:hover:not([aria-pressed='true']) { color: var(--ink); }
+.toggle .c { margin-left: 4px; opacity: 0.7; }
+.table-scroll { overflow-x: auto; }
+.url { min-width: 260px; max-width: 520px; }
+.name { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.name:hover { text-decoration: underline; }
+.path { font-size: var(--step--1); overflow-wrap: anywhere; }
+.method { font-family: var(--font-mono); }
+.home-tag { margin-left: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--step--1); color: var(--ink-2); white-space: nowrap; }
+.ago { display: block; font-size: var(--step--1); font-family: var(--font); }
+.nowrap { white-space: nowrap; }
+.acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.grid-table tr.confirm > td { border-bottom-color: transparent; }
+.ask-row td { padding: 0 0 14px; }
+.ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 16px; background: var(--down-soft); border: 1px solid color-mix(in srgb, var(--down) 55%, transparent); border-radius: var(--radius); }
+.ask p { margin: 0; max-width: 64ch; color: var(--ink); }
+.down-t { color: var(--down); }
+
+/* Téléphone : chaque URL devient un bloc (état et nom, fréquence et dernière requête, puis les boutons), sans défilement de côté. */
+@media (max-width: 760px) {
+  .grid-table thead { display: none; }
+  .grid-table, .grid-table tbody { display: block; }
+  .grid-table tr.row {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px 14px; padding: 14px 0;
+    grid-template-areas: 'state url url' '. every last' 'acts acts acts'; border-bottom: 1px solid var(--line-soft);
+  }
+  .grid-table tr.row > td { display: block; padding: 0; border: 0; }
+  .grid-table tr.row > td:first-child { padding-left: 0; box-shadow: none; }
+  .c-state { grid-area: state; }
+  .c-url { grid-area: url; min-width: 0; }
+  .c-every { grid-area: every; font-size: var(--step--1); color: var(--ink-2); }
+  .c-last { grid-area: last; font-size: var(--step--1); }
+  .c-acts { grid-area: acts; text-align: left; }
+  .c-acts .acts { justify-content: flex-start; }
+  .grid-table tr.ask-row, .grid-table tr.ask-row > td { display: block; }
+}
+</style>

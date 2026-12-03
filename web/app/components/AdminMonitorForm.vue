@@ -1,26 +1,35 @@
 <script setup lang="ts">
+// Formulaire d'une URL surveillée, pour l'ajout et pour la modification (reprend les champs de l'ancienne page d'ajout).
+// À la modification, l'adresse, la méthode et le code attendu restent ceux de l'URL : l'historique mesuré va avec eux.
 import type { Check, Monitor } from '~/utils/types'
 
+const props = defineProps<{ monitor?: Monitor }>()
+const emit = defineEmits<{ saved: [Monitor] }>()
+const L = adminLabels.form
 const route = useRoute()
-useHead({ title: 'Ajouter une URL · Monitoring' })
+const { api } = useAdmin()
+const editing = computed(() => !!props.monitor)
+const m = props.monitor
 
 const METHODS = ['GET', 'POST']
 
 const form = reactive({
-  url: typeof route.query.url === 'string' ? route.query.url : '',
-  name: '',
-  icon_url: '',
+  url: m?.url ?? (typeof route.query.url === 'string' ? route.query.url : ''),
+  name: m?.name ?? '',
+  icon_url: m?.icon_url ?? '',
   icon_found: false, // adresse venue de la recherche automatique et non d'une saisie
-  method: 'GET',
-  interval_seconds: 300,
-  timeout_seconds: 10,
-  expected_status: '' as string | number,
-  expected_body: '',
-  follow_redirects: false, // décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie
-  alert: alertFormFrom(),
+  method: m?.method ?? 'GET',
+  interval_seconds: m?.interval_seconds ?? 300,
+  timeout_seconds: m?.timeout_seconds ?? 10,
+  expected_status: (m?.expected_status || '') as string | number,
+  expected_body: m?.expected_body ?? '',
+  // Décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie.
+  follow_redirects: m?.follow_redirects ?? false,
+  is_home: m?.is_home ?? false,
+  alert: alertFormFrom(m),
 })
 
-const payload = () => ({
+const createPayload = () => ({
   url: form.url.trim(),
   name: form.name.trim(),
   icon_url: form.icon_found ? '' : form.icon_url.trim(), // trouvée : le serveur refait la recherche à l'ajout
@@ -30,21 +39,32 @@ const payload = () => ({
   expected_status: form.expected_status === '' ? 0 : Number(form.expected_status),
   expected_body: form.expected_body,
   follow_redirects: form.follow_redirects,
+  is_home: form.is_home,
   ...alertPayload(form.alert),
+})
+const editPayload = () => ({
+  ...alertPayload(form.alert),
+  expected_body: form.expected_body,
+  follow_redirects: form.follow_redirects,
+  is_home: form.is_home,
+  interval_seconds: Number(form.interval_seconds),
+  timeout_seconds: Number(form.timeout_seconds),
+  name: form.name.trim(),
+  icon_url: form.icon_found && form.icon_url.trim() !== (m?.icon_url ?? '') ? '' : form.icon_url.trim(),
 })
 
 // Adresse vérifiée à la sortie du champ, pour signaler l'erreur sous le champ plutôt qu'au clic.
 const urlTouched = ref(false)
 const urlError = computed(() => {
   const v = form.url.trim()
-  if (!urlTouched.value || !v) return ''
+  if (editing.value || !urlTouched.value || !v) return ''
   try {
     const u = new URL(v)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'L\'adresse doit commencer par http:// ou https://.'
-    if (!u.hostname) return 'Il manque le nom du site après http(s)://.'
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return L.urlHttp
+    if (!u.hostname) return L.urlHost
     return ''
   } catch {
-    return 'Adresse incomplète : écrivez-la en entier, par exemple https://exemple.fr/page.'
+    return L.urlIncomplete
   }
 })
 
@@ -58,6 +78,16 @@ const advancedSummary = computed(() => {
   return bits.join(', ')
 })
 
+// Icône du domaine : l'image enregistrée, et ce qu'on explique sous le champ selon son origine.
+const iconSrc = computed(() => (m?.icon_v ? `/api/domains/${m.domain_id}/icon?v=${m.icon_v}` : ''))
+const iconHint = computed(() => {
+  if (!m) return undefined
+  if (!m.icon_v) return "Aucune icône trouvée sur le site. Saisissez l'adresse d'une image (PNG, ICO, SVG…) ; laissé vide, le favicon du site est cherché de nouveau."
+  return m.icon_manual
+    ? 'Adresse saisie à la main. Videz le champ pour revenir à la recherche automatique sur le site.'
+    : "Trouvée sur le site. Remplacez-la par l'adresse d'une autre image, ou videz le champ pour relancer la recherche."
+})
+
 const error = ref('')
 const testing = ref(false)
 const saving = ref(false)
@@ -67,7 +97,7 @@ async function test() {
   error.value = ''
   testing.value = true
   try {
-    result.value = await $fetch<Check>('/api/probe', { method: 'POST', body: payload() })
+    result.value = await api<Check>('probe', { method: 'POST', body: createPayload() })
   } catch (e) {
     result.value = null
     error.value = apiError(e)
@@ -80,8 +110,10 @@ async function save() {
   error.value = ''
   saving.value = true
   try {
-    const m = await $fetch<Monitor>('/api/monitors', { method: 'POST', body: payload() })
-    await navigateTo({ path: `/monitors/${m.id}`, query: route.query.range ? { range: route.query.range } : {} })
+    const saved = editing.value
+      ? await api<Monitor>(`monitors/${m!.id}`, { method: 'PATCH', body: editPayload() })
+      : await api<Monitor>('monitors', { method: 'POST', body: createPayload() })
+    emit('saved', saved)
   } catch (e) {
     error.value = apiError(e)
   } finally {
@@ -103,70 +135,75 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 
 <template>
   <div>
-    <nav class="crumbs" aria-label="Fil d'Ariane">
-      <NuxtLink :to="{ path: '/', query: route.query.range ? { range: route.query.range } : {} }">Domaines</NuxtLink>
-    </nav>
-    <h1 class="headline">Ajouter une URL</h1>
-    <p class="muted intro">Le domaine est créé automatiquement. La première vérification a lieu dans les secondes qui suivent.</p>
-
     <form class="form" @submit.prevent="save" @invalid.capture="advanced = true">
       <section class="grp">
-        <label class="field wide">
-          <span>URL à surveiller</span>
+        <div v-if="editing" class="field wide">
+          <span>{{ L.urlFixed }}</span>
+          <p class="fixed">{{ form.method }} {{ form.url }}</p>
+        </div>
+        <label v-else class="field wide">
+          <span>{{ L.url }}</span>
           <input v-model="form.url" type="url" class="input" placeholder="https://exemple.fr/page" required autofocus
                  :aria-invalid="urlError ? 'true' : undefined" aria-describedby="url-error" @blur="urlTouched = true">
           <span id="url-error" class="field-err" aria-live="polite">{{ urlError }}</span>
         </label>
         <label class="field wide">
-          <span>Nom (facultatif)</span>
-          <input v-model="form.name" type="text" class="input" placeholder="Par défaut : l'URL">
+          <span>{{ editing ? L.nameEdit : L.name }}</span>
+          <input v-model="form.name" type="text" class="input" :placeholder="L.namePlaceholder">
         </label>
-        <IconField v-model="form.icon_url" v-model:found="form.icon_found" :page-url="form.url" auto class="wide" />
+        <IconField
+          v-model="form.icon_url" v-model:found="form.icon_found" :page-url="form.url" :auto="!editing"
+          :stored="iconSrc" :note="iconHint" class="wide"
+        />
+        <label class="check wide home">
+          <input v-model="form.is_home" type="checkbox">
+          <span><strong>{{ L.home }}</strong><span class="help">{{ L.homeHelp }}</span></span>
+        </label>
         <label class="field">
-          <span>Fréquence</span>
+          <span>{{ L.frequency }}</span>
           <select v-model.number="form.interval_seconds" class="input">
-            <option v-for="i in intervalChoices()" :key="i.value" :value="i.value">{{ i.label }}</option>
+            <option v-for="i in intervalChoices(m?.interval_seconds)" :key="i.value" :value="i.value">{{ i.label }}</option>
           </select>
         </label>
       </section>
 
       <details class="advanced" :open="advanced" @toggle="advanced = ($event.target as HTMLDetailsElement).open">
         <summary>
-          <span class="adv-title">Réglages avancés</span>
+          <span class="adv-title">{{ L.advanced }}</span>
           <span class="adv-sum muted">{{ advancedSummary }}</span>
         </summary>
         <div class="adv-body">
           <section class="grp">
-            <h2 class="section-title wide">Requête</h2>
-            <label class="field">
-              <span>Méthode</span>
+            <h2 class="section-title wide">{{ L.request }}</h2>
+            <label v-if="!editing" class="field">
+              <span>{{ L.method }}</span>
               <select v-model="form.method" class="input">
-                <option v-for="m in METHODS" :key="m">{{ m }}</option>
+                <option v-for="x in METHODS" :key="x">{{ x }}</option>
               </select>
             </label>
             <label class="field">
-              <span>Délai maximum (s)</span>
+              <span>{{ L.timeout }}</span>
               <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
             </label>
           </section>
 
           <section class="grp">
-            <h2 class="section-title wide">Réponse attendue</h2>
-            <label class="field">
-              <span>Code HTTP</span>
-              <input v-model="form.expected_status" type="number" min="100" max="599" class="input" placeholder="2xx ou 3xx">
+            <h2 class="section-title wide">{{ L.expected }}</h2>
+            <label v-if="!editing" class="field">
+              <span>{{ L.status }}</span>
+              <input v-model="form.expected_status" type="number" min="100" max="599" class="input" :placeholder="L.statusPlaceholder">
             </label>
             <label class="field wide">
-              <span>Texte présent dans la réponse</span>
-              <input v-model="form.expected_body" type="text" class="input" placeholder="Aucun">
+              <span>{{ L.text }}</span>
+              <input v-model="form.expected_body" type="text" class="input" :placeholder="L.textPlaceholder">
             </label>
             <label class="check wide">
-              <input v-model="form.follow_redirects" type="checkbox"> Suivre les redirections
+              <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
             </label>
           </section>
 
           <section class="grp one">
-            <h2 class="section-title">Alertes</h2>
+            <h2 class="section-title">{{ L.alerts }}</h2>
             <AlertFields :form="form.alert" />
           </section>
         </div>
@@ -175,13 +212,15 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
       <div class="actions">
-        <button type="submit" class="btn primary" :disabled="saving">{{ saving ? 'Ajout…' : 'Ajouter' }}</button>
-        <button type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? 'Test en cours…' : 'Tester sans enregistrer' }}</button>
+        <button type="submit" class="btn primary" :disabled="saving">
+          {{ editing ? (saving ? L.saving : L.save) : (saving ? L.adding : L.add) }}
+        </button>
+        <button v-if="!editing" type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? L.testing : L.test }}</button>
       </div>
     </form>
 
     <section v-if="result" class="result" aria-live="polite">
-      <h2 class="section-title">Résultat du test</h2>
+      <h2 class="section-title">{{ L.testResult }}</h2>
       <p class="verdict" :class="result.success ? 'ok' : 'ko'">
         {{ result.success ? `Réponse ${result.status_code} en ${fmtMs(result.total_ms)}.` : result.error }}
       </p>
@@ -199,15 +238,17 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 </template>
 
 <style scoped>
-.crumbs { font-size: var(--step--1); color: var(--ink-2); margin-bottom: 8px; }
-.intro { margin: 12px 0 32px; max-width: 60ch; }
 .form { display: grid; gap: 40px; max-width: 760px; }
 .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; align-content: start; }
 .grp.one { display: block; }
 .grp.one .section-title { margin-bottom: 16px; }
 .wide { grid-column: 1 / -1; }
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
+.fixed { margin: 0; padding: 9px 12px; color: var(--ink); background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); overflow-wrap: anywhere; font-size: var(--step-0); }
 .check { display: flex; align-items: center; gap: 8px; }
+.home { align-items: flex-start; }
+.home input { margin-top: 4px; }
+.home .help { display: block; margin-top: 2px; font-size: var(--step--1); color: var(--ink-2); max-width: 70ch; }
 .field-err { min-height: 0; color: var(--down); font-weight: 600; }
 .field-err:empty { display: none; }
 .input[aria-invalid='true'] { border-color: var(--down); }

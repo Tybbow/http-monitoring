@@ -4,7 +4,11 @@
 import type { Check, Monitor } from '~/utils/types'
 import { API_SCRIPTS, LANGS, type Lang } from '~/utils/apiScripts'
 
-useHead({ title: 'Documentation · Monitoring' })
+useSeoPage({
+  title: 'Documentation : mesures, graphiques et API · ntwrkperf',
+  description: 'Comment lire les mesures par phase (DNS, connexion, TLS, TTFB, téléchargement), les états, les incidents et les alertes par mail, et comment utiliser l\'API.',
+  path: '/documentation',
+})
 
 const SECTIONS = [
   { id: 'fonctionnement', label: 'Fonctionnement' },
@@ -16,6 +20,7 @@ const SECTIONS = [
   { id: 'incidents', label: 'Seuils et incidents' },
   { id: 'mails', label: 'Alertes par mail' },
   { id: 'gestion', label: 'Gérer les URL' },
+  { id: 'administration', label: 'Administration et mode du site' },
   { id: 'api', label: 'API' },
   { id: 'donnees', label: 'Données et accès' },
 ]
@@ -64,7 +69,7 @@ const READS = [
   { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon) ; 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points', role: 'Historique (tranches de temps) de tous les domaines.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
-  { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold).' },
+  { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
   { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json).' },
@@ -73,26 +78,29 @@ const READS = [
   { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
   { path: '/api/monitors/{id}/alert', params: '', role: 'Réglages d\'alerte de l\'URL.' },
   { path: '/api/incidents', params: 'status, domain_id, monitor_id, range, tz, limit', role: 'Incidents (panne ou lenteur).' },
-  { path: '/api/settings/mail', params: '', role: 'État de l\'envoi des mails : configuré ou non, serveur, port, expéditeur, adresse de l\'interface, fuseau horaire. Jamais le mot de passe.' },
-  { path: '/api/subscribers', params: '', role: 'Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
+  { path: '/api/site', params: '', role: 'Le mode du site (presentation : true en mode public), le nombre de domaines, d\'URL et de requêtes enregistrées, et alerts (l\'abonnement par mail est disponible).' },
+  { path: '/api/settings/mail', params: '', role: 'Clé d\'API requise. État de l\'envoi des mails : configuré ou non, serveur, port, expéditeur, adresse de l\'interface, fuseau horaire. Jamais le mot de passe.' },
+  { path: '/api/subscribers', params: '', role: 'Clé d\'API requise. Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
+  { path: '/api/admin/stats', params: '', role: 'Clé d\'API requise. Les chiffres du tableau de bord de l\'administration : domaines, URL, requêtes, incidents, abonnés, taille de la base.' },
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
 ]
 const WRITES = [
-  { call: 'POST /api/probe', role: 'Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
-  { call: 'POST /api/favicon', role: 'Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé.' },
-  { call: 'POST /api/monitors', role: 'Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
-  { call: 'PATCH /api/monitors/{id}', role: 'Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
-  { call: 'DELETE /api/monitors/{id}', role: 'Supprime l\'URL, ses requêtes et ses incidents.' },
+  { call: 'POST /api/probe', role: 'Clé d\'API requise. Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
+  { call: 'POST /api/favicon', role: 'Clé d\'API requise. Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé.' },
+  { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET ou POST), interval_seconds, timeout_seconds, expected_status, expected_body, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
+  { call: 'PATCH /api/monitors/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
+  { call: 'DELETE /api/monitors/{id}', role: 'Clé d\'API requise. Supprime l\'URL, ses requêtes et ses incidents.' },
   { call: 'POST /api/subscriptions', role: 'Abonne une adresse aux pannes d\'un domaine. Corps JSON : email et domain_id, ou email et all: true pour tous les domaines. Une adresse nouvelle reçoit un mail de confirmation (un au plus toutes les 10 minutes). Réponse : status pending, pending_recent, already ou subscribed.' },
   { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
   { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
-  { call: 'DELETE /api/subscribers/{id}', role: 'Retire un abonné.' },
-  { call: 'POST /api/settings/mail/test', role: 'Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
+  { call: 'DELETE /api/subscribers/{id}', role: 'Clé d\'API requise. Retire un abonné.' },
+  { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
+  { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation, mode public ; false : liste des domaines, mode interne).' },
 ]
 const FIELDS = [
   { name: 'status', role: 'up, degraded, down, nodata ou paused (voir États).' },
   { name: 'uptime_24h', role: 'Disponibilité sur 24 h, en %. null s\'il n\'y a aucune requête. Pour un domaine : disponibilité du site (page d\'accueil).' },
-  { name: 'uptime_source', role: 'Domaine seulement. home : uptime_24h vient de la page d\'accueil ; urls : aucune page d\'accueil surveillée, c\'est la moyenne des URL.' },
+  { name: 'uptime_source', role: 'Domaine seulement. home : uptime_24h vient de la page d\'accueil ; urls : aucune page d\'accueil définie, c\'est la moyenne des URL.' },
   { name: 'uptime_urls_24h', role: 'Domaine seulement. Moyenne des disponibilités de toutes ses URL, en %.' },
   { name: 'p95_total_24h', role: 'p95 du temps total sur 24 h, en ms.' },
   { name: 'violations', role: 'Phases au-delà de leur seuil sur la dernière requête (dns, connect, tls, ttfb, download, total).' },
@@ -145,7 +153,10 @@ const PARAMS = [
             <dt>API</dt>
             <dd>Calcule les états, les statistiques et les courbes à partir de la base.</dd>
             <dt>Interface</dt>
-            <dd>Affiche ces données et les actualise toutes les 30 secondes.</dd>
+            <dd>
+              Affiche ces données et les actualise toutes les 30 secondes. Elle porte aussi l'espace d'administration, qui
+              garde l'ajout, la modification et la suppression des URL (voir Administration et mode du site).
+            </dd>
           </dl>
 
           <h3>Domaines et URL</h3>
@@ -162,26 +173,40 @@ const PARAMS = [
           <dl class="defs">
             <dt>Domaines</dt>
             <dd>
-              Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique, p95 et disponibilité sur 24 h,
-              nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL concernées. L'icône du site est
-              affichée entre la pastille d'état et le nom du domaine en liste, en haut à droite de la carte en grille. Par défaut,
-              la liste met en tête les domaines en panne, puis lents, puis sans données, chacun par ordre alphabétique, comme
-              la grille et la ruche. Un clic sur l'en-tête d'une colonne trie les domaines, un second clic inverse le sens.
-              Dans la barre de gauche, « en panne » et « lentes » mènent à cette liste. En liste et en grille, les domaines s'affichent
-              par pages de 25, 50 ou 100, au choix sous la liste. « En ligne » trie sur la part des URL
-              en ligne, « Historique » sur le nombre de périodes où il y a eu une panne ou une lenteur.
-              La vue <strong>Ruche</strong> range les domaines dans une grande alvéole qui grandit avec leur nombre : une
-              alvéole par domaine, avec ses deux premières lettres. Elle se remplit de haut en bas, ligne par ligne : les domaines en difficulté sont en haut à gauche. L'intérieur
-              est vert tant que le site répond, le contour est rouge si une URL au moins
-              est en panne, jaune si une URL au moins est lente (une panne l'emporte sur une lenteur), gris sans
-              données ou en pause. Survoler une alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en
-              panne, lentes, p95 et certificat.
-              La vue <strong>Favicons</strong> réunit tous les domaines dans un grand rectangle : chaque domaine y est
-              représenté par l'icône de son site, sur une tuile claire estompée. Le contour est vert quand toutes les URL
-              sont en ligne, rouge (une URL au moins en panne) ou jaune (une URL au moins lente) avec une lueur en cas de problème ; un
-              domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à gauche. Survoler
-              une icône affiche le nom du domaine et les mêmes chiffres que la ruche ; un clic ouvre sa page. Sans icône, la tuile affiche les deux premières
-              lettres du nom.
+              <p>
+                Tous les domaines, en liste (affichage par défaut), en grille, en ruche ou en favicons : état, historique,
+                p95 et disponibilité sur 24 h, nombre d'URL en panne ou lentes. Survoler ces deux nombres affiche les URL
+                concernées. L'icône du site est affichée entre la pastille d'état et le nom du domaine en liste, en haut à
+                droite de la carte en grille.
+              </p>
+              <p>
+                <strong>Tri.</strong> Par défaut, la liste met en tête les domaines en panne, puis lents, puis sans données,
+                chacun par ordre alphabétique, comme la grille et la ruche. Un clic sur l'en-tête d'une colonne trie les
+                domaines, un second clic inverse le sens. « En ligne » trie sur la part des URL en ligne, « Historique » sur
+                le nombre de périodes où il y a eu une panne ou une lenteur. Dans la barre de gauche, « en panne » et
+                « lentes » mènent à cette liste.
+              </p>
+              <p>
+                <strong>Pages.</strong> En liste et en grille, les domaines s'affichent par pages de 25, 50 ou 100, au choix
+                sous la liste.
+              </p>
+              <p>
+                <strong>Ruche.</strong> Les domaines sont rangés dans une grande alvéole qui grandit avec leur nombre : une
+                alvéole par domaine, avec ses deux premières lettres. Elle se remplit de haut en bas, ligne par ligne : les
+                domaines en difficulté sont en haut à gauche. L'intérieur est vert tant que le site répond, le contour est
+                rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne l'emporte sur une
+                lenteur), gris sans données ou en pause. La disponibilité sur 24 h est écrite sous les lettres. Survoler une
+                alvéole affiche l'état de l'instant : disponibilité, URL en ligne, en panne, lentes, p95, certificat, et
+                l'historique de la période, comme en liste.
+              </p>
+              <p>
+                <strong>Favicons.</strong> Tous les domaines sont réunis dans un grand rectangle : chaque domaine y est
+                représenté par l'icône de son site, sur une tuile claire estompée. Le contour est vert quand toutes les URL
+                sont en ligne, rouge (une URL au moins en panne) ou jaune (une URL au moins lente) avec une lueur en cas de
+                problème ; un domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à
+                gauche. Survoler une icône affiche le nom du domaine et les mêmes chiffres et historique que la ruche ; un clic ouvre sa
+                page. Sans icône, la tuile affiche les deux premières lettres du nom.
+              </p>
             </dd>
             <dt>Domaine</dt>
             <dd>
@@ -197,10 +222,11 @@ const PARAMS = [
             </dd>
             <dt>Incidents</dt>
             <dd>Pannes et lenteurs, filtrables par état, par domaine et par période.</dd>
-            <dt>Paramètres</dt>
+            <dt>Administration</dt>
             <dd>
-              La roue crantée, à côté de la cloche : l'état de l'envoi des mails, un mail de test, et la liste des
-              abonnés aux alertes (voir Alertes par mail).
+              Un espace à part, protégé par un mot de passe et une adresse secrète : tableau de bord, gestion des URL,
+              alertes par mail (envoi, mail de test, abonnés) et paramètres du site. Il n'est lié depuis aucune page
+              publique.
             </dd>
           </dl>
 
@@ -346,15 +372,18 @@ const PARAMS = [
         <section id="indicateurs">
           <h2>Indicateurs</h2>
           <p>
-            Les temps ne portent que sur les requêtes réussies : une requête en échec n'a pas de durée significative.
+            Les indicateurs ci-dessous (moyennes par phase, médiane, p95, p99, minimum, maximum) ne portent que sur les
+            requêtes réussies : une requête en échec n'a pas de durée significative. Les graphiques, eux, montrent aussi les
+            requêtes en échec dont une durée a été mesurée (réponse 503 ou 403, délai dépassé pendant le DNS…), pour voir
+            ce qui s'est passé.
           </p>
           <dl class="defs">
             <dt>Disponibilité</dt>
             <dd>
               Part des requêtes réussies. Pour un domaine, deux chiffres : la <strong>disponibilité du site</strong>, celle de sa page
-              d'accueil (l'URL dont le chemin est <code>/</code>), répond à « le site est-il ouvert ? » ; la
+              d'accueil (l'URL marquée comme telle dans l'administration, une seule par domaine), répond à « le site est-il ouvert ? » ; la
               <strong>disponibilité moyenne des URL</strong> montre l'état de l'ensemble. Une page secondaire en panne baisse
-              la seconde, pas la première : elle apparaît dans les colonnes En panne et Lente. Sans page d'accueil surveillée,
+              la seconde, pas la première : elle apparaît dans les colonnes En panne et Lente. Sans page d'accueil définie,
               le site prend la moyenne des URL, et la page du domaine le précise. Chaque URL pèse autant, quelle que soit sa
               fréquence. La disponibilité globale (barre de gauche) est la moyenne des disponibilités des sites.
             </dd>
@@ -401,7 +430,9 @@ const PARAMS = [
             <dt>Minimum, Moyenne, Maximum</dt>
             <dd>
               Moyenne affiche les phases empilées, en aires. Minimum et Maximum tracent le temps total de la
-              requête la plus rapide et la plus lente de chaque tranche. Les trois se combinent.
+              requête la plus rapide et la plus lente de chaque tranche. Les trois se combinent. Une tranche qui contient
+              des requêtes en échec avec une durée mesurée (réponse 503, délai dépassé…) les compte : une panne
+              ne laisse pas de trou dans la courbe, elle la fait monter.
             </dd>
             <dt>p95 et moyenne tronquée</dt>
             <dd>
@@ -411,7 +442,8 @@ const PARAMS = [
             <dt>Données brutes</dt>
             <dd>
               De 1 h à 24 h : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne et Maximum
-              sont alors désactivés. Une requête en échec laisse un trou dans la courbe. Le graphique couvre
+              sont alors désactivés. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour voir où elle a bloqué, comme en
+              mode moyenné. Le graphique couvre
               toute la période choisie, comme en mode moyenné. Le choix est gardé dans l'adresse (<code>?data=raw</code>).
             </dd>
             <dt>Zoom vertical</dt>
@@ -484,8 +516,8 @@ const PARAMS = [
           </p>
           <h3>S'abonner</h3>
           <p>
-            Sur la page d'un domaine, le champ « Recevoir les pannes de ce domaine par mail ». La page Paramètres
-            abonne une adresse à tous les domaines, présents et futurs. Une adresse ne reçoit rien tant qu'elle n'a pas
+            Sur la page d'un domaine, le champ « Recevoir les pannes de ce domaine par mail ». L'espace d'administration
+            (page Alertes par mail) abonne une adresse à tous les domaines, présents et futurs. Une adresse ne reçoit rien tant qu'elle n'a pas
             cliqué sur le lien du mail de confirmation : personne ne peut inscrire l'adresse d'un autre. Chaque mail
             contient un lien pour arrêter les alertes d'un domaine, ou toutes. Ces liens ouvrent une page où il faut
             cliquer : une messagerie qui ouvre les liens pour les analyser ne confirme ni ne désabonne personne. Un
@@ -493,16 +525,16 @@ const PARAMS = [
           </p>
           <h3>Configurer l'envoi</h3>
           <p>
-            Le serveur d'envoi se règle dans le fichier <code>.env</code>, jamais dans l'interface : l'application n'a
-            pas de comptes, un mot de passe saisi dans une page serait lisible par tous. Sans <code>SMTP_HOST</code>,
+            Le serveur d'envoi se règle dans le fichier <code>.env</code>, jamais dans l'interface : le mot de passe d'une
+            messagerie n'a rien à faire dans une page web. Sans <code>SMTP_HOST</code>,
             aucun mail ne part, et les incidents ne sont pas gardés en attente.
           </p>
           <pre class="inline-code" tabindex="0"><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
 SMTP_PORT=465                      # 465 : SSL dès la connexion ; 587 : STARTTLS
 SMTP_USER=notification@exemple.com
 SMTP_PASSWORD=mot-de-passe
-SMTP_FROM="Monitoring &lt;notification@exemple.com&gt;"   # défaut : SMTP_USER
-PUBLIC_URL=https://monitoring.exemple.com           # adresse de l'interface, pour les liens des mails
+SMTP_FROM="ntwrkperf &lt;notification@exemple.com&gt;"   # défaut : SMTP_USER
+PUBLIC_URL=https://monitoring.exemple.com           # adresse du site : liens des mails, balises SEO, sitemap.xml
 MAIL_TZ=Europe/Paris                                # fuseau des heures écrites dans les mails</code></pre>
           <p>
             Puis <code>docker compose up -d api checker</code>. Le mot de passe ne circule jamais en clair : sur le port
@@ -515,17 +547,27 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
         <!-- ------------------------------------------------------------------ -->
         <section id="gestion">
           <h2>Gérer les URL</h2>
+          <p>
+            Les URL se gèrent dans l'espace d'administration (page URL surveillées). Les pages publiques n'ont aucun
+            bouton d'écriture : la section Configuration de la page d'une URL est en lecture seule.
+          </p>
           <dl class="defs">
             <dt>Ajouter</dt>
             <dd>
-              Bouton « Ajouter une URL » sur la page Domaines, ou sur la page d'un domaine pour préremplir son adresse.
-              Seuls l'adresse, le nom, l'icône et la fréquence sont affichés ; méthode, délai, réponse attendue et alertes
+              Bouton « Ajouter une URL » du tableau de bord ou de la liste des URL. Seuls l'adresse, le nom, l'icône et la fréquence sont affichés ; méthode, délai, réponse attendue et alertes
               sont dans « Réglages avancés », dont le résumé donne les valeurs qui s'appliqueront.
               « Tester sans enregistrer » envoie une vraie requête et compare ses phases aux seuils saisis : pratique
               pour choisir des seuils réalistes.
             </dd>
+            <dt>Page d'accueil</dt>
+            <dd>
+              La case « Page d'accueil du domaine » (à l'ajout comme à la modification) désigne la page dont la disponibilité
+              représente celle du site. Un domaine n'en a qu'une : pour en choisir une autre, décochez d'abord la
+              première (sinon, l'ajout ou la modification est refusé en indiquant la page concernée). Au passage à cette
+              version, les pages nommées « Accueil » ont été reprises, et à défaut la page à la racine du site.
+            </dd>
             <dt>Modifier</dt>
-            <dd>Sur la page de l'URL : nom, icône du domaine, fréquence et délai maximum du polling, texte attendu, redirections suivies ou non, activation des alertes, nombre de vérifications et seuils. Un changement de fréquence est repris par le checker en moins d'une minute.</dd>
+            <dd>Bouton « Modifier » de la liste des URL : nom, icône du domaine, fréquence et délai maximum du polling, texte attendu, redirections suivies ou non, activation des alertes, nombre de vérifications et seuils. Un changement de fréquence est repris par le checker en moins d'une minute.</dd>
             <dt>Icône du domaine</dt>
             <dd>
               Le favicon est cherché sur le site dès l'ajout d'une URL : balises de la page d'accueil, manifeste de
@@ -542,10 +584,10 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
               commune à toutes les URL du domaine.
             </dd>
             <dt>Mettre en pause</dt>
-            <dd>Les requêtes s'arrêtent dans les 10 secondes, l'historique est conservé. « Reprendre » relance la surveillance.</dd>
+            <dd>Depuis la liste des URL. Les requêtes s'arrêtent dans les 10 secondes, l'historique est conservé. « Reprendre » relance la surveillance.</dd>
             <dt>Supprimer</dt>
             <dd>
-              Définitif, après confirmation : l'URL, toutes ses requêtes et ses incidents. Le domaine est supprimé
+              Depuis la liste des URL. Définitif, après confirmation : l'URL, toutes ses requêtes et ses incidents. Le domaine est supprimé
               avec sa dernière URL.
             </dd>
             <dt>Exporter</dt>
@@ -557,6 +599,65 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
         </section>
 
         <!-- ------------------------------------------------------------------ -->
+        <section id="administration">
+          <h2>Administration et mode du site</h2>
+          <p>
+            Tout le monde peut consulter les pages du site. Modifier quoi que ce soit passe par l'espace d'administration,
+            qui se règle dans le fichier <code>.env</code> et demande deux secrets : une adresse et un mot de passe.
+          </p>
+          <pre class="inline-code" tabindex="0"><code>ADMIN_PATH=gestion-x7k2           # adresse secrète : https://…/gestion-x7k2 (6 à 40 caractères : minuscules, chiffres, - et _)
+ADMIN_PASSWORD=un-mot-de-passe-long   # 12 caractères au moins
+API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</code></pre>
+          <dl class="defs">
+            <dt>Adresse secrète</dt>
+            <dd>
+              Elle n'apparaît dans aucune page ni dans <code>robots.txt</code>. Toute autre adresse reçoit une erreur 404,
+              comme une page qui n'existe pas. C'est une première protection, qui double celle du mot de passe.
+            </dd>
+            <dt>Connexion</dt>
+            <dd>
+              Mot de passe seul. Au bout de 5 erreurs, la connexion est bloquée un quart d'heure. La session dure 8 heures
+              et se ferme avec « Se déconnecter » ; changer <code>ADMIN_PASSWORD</code> ou <code>API_KEY</code> ferme toutes
+              les sessions ouvertes. Sans <code>ADMIN_PATH</code> ou avec un mot de passe trop court, l'espace
+              d'administration reste fermé.
+            </dd>
+            <dt>Contenu</dt>
+            <dd>
+              Tableau de bord (domaines, URL, requêtes, incidents, abonnés, taille de la base), URL surveillées (ajouter,
+              modifier, mettre en pause, supprimer), Alertes par mail (état de l'envoi, mail de test, abonnés) et Paramètres.
+            </dd>
+          </dl>
+
+          <h3>Mode du site</h3>
+          <p>
+            Le réglage Page d'accueil des Paramètres choisit ce que voient les visiteurs à l'adresse de base du site.
+          </p>
+          <dl class="defs">
+            <dt>Interne</dt>
+            <dd>
+              Par défaut. L'accueil est la liste des domaines. Le site demande aux moteurs de recherche de ne pas
+              l'indexer (<code>robots.txt</code>). C'est le réglage d'un outil utilisé dans une entreprise.
+            </dd>
+            <dt>Public</dt>
+            <dd>
+              L'accueil est une page de présentation, avec ses balises pour les moteurs de recherche (titre, description,
+              Open Graph, données structurées, <code>sitemap.xml</code>, avec la page de chaque domaine). La liste des domaines passe à l'adresse
+              <code>/domaines</code>. L'adresse du site, nécessaire à ces balises, est <code>PUBLIC_URL</code>.
+            </dd>
+          </dl>
+
+          <h3>Mettre le site en ligne</h3>
+          <p>
+            Le mot de passe de l'administration ne doit jamais circuler en clair : sur internet, placez devant l'interface un
+            serveur HTTPS (Caddy, nginx…) et faites écouter l'interface sur la machine seulement
+            (<code>WEB_HOST=127.0.0.1</code> dans <code>.env</code>). L'API écoute déjà sur la machine seulement
+            (<code>API_HOST</code>). Le cookie de session est alors marqué <code>Secure</code>, et réservé à
+            l'espace d'administration. Les en-têtes de sécurité (<code>X-Frame-Options</code>,
+            <code>X-Content-Type-Options</code>, <code>Referrer-Policy</code>) sont envoyés par l'interface.
+          </p>
+        </section>
+
+        <!-- ------------------------------------------------------------------ -->
         <section id="api">
           <h2>API</h2>
           <p>
@@ -565,7 +666,14 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
           </p>
           <dl class="defs">
             <dt>Adresse</dt><dd><code>{{ origin }}/api/…</code> : celle de l'interface, port 3000.</dd>
-            <dt>Authentification</dt><dd>Aucune. Pas de clé à fournir : toute personne qui atteint l'interface atteint aussi l'API.</dd>
+            <dt>Authentification</dt>
+            <dd>
+              Lire est libre : aucune clé pour les données des pages publiques. Écrire (ajouter, modifier, supprimer une URL,
+              retirer un abonné, envoyer un mail de test, changer un réglage) et lire les données privées (abonnés, état de
+              l'envoi des mails, statistiques de l'administration) demandent la clé d'API (<code>API_KEY</code> du fichier
+              <code>.env</code>) dans l'en-tête <code>X-API-Key</code>. L'abonnement aux alertes par mail reste ouvert : il est
+              confirmé par le lien du mail. Une clé fausse reçoit une erreur 401 ; après 10 erreurs en 15 minutes, 429.
+            </dd>
             <dt>Format</dt>
             <dd>
               JSON. Durées en millisecondes, tailles en octets, pourcentages de 0 à 100, dates au format
@@ -643,8 +751,12 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
             </table>
           </div>
           <p class="after">
-            Seuls ces appels d'écriture sont acceptés à cette adresse ; les autres reçoivent une erreur 405.
+            Seuls ces appels d'écriture sont acceptés à cette adresse ; les autres reçoivent une erreur 405. Sans clé,
+            un appel qui en demande une reçoit une erreur 401. Exemple, avec curl :
           </p>
+          <pre class="inline-code" tabindex="0"><code>curl -X POST "{{ origin }}/api/monitors" \
+  -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"url": "https://exemple.fr/", "name": "Accueil", "interval_seconds": 300}'</code></pre>
 
           <h3>Scripts d'exemple</h3>
           <p>
@@ -688,8 +800,9 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
             <li>l'adresse IP d'un serveur DNS, avec ou sans port : <code>10.0.0.53</code>, <code>10.0.0.53:5353</code>.</li>
           </ul>
           <p>
-            L'interface n'a pas de connexion : toute personne qui y accède peut consulter toutes les données
-            (y compris par l'API) et ajouter, modifier, mettre en pause ou supprimer des URL.
+            Consulter est libre : toute personne qui atteint l'interface voit les états, les mesures et les incidents
+            (y compris par l'API). Les adresses des abonnés, la configuration du mail et les écritures sont réservées à
+            l'administration (mot de passe) et à la clé d'API.
           </p>
         </section>
       </article>
@@ -699,7 +812,7 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
 
 <style scoped>
 .intro { margin: 16px 0 48px; }
-.lead { margin: 12px 0 0; max-width: 60ch; font-size: var(--step-1); text-wrap: pretty; }
+.lead { margin: 12px 0 0; max-width: 72ch; font-size: var(--step-1); text-wrap: pretty; }
 
 .doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
 .toc { position: sticky; top: 92px; }
@@ -707,13 +820,16 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
 .toc a { color: var(--ink-2); text-decoration: none; font-size: var(--step--1); }
 .toc a:hover { color: var(--ink); }
 
-.prose { max-width: 60ch; }
+/* Le texte occupe toute la colonne, comme les autres pages (Domaines, Incidents) : pas de limite de largeur. */
+.prose { max-width: none; }
 .prose p, .prose li, .prose dd { text-wrap: pretty; }
 .prose section { scroll-margin-top: 84px; padding-bottom: 40px; margin-bottom: 40px; border-bottom: 1px solid var(--line-soft); }
 .prose section:last-child { border-bottom: 0; }
 .prose h2 { font-size: var(--step-3); font-weight: 700; font-stretch: 80%; letter-spacing: -0.005em; margin-bottom: 16px; }
 .prose h3 { font-size: var(--step-1); margin: 32px 0 8px; }
 .prose p { margin: 0 0 14px; line-height: 1.6; }
+/* Plusieurs paragraphes dans une définition : de l'air entre eux, aucun après le dernier. */
+.defs dd p:last-child { margin-bottom: 0; }
 .prose ul { margin: 0 0 14px; padding-left: 20px; line-height: 1.6; }
 .prose code {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 0.86em;
@@ -750,7 +866,7 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
   border-radius: 10px; font-size: 0.82rem; line-height: 1.6;
 }
 .inline-code code { background: none; border: 0; padding: 0; font-size: inherit; }
-.prose .after { margin-top: 12px; max-width: 64ch; font-size: var(--step--1); color: var(--ink-2); }
+.prose .after { margin-top: 12px; font-size: var(--step--1); color: var(--ink-2); }
 .langs { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); margin: 4px 0 18px; }
 .langs button {
   border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);

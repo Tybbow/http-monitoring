@@ -6,7 +6,7 @@
 //	SMTP_PORT      465 (SSL dès la connexion, défaut) ou 587 (STARTTLS)
 //	SMTP_USER      identifiant (en général l'adresse complète)
 //	SMTP_PASSWORD  mot de passe
-//	SMTP_FROM      expéditeur, « notification@exemple.com » ou « Monitoring <notification@exemple.com> » (défaut : SMTP_USER)
+//	SMTP_FROM      expéditeur, « notification@exemple.com » ou « ntwrkperf <notification@exemple.com> » (défaut : SMTP_USER)
 //	PUBLIC_URL     adresse de l'application, pour les liens des mails (https://monitoring.exemple.com)
 //	MAIL_TZ        fuseau horaire des heures écrites dans les mails (défaut : Europe/Paris)
 package mail
@@ -80,7 +80,7 @@ func FromEnv() (Config, error) {
 		c.From, c.FromName = a.Address, a.Name
 	}
 	if c.FromName == "" {
-		c.FromName = "Monitoring"
+		c.FromName = "ntwrkperf"
 	}
 	return c, nil
 }

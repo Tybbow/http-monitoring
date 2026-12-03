@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Bucket, Check, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
-import type { AlertForm } from '~/utils/alertForm'
 
 const route = useRoute()
+const { home } = useSite()
 // Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
 const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
 const { range, label: rangeLabel } = useRange()
@@ -17,7 +17,7 @@ const { data: series, refresh: r3 } = useApi<Series>(() => `/api/monitors/${id.v
 const { data: errors, refresh: r4 } = useApi<ErrorGroup[]>(() => `/api/monitors/${id.value}/errors`, { query: q })
 const { data: checks, refresh: r5 } = useApi<Check[]>(() => `/api/monitors/${id.value}/checks`, { query: { limit: 25 } })
 useLive(r1, r2, r3, r4, refreshChecks, refreshRaw)
-useHead({ title: computed(() => m.value ? `${m.value.name} · Monitoring` : 'Monitoring') })
+useHead({ title: computed(() => m.value ? `${m.value.name} · ntwrkperf` : 'ntwrkperf') })
 
 // ---- historique brut paginé ----
 const older = ref<Check[]>([])
@@ -193,84 +193,8 @@ async function exportCsv() {
   }
 }
 
-// ---- modification des alertes ----
-const editing = ref(false)
-const alertForm = reactive<AlertForm>(alertFormFrom())
-const toggling = ref(false)
-async function togglePause() {
-  if (!m.value) return
-  toggling.value = true
-  saveError.value = ''
-  try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { enabled: !m.value.enabled } })
-    await Promise.all([r1(), r2(), r3(), r4()])
-  } catch (e) {
-    saveError.value = apiError(e)
-  } finally {
-    toggling.value = false
-  }
-}
-const confirmDelete = ref(false)
-const deleting = ref(false)
-async function deleteMonitor() {
-  if (!m.value) return
-  deleting.value = true
-  saveError.value = ''
-  const domainId = m.value.domain_id
-  try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'DELETE' })
-    // Le domaine disparaît avec sa dernière URL : on retourne à l'accueil dans ce cas.
-    const stillThere = await $fetch(`/api/domains/${domainId}`).then(() => true, () => false)
-    await navigateTo({ path: stillThere ? `/domains/${domainId}` : '/', query: route.query.range ? { range: route.query.range } : {} })
-  } catch (e) {
-    saveError.value = apiError(e)
-    deleting.value = false
-    confirmDelete.value = false
-  }
-}
-const expectedBody = ref('')
-const nameEdit = ref('')
-const iconEdit = ref('')
-const followEdit = ref(true)
-const intervalEdit = ref(300)
-const timeoutEdit = ref(10)
-const iconFound = ref(false) // adresse venue de « Fetch favicon » et non d'une saisie
-// Icône du domaine : l'image, et ce qu'on explique sous le champ selon son origine.
+// Icône du domaine, à côté du nom de l'URL.
 const iconSrc = computed(() => `/api/domains/${m.value?.domain_id}/icon?v=${m.value?.icon_v}`)
-const iconHint = computed(() => {
-  if (!m.value?.icon_v) return "Aucune icône trouvée sur le site. Saisissez l'adresse d'une image (PNG, ICO, SVG…) ; laissé vide, le favicon du site est cherché de nouveau."
-  return m.value.icon_manual
-    ? 'Adresse saisie à la main. Videz le champ pour revenir à la recherche automatique sur le site.'
-    : "Trouvée sur le site. Remplacez-la par l'adresse d'une autre image, ou videz le champ pour relancer la recherche."
-})
-const saveError = ref('')
-const saving = ref(false)
-function startEdit() {
-  if (!m.value) return
-  Object.assign(alertForm, alertFormFrom(m.value))
-  expectedBody.value = m.value.expected_body ?? ''
-  nameEdit.value = m.value.name
-  iconEdit.value = m.value.icon_url ?? ''
-  followEdit.value = m.value.follow_redirects
-  intervalEdit.value = m.value.interval_seconds
-  timeoutEdit.value = m.value.timeout_seconds
-  iconFound.value = false
-  saveError.value = ''
-  editing.value = true
-}
-async function saveAlerts() {
-  saving.value = true
-  saveError.value = ''
-  try {
-    await $fetch(`/api/monitors/${id.value}`, { method: 'PATCH', body: { ...alertPayload(alertForm), expected_body: expectedBody.value, follow_redirects: followEdit.value, interval_seconds: intervalEdit.value, timeout_seconds: Number(timeoutEdit.value), name: nameEdit.value.trim(), icon_url: iconFound.value && iconEdit.value.trim() !== m.value?.icon_url ? '' : iconEdit.value.trim() } })
-    editing.value = false
-    await Promise.all([r1(), r2(), r3(), r4()])
-  } catch (e) {
-    saveError.value = apiError(e)
-  } finally {
-    saving.value = false
-  }
-}
 
 const thresholds = computed(() => {
   const x = m.value
@@ -301,7 +225,7 @@ const nextPoll = computed(() => {
     <LoadingSpinner v-else-if="!m" />
     <template v-else>
       <nav class="crumbs" aria-label="Fil d'Ariane">
-        <NuxtLink :to="{ path: '/', query: route.query }">Domaines</NuxtLink>
+        <NuxtLink :to="{ path: home, query: route.query }">Domaines</NuxtLink>
         <span aria-hidden="true">/</span>
         <NuxtLink :to="{ path: `/domains/${m.domain_id}`, query: route.query }">{{ m.domain }}</NuxtLink>
       </nav>
@@ -384,16 +308,13 @@ const nextPoll = computed(() => {
             </dd>
             <dt>Timeout</dt><dd>{{ m.timeout_seconds }} s</dd>
             <dt>Réponse attendue</dt><dd>{{ m.expected_status ? `code ${m.expected_status}` : 'code 2xx ou 3xx' }}</dd>
-            <template v-if="!editing">
-              <dt>Texte attendu</dt><dd>{{ m.expected_body ? `« ${m.expected_body} »` : 'aucun' }}</dd>
-              <dt>Alertes</dt><dd>{{ m.alert_enabled ? `incident après ${plural(m.failure_threshold, 'vérification', 'vérifications')} de suite` : 'désactivées' }}</dd>
-              <dt>Seuils</dt>
-              <dd>
-                <template v-if="thresholds.length"><span v-for="t in thresholds" :key="t.label" class="thr">{{ t.label }} {{ fmtMs(t.v) }}</span></template>
-                <template v-else>aucun</template>
-              </dd>
-
-            </template>
+            <dt>Texte attendu</dt><dd>{{ m.expected_body ? `« ${m.expected_body} »` : 'aucun' }}</dd>
+            <dt>Alertes</dt><dd>{{ m.alert_enabled ? `incident après ${plural(m.failure_threshold, 'vérification', 'vérifications')} de suite` : 'désactivées' }}</dd>
+            <dt>Seuils</dt>
+            <dd>
+              <template v-if="thresholds.length"><span v-for="t in thresholds" :key="t.label" class="thr">{{ t.label }} {{ fmtMs(t.v) }}</span></template>
+              <template v-else>aucun</template>
+            </dd>
             <dt>Serveur DNS</dt><dd>{{ dnsLabel(m.last_check?.dns_server) }}</dd>
             <dt>Adresse IP</dt><dd>{{ m.last_check?.ip || '—' }}<span v-if="m.last_check?.ip" class="muted"> (résolue par le DNS)</span></dd>
             <dt>Certificat</dt>
@@ -402,56 +323,6 @@ const nextPoll = computed(() => {
               <template v-else>—</template>
             </dd>
           </dl>
-          <div v-if="editing" class="edit">
-            <label class="field">
-              <span>Nom</span>
-              <input v-model="nameEdit" type="text" class="input" placeholder="Par défaut : l'URL">
-            </label>
-            <IconField v-model="iconEdit" v-model:found="iconFound" :page-url="m.url" :stored="m.icon_v ? iconSrc : ''" :note="iconHint" />
-            <h3 class="edit-title">Polling</h3>
-            <div class="pair">
-              <label class="field">
-                <span>Fréquence</span>
-                <select v-model.number="intervalEdit" class="input">
-                  <option v-for="i in intervalChoices(m.interval_seconds)" :key="i.value" :value="i.value">{{ i.label }}</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Délai maximum (s)</span>
-                <input v-model="timeoutEdit" type="number" min="1" max="300" class="input" required>
-              </label>
-            </div>
-            <h3 class="edit-title">Vérification de la réponse</h3>
-            <label class="field">
-              <span>Texte présent dans la réponse</span>
-              <input v-model="expectedBody" type="text" class="input" placeholder="Aucun">
-            </label>
-            <label class="check">
-              <input v-model="followEdit" type="checkbox"> Suivre les redirections
-            </label>
-            <h3 class="edit-title">Alertes</h3>
-            <AlertFields :form="alertForm" />
-            <p v-if="saveError" class="down-t" role="alert">{{ saveError }}</p>
-            <div class="edit-actions">
-              <button type="button" class="btn primary" :disabled="saving" @click="saveAlerts">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
-              <button type="button" class="btn" :disabled="saving" @click="editing = false">Annuler</button>
-            </div>
-          </div>
-          <div v-else class="edit-btn">
-            <div v-if="confirmDelete" class="confirm" role="alertdialog" aria-labelledby="del-title">
-              <p id="del-title">Supprimer cette URL et tout son historique (requêtes, incidents) ? Le domaine est supprimé avec sa dernière URL. Cette action est définitive.</p>
-              <div class="edit-actions">
-                <button type="button" class="btn danger" :disabled="deleting" @click="deleteMonitor">{{ deleting ? 'Suppression…' : 'Supprimer définitivement' }}</button>
-                <button type="button" class="btn" :disabled="deleting" @click="confirmDelete = false">Annuler</button>
-              </div>
-            </div>
-            <div v-else class="edit-actions">
-              <button type="button" class="btn" @click="startEdit">Modifier</button>
-              <button type="button" class="btn" :disabled="toggling" @click="togglePause">{{ m.enabled ? 'Mettre en pause' : 'Reprendre' }}</button>
-              <button type="button" class="btn danger" @click="confirmDelete = true">Supprimer</button>
-            </div>
-            <p v-if="saveError" class="down-t" role="alert">{{ saveError }}</p>
-          </div>
         </section>
       </div>
 
@@ -563,13 +434,6 @@ const nextPoll = computed(() => {
 }
 .export button:hover:not(:disabled), .export select:hover { border-color: var(--ink-2); }
 .export button:disabled { opacity: 0.6; cursor: wait; }
-.edit { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); display: grid; gap: 14px; }
-.edit-title { margin: 0; font-size: var(--step-0); font-weight: 650; }
-.field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
-.check { display: flex; align-items: center; gap: 8px; }
-.edit-actions { display: flex; gap: 10px; }
-.edit-btn { margin-top: 18px; }
-.confirm p { margin: 0 0 10px; color: var(--down); font-weight: 600; }
 .picker button:disabled { opacity: 0.4; cursor: not-allowed; }
 .strip-wrap { margin-top: 4px; }
 .strip-axis { display: flex; justify-content: space-between; font-size: var(--step--1); margin-top: 4px; }
@@ -578,7 +442,6 @@ const nextPoll = computed(() => {
 .conf dt { color: var(--ink-2); }
 .conf dd { margin: 0; }
 .title { display: flex; align-items: center; gap: 14px; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 /* Fond clair : les favicons sont dessinés pour un onglet clair, plusieurs disparaîtraient sur du noir. */
 .icon-prev { flex: none; box-sizing: content-box; padding: 3px; border-radius: 6px; background: #d9d7d3; object-fit: contain; }
 .thr { display: inline-block; margin-right: 14px; white-space: nowrap; }

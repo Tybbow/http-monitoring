@@ -4,9 +4,9 @@
 // contour rouge (panne) ou jaune (lenteur), avec une lueur, signale un problème ; un domaine en pause est grisé.
 // Le nom et les chiffres du domaine n'apparaissent qu'au survol (infobulle de la ruche). Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
 import type { LocationQueryRaw } from 'vue-router'
-import type { DomainSummary } from '~/utils/types'
+import type { DomainSummary, Series } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw }>()
+const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<number, Series> }>()
 
 const sorted = computed(() => [...props.domains].sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name)))
 
@@ -23,7 +23,7 @@ const wall = ref<HTMLElement>()
 const active = ref<{ d: DomainSummary; x: number; y: number; below: boolean } | null>(null)
 function show(d: DomainSummary, e: Event) {
   const t = e.currentTarget as HTMLElement
-  const below = t.offsetTop < 210 // place pour l'infobulle (environ 200 px) au-dessus de la tuile
+  const below = t.offsetTop < 250 // place pour l'infobulle (environ 240 px) au-dessus de la tuile
   const half = TIP_WIDTH / 2
   const x = Math.min(Math.max(t.offsetLeft + t.offsetWidth / 2, half), Math.max((wall.value?.clientWidth ?? 0) - half, half))
   active.value = { d, x, y: below ? t.offsetTop + t.offsetHeight + 8 : t.offsetTop - 8, below }
@@ -49,7 +49,7 @@ function show(d: DomainSummary, e: Event) {
         <span v-else class="abbr">{{ domainAbbr(d.name) }}</span>
       </NuxtLink>
 
-      <DomainTip v-if="active" :d="active.d" :class="{ below: active.below }" :style="{ left: `${active.x}px`, top: `${active.y}px` }" />
+      <DomainTip v-if="active" :d="active.d" :series="series?.get(active.d.id)" :class="{ below: active.below }" :style="{ left: `${active.x}px`, top: `${active.y}px` }" />
     </div>
   </div>
 </template>

@@ -3,6 +3,9 @@ import type { Bucket, Status } from './types'
 
 const nf = (digits: number) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits, minimumFractionDigits: digits })
 
+/** Entier avec séparateur de milliers : 247 166. */
+export const fmtInt = (v: number | null | undefined): string => (v == null ? '—' : new Intl.NumberFormat('fr-FR').format(v))
+
 export function fmtMs(v: number | null | undefined): string {
   if (v == null) return '—'
   if (v >= 1000) return `${nf(v >= 10000 ? 1 : 2).format(v / 1000)} s`
@@ -126,3 +129,11 @@ export function intervalChoices(current?: number) {
 
 /** Largeur de l'infobulle d'un domaine (Ruche, Favicons), connue d'avance pour la garder dans le cadre. */
 export const TIP_WIDTH = 250
+
+/** Typographie française : espace insécable avant « : ; ? ! % » », après « «, et entre un nombre et son unité. */
+export function fr(s: string): string {
+  return s
+    .replace(/ ([:;?!%»])/g, '\u00a0$1')
+    .replace(/« /g, '«\u00a0')
+    .replace(/(\d) (ms|s|h|min|j|jours|Ko|Mo|URL)\b/g, '$1\u00a0$2')
+}

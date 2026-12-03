@@ -23,6 +23,8 @@ type Monitor struct {
 	MaxBodyBytes    int64             `json:"max_body_bytes"`
 	FollowRedirects bool              `json:"follow_redirects"`
 	Enabled         bool              `json:"enabled"`
+	// Page d'accueil du domaine : la disponibilité du site est celle de cette page. Une seule par domaine.
+	IsHome bool `json:"is_home"`
 
 	// Icône du domaine (vue « Favicons »), commune à toutes les URL du domaine : adresse de l'image.
 	// En entrée, vide = recherche automatique sur le site, sinon adresse saisie. En sortie, l'adresse actuelle.
@@ -265,4 +267,51 @@ type Overview struct {
 	Counts        Counts   `json:"counts"`
 	OpenIncidents int      `json:"open_incidents"`
 	Uptime24h     *float64 `json:"uptime_24h"`
+}
+
+// SiteInfo : ce que la page d'accueil publique a besoin de savoir (lisible sans clé : aucun détail privé).
+type SiteInfo struct {
+	Presentation bool  `json:"presentation"` // true : « / » affiche la présentation (mode public)
+	Domains      int   `json:"domains"`
+	Monitors     int   `json:"monitors"`
+	Checks       int64 `json:"checks"` // mesures enregistrées (estimation)
+	Alerts       bool  `json:"alerts"` // l'abonnement aux alertes par mail est disponible (envoi configuré)
+}
+
+// AdminStats : le tableau de bord de l'espace d'administration.
+type AdminStats struct {
+	Presentation  bool             `json:"presentation"`
+	Domains       int              `json:"domains"`
+	Monitors      MonitorTotals    `json:"monitors"`
+	Checks        CheckTotals      `json:"checks"`
+	Incidents     IncidentTotals   `json:"incidents"`
+	Subscribers   SubscriberTotals `json:"subscribers"`
+	DatabaseBytes int64            `json:"database_bytes"`
+	LastCheckAt   *time.Time       `json:"last_check_at"` // dernière mesure des dernières 24 h ; nil : aucune
+	// Fréquence la plus rapide parmi les URL actives (secondes) : sert à juger si la dernière requête est trop ancienne.
+	FastestInterval *int `json:"fastest_interval_seconds"`
+}
+
+type MonitorTotals struct {
+	Total  int `json:"total"`
+	Active int `json:"active"`
+	Paused int `json:"paused"`
+}
+
+type CheckTotals struct {
+	Total   int64 `json:"total"` // estimation (statistiques de PostgreSQL)
+	Last24h int64 `json:"last_24h"`
+}
+
+type IncidentTotals struct {
+	Open     int `json:"open"`
+	OpenDown int `json:"open_down"`
+	OpenSlow int `json:"open_slow"`
+	Last24h  int `json:"last_24h"` // ouverts pendant les dernières 24 h
+}
+
+type SubscriberTotals struct {
+	Total     int `json:"total"`
+	Confirmed int `json:"confirmed"`
+	Pending   int `json:"pending"`
 }

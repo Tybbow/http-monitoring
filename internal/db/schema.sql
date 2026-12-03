@@ -111,6 +111,32 @@ CREATE TABLE IF NOT EXISTS domain_icons (
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()   -- dernier changement de l'image
 );
 
+-- Réglages de l'application (clé / valeur), modifiés depuis l'espace d'administration.
+-- presentation = 'true' : la page d'accueil du site est la page de présentation (mode public) ;
+-- absent ou 'false' : l'accueil est la liste des domaines (mode interne).
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT        PRIMARY KEY,
+    value      TEXT        NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Page d'accueil d'un domaine : la page dont la disponibilité représente celle du site. Une seule par domaine.
+-- À la création de la colonne (une fois), les pages déjà nommées « Accueil » sont reprises ; à défaut, la page à la
+-- racine du site. Le verrou évite que l'API et le checker, démarrés ensemble, fassent ce travail deux fois.
+DO $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(7305001);
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'monitors' AND column_name = 'is_home') THEN
+        ALTER TABLE monitors ADD COLUMN is_home BOOLEAN NOT NULL DEFAULT false;
+        UPDATE monitors m SET is_home = true FROM (
+            SELECT DISTINCT ON (domain_id) id FROM monitors
+            WHERE name ~* '^accueil' OR url ~ '^https?://[^/?#]+/?([?#].*)?$'
+            ORDER BY domain_id, (name ~* '^accueil') DESC, (url ~ '^https?://[^/?#]+/?([?#].*)?$') DESC, id
+        ) pick WHERE m.id = pick.id;
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_monitors_one_home ON monitors(domain_id) WHERE is_home;
+
 -- Mise à niveau d'une base créée avec une version précédente du schéma.
 ALTER TABLE monitors ALTER COLUMN interval_seconds SET DEFAULT 300;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_body     TEXT    NOT NULL DEFAULT '';

@@ -35,6 +35,7 @@ export interface Monitor {
   max_body_bytes: number
   follow_redirects: boolean
   enabled: boolean
+  is_home: boolean // page d'accueil du domaine : sa disponibilité est celle du site (une seule par domaine)
   icon_url: string // icône du domaine : adresse de l'image ('' = aucune) ; en entrée, vide = recherche automatique
   icon_manual: boolean // saisie à la main : jamais remplacée par la recherche automatique
   icon_v: number // 0 = pas d'image ; sinon change avec l'image
@@ -68,7 +69,7 @@ export interface DomainSummary {
   counts: Counts
   open_incidents: number
   uptime_24h: number | null // disponibilité du site (page d'accueil)
-  uptime_source: 'home' | 'urls' // « urls » : aucune page d'accueil surveillée, moyenne des URL
+  uptime_source: 'home' | 'urls' // « urls » : aucune page d'accueil définie, moyenne des URL
   uptime_urls_24h: number | null // moyenne des disponibilités de toutes les URL
   p95_total_24h: number | null
   tls_expiry: string | null
@@ -160,4 +161,26 @@ export interface MailSettings {
   user_set: boolean
   public_url: string
   timezone: string
+}
+
+/** GET /api/site : le mode du site et les compteurs de la page de présentation. */
+export interface SiteInfo {
+  presentation: boolean // true : « / » affiche la présentation (mode public)
+  domains: number
+  monitors: number
+  checks: number // mesures enregistrées (estimation)
+  alerts: boolean // l'abonnement aux alertes par mail est disponible
+}
+
+/** GET /<admin>/_api/admin/stats : le tableau de bord de l'administration. */
+export interface AdminStats {
+  presentation: boolean
+  domains: number
+  monitors: { total: number; active: number; paused: number }
+  checks: { total: number; last_24h: number }
+  incidents: { open: number; open_down: number; open_slow: number; last_24h: number }
+  subscribers: { total: number; confirmed: number; pending: number }
+  database_bytes: number
+  last_check_at: string | null
+  fastest_interval_seconds: number | null // fréquence la plus rapide des URL actives
 }

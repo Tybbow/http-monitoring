@@ -10,14 +10,19 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Côté serveur uniquement : jamais envoyé au navigateur.
-    // Surchargés par NUXT_API_BASE et NUXT_API_KEY.
+    // Surchargés par NUXT_API_BASE, NUXT_API_KEY, NUXT_ADMIN_PATH et NUXT_ADMIN_PASSWORD.
     apiBase: 'http://localhost:8080',
     apiKey: '',
+    adminPath: '', // adresse secrète de l'espace d'administration (ADMIN_PATH) : jamais dans une page publique
+    adminPassword: '', // mot de passe de l'espace d'administration (ADMIN_PASSWORD)
+    public: {
+      siteUrl: '', // adresse publique du site (PUBLIC_URL) : balises SEO, robots.txt, sitemap.xml
+    },
   },
   app: {
     head: {
       htmlAttrs: { lang: 'fr' },
-      title: 'Monitoring',
+      title: 'ntwrkperf',
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
         // Police principale préchargée (latin) ; les fichiers sont dans public/fonts.

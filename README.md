@@ -21,6 +21,8 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
   S'y ajoutent le code HTTP, la taille de la réponse, l'adresse IP contactée, le serveur DNS utilisé et la date d'expiration du certificat. Quand l'URL redirige, chaque phase additionne toutes les étapes de la redirection : la somme des phases fait toujours le temps total.
 - **Alerté.** Chacun s'abonne par mail aux pannes des domaines qui le concernent, directement depuis la page du domaine.
 - **Lisible.** Les URL sont regroupées par domaine, avec quatre affichages : liste, grille, ruche et favicons.
+- **Protégé.** Tout le monde peut consulter ; ajouter, modifier ou supprimer une URL passe par un espace d'administration (adresse secrète et mot de passe).
+- **Interne ou public.** Un réglage choisit l'accueil : la liste des domaines (outil d'entreprise) ou une page de présentation pour le web.
 - **Léger.** Un checker et une API en Go, PostgreSQL, une interface Nuxt. Le tout démarre avec Docker Compose.
 
 ## Fonctionnalités
@@ -35,7 +37,9 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Alertes de panne par mail : chacun s'abonne aux domaines qui le concernent (avec confirmation par mail), un seul mail par domaine pour plusieurs URL tombées ensemble, l'étape où la requête bloque indiquée dans le mail, et un avertissement quand une grande partie des domaines tombe d'un coup (problème probable côté surveillance).
 - Expiration du certificat signalée en orange à moins de 30 jours, en rouge à moins de 7.
 - Bouton « Tester » pour essayer une URL avant de l'enregistrer.
-- Export des mesures et API JSON pour vos propres scripts.
+- Export des mesures et API JSON pour vos propres scripts (lecture libre, écriture avec la clé d'API).
+- Espace d'administration : tableau de bord, gestion des URL, alertes par mail, réglages du site. Session de 8 heures, essais de mot de passe limités.
+- Page de présentation pour un site public, avec ses balises de référencement (titre, description, Open Graph, données structurées, `sitemap.xml`).
 - Détection des doublons (`www.` compris).
 - Vue « Favicons » : un grand rectangle avec l'icône de chaque site. Le favicon est cherché automatiquement à l'ajout d'une URL (le plus net est gardé) et peut être saisi à la main.
 
@@ -54,11 +58,11 @@ Il faut Docker et Docker Compose.
 ```sh
 git clone https://github.com/Tybbow/http-monitoring.git
 cd http-monitoring
-cp .env.example .env
+cp .env.example .env     # puis renseignez API_KEY, ADMIN_PATH et ADMIN_PASSWORD
 docker compose up -d --build
 ```
 
-Ouvrez ensuite <http://localhost:3000> et ajoutez une première URL.
+Ouvrez ensuite <http://localhost:3000>. Pour ajouter une première URL, allez à l'adresse secrète de l'administration : `http://localhost:3000/<ADMIN_PATH>`, puis saisissez `ADMIN_PASSWORD`.
 
 La page **Documentation** de l'interface explique chaque indicateur, chaque graphique et l'API.
 
@@ -68,9 +72,13 @@ Les réglages se font dans le fichier `.env` :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `API_KEY` | *(obligatoire)* | Clé partagée entre l'interface et l'API, jamais envoyée au navigateur. |
+| `API_KEY` | *(obligatoire)* | Clé partagée entre l'interface et l'API, jamais envoyée au navigateur. Elle sert aussi aux scripts (en-tête `X-API-Key`). |
+| `ADMIN_PATH` | *(obligatoire)* | Adresse secrète de l'espace d'administration (`/<ADMIN_PATH>`) : 6 à 40 caractères, minuscules, chiffres, `-` et `_`. |
+| `ADMIN_PASSWORD` | *(obligatoire)* | Mot de passe de l'espace d'administration : 12 caractères au moins. |
 | `WEB_PORT` | `3000` | Port de l'interface. |
+| `WEB_HOST` | `0.0.0.0` | Adresse d'écoute de l'interface. `127.0.0.1` derrière un serveur HTTPS placé sur la même machine. |
 | `API_PORT` | `8080` | Port de l'API. |
+| `API_HOST` | `127.0.0.1` | Adresse d'écoute de l'API : la machine seulement par défaut. |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` ou une adresse IP (`10.0.0.53`). |
 | `POSTGRES_PASSWORD` | `monitoring` | Mot de passe de la base. |
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
@@ -78,13 +86,13 @@ Les réglages se font dans le fichier `.env` :
 | `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. |
 | `SMTP_PORT` | `465` | `465` (SSL dès la connexion) ou `587` (STARTTLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | *(vides)* | Identifiants de la boîte d'envoi. |
-| `SMTP_FROM` | `SMTP_USER` | Expéditeur, par exemple `Monitoring <notification@exemple.com>`. |
-| `PUBLIC_URL` | `http://localhost:3000` | Adresse de l'interface, pour les liens des mails. |
+| `SMTP_FROM` | `SMTP_USER` | Expéditeur, par exemple `ntwrkperf <notification@exemple.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Adresse du site : liens des mails, balises de référencement, `sitemap.xml`. |
 | `MAIL_TZ` | `Europe/Paris` | Fuseau horaire des heures écrites dans les mails. |
 
 ## Alertes par mail
 
-Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle uniquement dans `.env` : l'interface n'a pas de comptes, un mot de passe saisi dans une page serait lisible par tous.
+Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle uniquement dans `.env` : le mot de passe d'une messagerie n'a rien à faire dans une page web.
 
 1. Créez une boîte d'envoi, par exemple `notification@exemple.com`.
 2. Renseignez-la dans `.env` (exemple avec OVH) :
@@ -94,17 +102,72 @@ Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle un
    SMTP_PORT=465
    SMTP_USER=notification@exemple.com
    SMTP_PASSWORD=mot-de-passe-de-la-boite
-   SMTP_FROM="Monitoring <notification@exemple.com>"
+   SMTP_FROM="ntwrkperf <notification@exemple.com>"
    PUBLIC_URL=https://monitoring.exemple.com
    ```
 
    `PUBLIC_URL` est l'adresse à laquelle les destinataires ouvrent l'interface : elle sert aux liens des mails.
 3. Relancez l'API et le checker : `docker compose up -d api checker`.
-4. Ouvrez **Paramètres** (roue crantée en haut à droite) et envoyez un mail de test.
+4. Ouvrez l'espace d'administration, page **Alertes par mail**, et envoyez un mail de test.
 
-Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Paramètres liste les abonnés et permet d'abonner une adresse à tous les domaines.
+Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Alertes par mail de l'administration liste les abonnés et permet d'abonner une adresse à tous les domaines.
 
 Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
+
+## Espace d'administration
+
+L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est liée depuis aucune page, ne figure pas dans `robots.txt`, et toute autre adresse reçoit une erreur 404 : c'est une première protection, qui double celle du mot de passe.
+
+- **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base.
+- **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Les pages publiques n'ont aucun bouton d'écriture.
+- **Alertes par mail** : état de l'envoi, mail de test, abonnés.
+- **Paramètres** : la page d'accueil du site (voir ci-dessous).
+
+La connexion se fait avec `ADMIN_PASSWORD` seul. Après 5 erreurs, elle est bloquée un quart d'heure. La session dure 8 heures (cookie `HttpOnly`, `SameSite=Strict`, limité à l'espace d'administration) ; changer `ADMIN_PASSWORD` ou `API_KEY` ferme toutes les sessions. Les écritures ne sont acceptées que depuis les pages du site (contrôle `Origin` en plus du cookie).
+
+**Les scripts** utilisent la clé d'API dans l'en-tête `X-API-Key`, à la même adresse que l'interface :
+
+```sh
+curl -X POST http://localhost:3000/api/monitors \
+  -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"url": "https://exemple.fr/", "name": "Accueil"}'
+```
+
+La lecture des données publiques ne demande aucune clé. Les adresses des abonnés, la configuration du mail et les en-têtes personnalisés des URL ne sont renvoyés qu'avec la clé.
+
+## Public ou interne
+
+Le réglage **Page d'accueil** des Paramètres de l'administration choisit ce que voient les visiteurs :
+
+- **Interne** (par défaut) : `/` est la liste des domaines, sans page de présentation. Le site demande aux moteurs de recherche de ne pas l'indexer.
+- **Public** : `/` est une page de présentation, avec ses balises de référencement et un `sitemap.xml` (la présentation, la liste, la documentation, les incidents et la page de chaque domaine, pas celles des URL) ; la liste des domaines passe à `/domaines`.
+
+## Mettre en ligne
+
+Le mot de passe de l'administration ne doit jamais circuler en clair : sur Internet, placez devant l'interface un serveur HTTPS. Avec nginx (le certificat vient de Let's Encrypt, par exemple avec `certbot --nginx`) :
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name monitoring.exemple.com;
+    # ssl_certificate et ssl_certificate_key : voir certbot
+
+    gzip on;                 # l'interface ne compresse pas elle-même ses réponses
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json application/xml image/svg+xml;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Les trois `proxy_set_header` comptent : `X-Forwarded-Proto` rend le cookie de session `Secure`, `X-Forwarded-For` donne la vraie adresse du visiteur à la limite d'essais de mot de passe, et `Host` permet le contrôle de l'origine des écritures. Avec Caddy, `encode zstd gzip` et `reverse_proxy 127.0.0.1:3000` suffisent.
+
+Dans `.env` : `WEB_HOST=127.0.0.1` (l'interface n'écoute plus que la machine), `PUBLIC_URL=https://monitoring.exemple.com`, et un `ADMIN_PASSWORD` long. L'API écoute déjà sur la machine seulement (`API_HOST`), et la base aussi.
 
 ## Optimisation de PostgreSQL
 
@@ -162,7 +225,7 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 
 ## Limites de cette version
 
-- **Pas d'authentification.** Toute personne qui atteint l'interface voit tout et peut ajouter des URL. L'outil est pensé pour un réseau interne : ne l'exposez pas sur Internet tel quel.
+- **Un seul administrateur.** Un mot de passe unique ouvre l'administration : pas de comptes ni de rôles. La consultation est libre pour tous ceux qui atteignent le site ; sur Internet, placez-le derrière HTTPS (voir « Mettre en ligne »).
 - **Alertes par mail seulement** : pas encore de Slack, Discord ou webhook. Les lenteurs ne sont visibles que dans l'interface.
 - Sondes HTTP seulement : pas de ping, TCP ou base de données en direct.
 

@@ -23,6 +23,8 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
   It also records the HTTP status code, response size, IP address reached, DNS server used and certificate expiry date. When the URL redirects, each phase adds up every step of the redirect, so the phases always add up to the total time.
 - **Alerting.** Anyone can subscribe by email to outages of the domains they care about, right from the domain's page.
 - **Readable.** URLs are grouped by domain, with four views: list, grid, honeycomb and favicons.
+- **Protected.** Anyone can look; adding, changing or deleting a URL goes through an administration area (secret address and password).
+- **Internal or public.** One setting chooses the home page: the domain list (a company tool) or a presentation page for the web.
 - **Lightweight.** A Go checker and API, PostgreSQL, a Nuxt interface. Everything starts with Docker Compose.
 
 ## Features
@@ -37,7 +39,9 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Outage alerts by email: anyone can subscribe to the domains they care about (confirmed by email), one email per domain when several URLs go down together, the step where the request got stuck stated in the email, and a warning when a large share of domains goes down at once (likely a problem on the monitoring side).
 - Certificate expiry flagged in orange under 30 days, in red under 7.
 - "Test" button to try a URL before saving it.
-- Measurement export and a JSON API for your own scripts.
+- Measurement export and a JSON API for your own scripts (reading is open, writing needs the API key).
+- Administration area: dashboard, URL management, email alerts, site settings. 8-hour session, rate-limited password attempts.
+- Presentation page for a public site, with its search-engine tags (title, description, Open Graph, structured data, `sitemap.xml`).
 - "Favicons" view: one large rectangle with the icon of every site. The favicon is looked up automatically when a URL is added (the sharpest one is kept) and can also be entered by hand.
 - Duplicate detection (`www.` included).
 
@@ -56,11 +60,11 @@ You need Docker and Docker Compose.
 ```sh
 git clone https://github.com/Tybbow/http-monitoring.git
 cd http-monitoring
-cp .env.example .env
+cp .env.example .env     # then fill in API_KEY, ADMIN_PATH and ADMIN_PASSWORD
 docker compose up -d --build
 ```
 
-Then open <http://localhost:3000> and add your first URL.
+Then open <http://localhost:3000>. To add a first URL, go to the secret address of the administration area, `http://localhost:3000/<ADMIN_PATH>`, and enter `ADMIN_PASSWORD`.
 
 The **Documentation** page in the interface explains every indicator, every chart and the API.
 
@@ -70,9 +74,13 @@ Settings live in the `.env` file:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `API_KEY` | *(required)* | Key shared between the interface and the API, never sent to the browser. |
+| `API_KEY` | *(required)* | Key shared between the interface and the API, never sent to the browser. Scripts also use it (`X-API-Key` header). |
+| `ADMIN_PATH` | *(required)* | Secret address of the administration area (`/<ADMIN_PATH>`): 6 to 40 characters, lowercase letters, digits, `-` and `_`. |
+| `ADMIN_PASSWORD` | *(required)* | Administration password: at least 12 characters. |
 | `WEB_PORT` | `3000` | Interface port. |
+| `WEB_HOST` | `0.0.0.0` | Interface listen address. `127.0.0.1` behind an HTTPS server on the same machine. |
 | `API_PORT` | `8080` | API port. |
+| `API_HOST` | `127.0.0.1` | API listen address: this machine only by default. |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). |
 | `POSTGRES_PASSWORD` | `monitoring` | Database password. |
 | `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
@@ -80,13 +88,13 @@ Settings live in the `.env` file:
 | `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. |
 | `SMTP_PORT` | `465` | `465` (TLS from the start) or `587` (STARTTLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | *(empty)* | Credentials of the sending mailbox. |
-| `SMTP_FROM` | `SMTP_USER` | Sender, for example `Monitoring <notification@example.com>`. |
-| `PUBLIC_URL` | `http://localhost:3000` | Interface address, used for links in emails. |
+| `SMTP_FROM` | `SMTP_USER` | Sender, for example `ntwrkperf <notification@example.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Site address: links in emails, search-engine tags, `sitemap.xml`. |
 | `MAIL_TZ` | `Europe/Paris` | Time zone of the times written in emails. |
 
 ## Email alerts
 
-Alerts are sent from an ordinary mailbox. The mail server is configured in `.env` only: the interface has no accounts, so a password typed into a page would be readable by everyone.
+Alerts are sent from an ordinary mailbox. The mail server is configured in `.env` only: a mailbox password has no business in a web page.
 
 1. Create a sending mailbox, for example `notification@example.com`.
 2. Add it to `.env` (OVH example):
@@ -96,17 +104,72 @@ Alerts are sent from an ordinary mailbox. The mail server is configured in `.env
    SMTP_PORT=465
    SMTP_USER=notification@example.com
    SMTP_PASSWORD=mailbox-password
-   SMTP_FROM="Monitoring <notification@example.com>"
+   SMTP_FROM="ntwrkperf <notification@example.com>"
    PUBLIC_URL=https://monitoring.example.com
    ```
 
    `PUBLIC_URL` is the address recipients use to open the interface; it is used for the links in emails.
 3. Restart the API and the checker: `docker compose up -d api checker`.
-4. Open **Paramètres** (Settings, the gear icon at the top right) and send a test email.
+4. Open the administration area, **Alertes par mail** (email alerts) page, and send a test email.
 
-From then on, anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. The Settings page lists subscribers and can subscribe an address to every domain.
+From then on, anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. The administration's email alerts page lists subscribers and can subscribe an address to every domain.
 
 To keep emails out of spam folders, make sure the sender's domain publishes an SPF record and signs its mail with DKIM.
+
+## Administration area
+
+The administration area is at `/<ADMIN_PATH>`. That address is linked from no page, is not in `robots.txt`, and any other address gets a 404: a first protection, on top of the password.
+
+- **Dashboard**: domains, active or paused URLs, requests, open incidents, subscribers, database size.
+- **Monitored URLs**: add, edit, pause, delete. Public pages have no write button at all.
+- **Email alerts**: sending status, test email, subscribers.
+- **Settings**: the site's home page (see below).
+
+Sign-in uses `ADMIN_PASSWORD` alone. After 5 wrong attempts it is blocked for a quarter of an hour. The session lasts 8 hours (`HttpOnly`, `SameSite=Strict` cookie, limited to the administration area); changing `ADMIN_PASSWORD` or `API_KEY` closes every session. Writes are only accepted from the site's own pages (an `Origin` check on top of the cookie).
+
+**Scripts** use the API key in the `X-API-Key` header, at the same address as the interface:
+
+```sh
+curl -X POST http://localhost:3000/api/monitors \
+  -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com/", "name": "Home"}'
+```
+
+Reading public data needs no key. Subscriber addresses, the mail configuration and the custom headers of URLs are only returned with the key.
+
+## Public or internal
+
+The **Page d'accueil** (home page) setting in the administration's Settings chooses what visitors see:
+
+- **Internal** (default): `/` is the domain list, with no presentation page. The site asks search engines not to index it.
+- **Public**: `/` is a presentation page, with its search-engine tags and a `sitemap.xml` (the presentation, the list, the documentation, the incidents and each domain's page, not the URL pages); the domain list moves to `/domaines`.
+
+## Going online
+
+The administration password must never travel in clear text: on the Internet, put an HTTPS server in front of the interface. With nginx (the certificate comes from Let's Encrypt, for example with `certbot --nginx`):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name monitoring.example.com;
+    # ssl_certificate and ssl_certificate_key: see certbot
+
+    gzip on;                 # the interface does not compress its own responses
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json application/xml image/svg+xml;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+The three `proxy_set_header` lines matter: `X-Forwarded-Proto` makes the session cookie `Secure`, `X-Forwarded-For` gives the visitor's real address to the password attempt limit, and `Host` allows the origin check on writes. With Caddy, `encode zstd gzip` and `reverse_proxy 127.0.0.1:3000` are enough.
+
+In `.env`: `WEB_HOST=127.0.0.1` (the interface only listens on the machine), `PUBLIC_URL=https://monitoring.example.com`, and a long `ADMIN_PASSWORD`. The API already listens on the machine only (`API_HOST`), and so does the database.
 
 ## PostgreSQL tuning
 
@@ -164,7 +227,7 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 
 ## Limitations of this version
 
-- **No authentication.** Anyone who can reach the interface sees everything and can add URLs. The tool is meant for an internal network: do not expose it to the Internet as is.
+- **A single administrator.** One password opens the administration area: no accounts or roles. Anyone who can reach the site can look at it; on the Internet, put it behind HTTPS (see "Going online").
 - **Email alerts only**: no Slack, Discord or webhook yet. Slowness is only visible in the interface.
 - HTTP probes only: no ping, raw TCP or direct database checks.
 

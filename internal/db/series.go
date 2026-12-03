@@ -108,17 +108,21 @@ func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to ti
 	}()
 
 	key := string(by)
-	// x : checks de la période avec leur tranche ; y : rang des checks réussis dans leur tranche
+	// x : checks de la période avec leur tranche ; y : rang des checks « mesurés » dans leur tranche
 	// (du plus rapide au plus lent), pour la moyenne tronquée (on écarte floor(5 %) des plus lents).
+	// « Mesuré » : réussi, ou en échec avec une durée relevée (503, 403, délai dépassé pendant le DNS…) : le graphique
+	// montre ce qui s'est passé, comme le mode « données brutes ». Seul un échec sans aucune durée (erreur avant la
+	// première mesure) reste hors des moyennes.
 	rows, err := s.DB.QueryContext(ctx, `WITH x AS (
 			SELECT `+key+` AS gid, date_bin($2::interval, c.checked_at, $3::timestamptz) AS t, c.success,
+				(c.success OR c.total_ms > 0) AS measured,
 				c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
 				m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms
 			FROM checks c JOIN monitors m ON m.id = c.monitor_id
 			WHERE `+key+` = ANY($1) AND c.checked_at >= $3 AND c.checked_at < $4
 		), y AS (
-			SELECT x.*, row_number() OVER (PARTITION BY gid, t ORDER BY NOT success, total_ms) AS rn,
-				COUNT(*) FILTER (WHERE success) OVER (PARTITION BY gid, t) AS n_ok
+			SELECT x.*, row_number() OVER (PARTITION BY gid, t ORDER BY NOT measured, total_ms) AS rn,
+				COUNT(*) FILTER (WHERE measured) OVER (PARTITION BY gid, t) AS n_ok
 			FROM x
 		)
 		SELECT gid, t,
@@ -126,12 +130,12 @@ func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to ti
 		COUNT(*) FILTER (WHERE success AND (
 			dns_ms > max_dns_ms OR connect_ms > max_connect_ms OR tls_ms > max_tls_ms OR
 			ttfb_ms > max_ttfb_ms OR download_ms > max_download_ms OR total_ms > max_total_ms)),
-		AVG(dns_ms) FILTER (WHERE success), AVG(connect_ms) FILTER (WHERE success),
-		AVG(tls_ms) FILTER (WHERE success), AVG(ttfb_ms) FILTER (WHERE success),
-		AVG(download_ms) FILTER (WHERE success), AVG(total_ms) FILTER (WHERE success),
-		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE success),
-		AVG(total_ms) FILTER (WHERE success AND rn <= n_ok - floor(n_ok * 0.05)),
-		MIN(total_ms) FILTER (WHERE success), MAX(total_ms) FILTER (WHERE success), AVG(size_bytes) FILTER (WHERE success)
+		AVG(dns_ms) FILTER (WHERE measured), AVG(connect_ms) FILTER (WHERE measured),
+		AVG(tls_ms) FILTER (WHERE measured), AVG(ttfb_ms) FILTER (WHERE measured),
+		AVG(download_ms) FILTER (WHERE measured), AVG(total_ms) FILTER (WHERE measured),
+		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE measured),
+		AVG(total_ms) FILTER (WHERE measured AND rn <= n_ok - floor(n_ok * 0.05)),
+		MIN(total_ms) FILTER (WHERE measured), MAX(total_ms) FILTER (WHERE measured), AVG(size_bytes) FILTER (WHERE measured)
 		FROM y GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to)
 	if err != nil {
 		return nil, err

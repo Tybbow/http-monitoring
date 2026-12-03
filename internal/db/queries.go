@@ -78,12 +78,12 @@ func (s *Store) UpdateMonitor(ctx context.Context, m *model.Monitor) error {
 		timeout_seconds=$9, expected_status=$10, expected_body=$11, max_body_bytes=$12,
 		follow_redirects=$13, enabled=$14, alert_enabled=$15, failure_threshold=$16,
 		max_dns_ms=$17, max_connect_ms=$18, max_tls_ms=$19, max_ttfb_ms=$20,
-		max_download_ms=$21, max_total_ms=$22, updated_at=now()
+		max_download_ms=$21, max_total_ms=$22, is_home=$23, updated_at=now()
 		WHERE id=$1 RETURNING updated_at`,
 		m.ID, m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds,
 		m.TimeoutSeconds, m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes,
 		m.FollowRedirects, m.Enabled, m.AlertEnabled, m.FailureThreshold,
-		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs).Scan(&m.UpdatedAt)
+		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome).Scan(&m.UpdatedAt)
 	if err != nil {
 		return err // sql.ErrNoRows si le monitor n'existe pas
 	}
@@ -184,7 +184,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID int64, from, to time
 // home = moyenne des URL dont le chemin est « / » (la page d'accueil), urls = moyenne de toutes les URL.
 // Chaque URL pèse autant, quelle que soit sa fréquence.
 const uptimeCTE = `WITH mu AS (
-		SELECT m.domain_id, m.url ~ '^https?://[^/?#]+/?([?#].*)?$' AS home,
+		SELECT m.domain_id, m.is_home AS home,
 			100.0 * COUNT(*) FILTER (WHERE ch.success) / COUNT(*) AS uptime
 		FROM checks ch JOIN monitors m ON m.id = ch.monitor_id
 		WHERE ch.checked_at > now() - interval '24 hours'
@@ -193,8 +193,8 @@ const uptimeCTE = `WITH mu AS (
 		SELECT domain_id, AVG(uptime) FILTER (WHERE home) AS home, AVG(uptime) AS urls
 		FROM mu GROUP BY domain_id)`
 
-// hasHomeSQL : le domaine surveille au moins une page d'accueil (chemin « / »).
-const hasHomeSQL = `EXISTS (SELECT 1 FROM monitors mh WHERE mh.domain_id = d.id AND mh.url ~ '^https?://[^/?#]+/?([?#].*)?$')`
+// hasHomeSQL : une page du domaine est marquée comme page d'accueil.
+const hasHomeSQL = `EXISTS (SELECT 1 FROM monitors mh WHERE mh.domain_id = d.id AND mh.is_home)`
 
 // ListDomains retourne les domaines avec leurs agrégats SQL (id 0 = tous).
 // Disponibilité du site = celle de sa page d'accueil ; sans page d'accueil surveillée, moyenne des URL.

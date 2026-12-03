@@ -136,6 +136,23 @@ func (s *Server) rejectDuplicate(w http.ResponseWriter, r *http.Request, m *mode
 	return true
 }
 
+// rejectSecondHome : un domaine n'a qu'une page d'accueil ; pour en choisir une autre, il faut d'abord retirer la première.
+func (s *Server) rejectSecondHome(w http.ResponseWriter, r *http.Request, m *model.Monitor) bool {
+	if !m.IsHome {
+		return true
+	}
+	id, name, found, err := s.store.FindOtherHome(r.Context(), m)
+	if err != nil {
+		dbErr(w, err)
+		return false
+	}
+	if found {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("Ce domaine a déjà une page d'accueil : « %s » (n° %d). Retirez-lui d'abord ce statut.", name, id))
+		return false
+	}
+	return true
+}
+
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	m := defaultMonitor()
 	if !decodeBody(w, r, &m) {
@@ -146,7 +163,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.rejectDuplicate(w, r, &m) {
+	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) {
 		return
 	}
 	icon, ok := manualIcon(r.Context(), w, m.IconURL) // vérifiée avant de rien créer
@@ -203,7 +220,7 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.rejectDuplicate(w, r, &m) {
+	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) {
 		return
 	}
 	// Icône du domaine : champ absent = inchangée ; égal à l'adresse actuelle = inchangée ; vide = recherche automatique

@@ -163,3 +163,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.15; }
 .btn.danger:hover:not(:disabled) { background: var(--down); color: var(--paper); border-color: var(--down); }
 .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff; }
+
+/* Surfaces du navigateur : sélection de texte et défilement vers une ancre suivent le thème. */
+html { scroll-behavior: smooth; }
+::selection { background: color-mix(in srgb, var(--phase-ttfb) 38%, transparent); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

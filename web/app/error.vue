@@ -3,7 +3,8 @@
 import type { NuxtError } from '#app'
 const props = defineProps<{ error: NuxtError }>()
 const notFound = computed(() => props.error?.statusCode === 404)
-useHead({ title: computed(() => (notFound.value ? 'Page introuvable · Monitoring' : 'Erreur · Monitoring')) })
+const { home } = useSite()
+useHead({ title: computed(() => (notFound.value ? 'Page introuvable · ntwrkperf' : 'Erreur · ntwrkperf')) })
 </script>
 
 <template>
@@ -12,7 +13,7 @@ useHead({ title: computed(() => (notFound.value ? 'Page introuvable · Monitorin
     <main class="wrap main">
       <h1 class="headline">{{ notFound ? 'Page introuvable' : 'Une erreur est survenue' }}</h1>
       <p class="muted">{{ notFound ? 'Cette adresse ne correspond à aucune page.' : 'Réessayez dans un instant.' }}</p>
-      <p><button type="button" class="back" @click="clearError({ redirect: '/' })">Retour aux domaines</button></p>
+      <p><button type="button" class="back" @click="clearError({ redirect: home })">Retour aux domaines</button></p>
     </main>
   </div>
 </template>

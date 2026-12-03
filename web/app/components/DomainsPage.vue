@@ -1,0 +1,341 @@
+<script setup lang="ts">
+import type { DomainSummary, Overview, Series } from '~/utils/types'
+
+const { range, label: rangeLabel } = useRange()
+
+// Les domaines sont rendus sur le serveur (la liste et ses liens sont dans le HTML) ; la vue d'ensemble et les historiques
+// arrivent ensuite. La vue d'ensemble reste côté navigateur : le bandeau et la barre de gauche lisent la même adresse sans
+// rendu serveur, et les deux manières de la lire ne s'accordent pas à l'hydratation.
+const { data: overview, error: oErr, refresh: r1 } = useApi<Overview>('/api/overview')
+const { data: domains, error: dErr, refresh: r2 } = useApi<DomainSummary[]>('/api/domains', { server: true })
+const { data: series, refresh: r3 } = useApi<Series[]>('/api/domains/series', {
+  query: computed(() => ({ range: range.value, points: 48 })),
+})
+useLive(r1, r2, r3)
+
+const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s])))
+
+// Une seule adresse canonique, quels que soient l'affichage, le tri et la page choisis (/domaines en mode public, / sinon).
+const { isPublic } = useSite()
+useSeoPage({
+  title: 'Monitoring par domaine : état en direct · ntwrkperf',
+  description: 'Monitoring par domaine : état, disponibilité sur 24 h et temps de réponse de chaque site surveillé, mis à jour en continu.',
+  path: () => (isPublic.value ? '/domaines' : '/'),
+})
+
+// Affichage et filtre de domaine dans l'adresse : /?vue=grille&domaine=wiki (partageable ; /domaines en mode public).
+// Sans paramètre, le dernier affichage choisi (cookie) est repris ; par défaut, la liste.
+const route = useRoute()
+const router = useRouter()
+type View = 'liste' | 'grille' | 'ruche' | 'favicons'
+const saved = useCookie<View>('monitoring-vue', { default: () => 'liste', maxAge: 60 * 60 * 24 * 365 })
+const view = computed<View>(() => {
+  const v = route.query.vue
+  return v === 'liste' || v === 'grille' || v === 'ruche' || v === 'favicons' ? v : saved.value
+})
+// Texte d'aide sous la liste : il explique la vue affichée (et se lit par les moteurs de recherche).
+const SCALE = 'La disponibilité porte sur 24 h et suit la page d\'accueil du site. Le p95 est le temps sous lequel 95 % des requêtes ont reçu leur réponse.'
+const HOWTO: Record<View, { title: string; paras: string[] }> = {
+  liste: {
+    title: 'Comprendre la liste des domaines',
+    paras: [
+      'Chaque ligne est un domaine, avec toutes ses URL surveillées. La pastille donne l\'état de sa plus mauvaise URL : en ligne, lent (un seuil de temps dépassé), en panne ou sans données. « En ligne » compte les URL qui répondent ; « Historique » montre, tranche par tranche, les périodes de panne (rouge) et de lenteur (jaune).',
+      `${SCALE} Un clic sur un domaine ouvre le détail de ses URL, phase par phase : DNS, connexion, TLS, attente du serveur et téléchargement.`,
+    ],
+  },
+  grille: {
+    title: 'Comprendre la grille des domaines',
+    paras: [
+      'Chaque carte est un domaine. Sa pastille donne l\'état de sa plus mauvaise URL ; viennent ensuite la disponibilité, le p95 et le nombre d\'URL en panne ou lentes. La barre du bas montre l\'historique de la période, tranche par tranche : rouge pour une panne, jaune pour une lenteur.',
+      `${SCALE} Un clic sur une carte ouvre le détail des URL du domaine.`,
+    ],
+  },
+  ruche: {
+    title: 'Comprendre la ruche',
+    paras: [
+      'Chaque alvéole est un domaine, avec ses deux premières lettres et sa disponibilité sur 24 h. Les domaines en difficulté sont en haut à gauche. L\'intérieur est vert tant que le site répond ; le contour est rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne l\'emporte sur une lenteur), gris sans données ou en pause.',
+      'Survolez une alvéole pour voir ses chiffres et son historique ; un clic ouvre le détail de ses URL, phase par phase.',
+    ],
+  },
+  favicons: {
+    title: 'Comprendre le mur de favicons',
+    paras: [
+      'Chaque tuile est l\'icône d\'un site. Le contour est vert quand toutes ses URL sont en ligne, rouge si une au moins est en panne, jaune si une au moins est lente ; un domaine en pause est grisé. Les domaines en difficulté sont en haut à gauche.',
+      'Survolez une icône pour voir le nom du domaine, ses chiffres et son historique ; un clic ouvre le détail de ses URL, phase par phase.',
+    ],
+  },
+}
+const howto = computed(() => HOWTO[view.value])
+function setView(v: View) {
+  saved.value = v
+  router.replace({ query: { ...route.query, vue: v, page: undefined } })
+}
+const search = computed({
+  get: () => (typeof route.query.domaine === 'string' ? route.query.domaine : ''),
+  set: (v: string) => { router.replace({ query: { ...route.query, domaine: v || undefined, page: undefined } }) },
+})
+// Tri de la liste : /?tri=p95&ordre=desc (partageable). Les valeurs absentes vont toujours en dernier.
+// Par défaut (« état ») : les domaines en panne, puis lents, puis sans données, puis en ligne, chacun par nom,
+// comme la grille et la ruche : une panne reste en haut de la page 1 au lieu de se perdre dans l'alphabet.
+type SortKey = 'etat' | 'domaine' | 'en-ligne' | 'historique' | 'p95' | 'dispo' | 'panne' | 'lente'
+const COLUMNS: Array<{ key: SortKey, label: string, cls: string }> = [
+  { key: 'domaine', label: 'Domaine', cls: '' },
+  { key: 'en-ligne', label: 'En ligne', cls: 'r' },
+  { key: 'historique', label: 'Historique', cls: 'hist' },
+  { key: 'p95', label: 'p95 (24 h)', cls: 'r' },
+  { key: 'dispo', label: 'Dispo. (24 h)', cls: 'r' },
+  { key: 'panne', label: 'En panne', cls: 'r' },
+  { key: 'lente', label: 'Lente', cls: 'r' },
+]
+const sortKey = computed<SortKey>(() => COLUMNS.find(c => c.key === route.query.tri)?.key ?? 'etat')
+const sortDir = computed<'asc' | 'desc'>(() => (route.query.ordre === 'desc' ? 'desc' : 'asc'))
+function sortBy(key: SortKey) {
+  const dir = key === sortKey.value && sortDir.value === 'asc' ? 'desc' : 'asc' // même colonne : on inverse
+  router.replace({ query: { ...route.query, tri: key, ordre: dir === 'asc' ? undefined : dir, page: undefined } })
+}
+const ariaSort = (key: SortKey) => (key !== sortKey.value ? 'none' : sortDir.value === 'asc' ? 'ascending' : 'descending')
+
+// Valeur triée de chaque colonne. « En ligne » : part des URL en ligne (3 / 4 passe avant 1 / 1 en ordre croissant, c'est le plus malade).
+// « Historique » : nombre de tranches de la période où il y a eu une panne ou une lenteur.
+const sortValue: Record<SortKey, (d: DomainSummary) => string | number | null> = {
+  'etat': d => statusRank[d.status],
+  'domaine': d => d.name,
+  'en-ligne': (d) => { const active = d.monitors - d.counts.paused; return active > 0 ? d.counts.up / active : null },
+  'historique': (d) => {
+    const s = seriesById.value.get(d.id)
+    return s ? s.buckets.filter(b => b.checks - b.successes > 0 || b.violations > 0).length : null
+  },
+  'p95': d => d.p95_total_24h,
+  'dispo': d => d.uptime_24h,
+  'panne': d => d.counts.down,
+  'lente': d => d.counts.degraded,
+}
+const listed = computed(() => {
+  const get = sortValue[sortKey.value]
+  const sign = sortDir.value === 'asc' ? 1 : -1
+  return [...shown.value].sort((a, b) => {
+    const x = get(a), y = get(b)
+    if (x == null || y == null) return x == null && y == null ? a.name.localeCompare(b.name) : x == null ? 1 : -1
+    const c = typeof x === 'string' ? x.localeCompare(y as string, 'fr', { numeric: true }) : x - (y as number)
+    return c ? c * sign : a.name.localeCompare(b.name, 'fr', { numeric: true })
+  })
+})
+
+// Pagination de la liste et de la grille : /?page=2&par=50 (partageable). La taille choisie est mémorisée (cookie).
+// Chercher, trier ou changer d'affichage ramène à la première page. La ruche et les favicons ne sont pas paginés : ils montrent tout.
+const PER_PAGE = [25, 50, 100] as const
+const isPerPage = (n: number) => (PER_PAGE as readonly number[]).includes(n)
+const savedPer = useCookie<number>('monitoring-par', { default: () => 25, maxAge: 60 * 60 * 24 * 365 })
+const perPage = computed(() => {
+  const q = Number(route.query.par)
+  return isPerPage(q) ? q : isPerPage(Number(savedPer.value)) ? Number(savedPer.value) : 25
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(shown.value.length / perPage.value)))
+const page = computed(() => { // page demandée, ramenée dans les bornes (un domaine peut disparaître entre deux actualisations)
+  const p = Math.floor(Number(route.query.page))
+  return Math.min(Number.isFinite(p) && p >= 1 ? p : 1, pageCount.value)
+})
+const onPage = <T>(items: T[]) => items.slice((page.value - 1) * perPage.value, page.value * perPage.value)
+const listedPage = computed(() => onPage(listed.value))
+const shownPage = computed(() => onPage(shown.value))
+
+const listTop = ref<HTMLElement>()
+function setPage(p: number) {
+  router.replace({ query: { ...route.query, page: p > 1 ? p : undefined } })
+  // La barre est sous la liste : on remonte au début de la page suivante.
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  nextTick(() => listTop.value?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' }))
+}
+function setPerPage(n: number) {
+  savedPer.value = n
+  router.replace({ query: { ...route.query, par: n === 25 ? undefined : n, page: undefined } })
+}
+
+// Infobulle de la disponibilité : d'où vient le chiffre et la moyenne des URL.
+const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
+  ? `Page d'accueil. Moyenne des URL : ${fmtPct(d.uptime_urls_24h)}`
+  : 'Aucune page d\'accueil surveillée : moyenne des URL'
+// Les liens vers les autres pages ne gardent que la période.
+const carry = computed(() => (route.query.range ? { range: route.query.range } : {}))
+const shown = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return (domains.value ?? []).filter(d => d.name.toLowerCase().includes(q))
+})
+
+const subline = computed(() => {
+  const o = overview.value
+  if (!o) return ''
+  const bits = [`${plural(o.monitors, 'URL', 'URL')} sur ${plural(o.domains, 'domaine', 'domaines')}.`]
+  if (o.uptime_24h != null) bits.push(`Disponibilité sur 24 h : ${fmtPct(o.uptime_24h)}.`)
+  if (o.counts.nodata && (o.counts.up || o.counts.down || o.counts.degraded)) bits.push(`${o.counts.nodata} sans données récentes.`)
+  if (o.counts.paused) bits.push(`${o.counts.paused} en pause.`)
+  if (o.open_incidents) bits.push(`${plural(o.open_incidents, 'incident ouvert', 'incidents ouverts')}.`)
+  return bits.join(' ')
+})
+
+function tally(d: DomainSummary) {
+  const active = d.monitors - d.counts.paused
+  return `${d.counts.up} / ${active}`
+}
+</script>
+
+<template>
+  <div>
+    <LoadError v-if="oErr || dErr" :error="oErr || dErr" />
+    <template v-else>
+      <section class="hero" aria-live="polite">
+        <StatusDot v-if="overview" :status="overview.status" size="md" class="hero-dot" />
+        <h1 class="headline">Monitoring par domaine</h1>
+        <p class="muted sub">{{ subline }}</p>
+      </section>
+
+      <section v-if="domains?.length" ref="listTop" class="domains">
+        <div class="tools">
+          <input v-model="search" type="search" class="search" placeholder="Rechercher un domaine" aria-label="Rechercher un domaine">
+          <div class="toggle" role="group" aria-label="Affichage">
+            <button type="button" :aria-pressed="view === 'liste'" @click="setView('liste')">Liste</button>
+            <button type="button" :aria-pressed="view === 'grille'" @click="setView('grille')">Grille</button>
+            <button type="button" :aria-pressed="view === 'ruche'" @click="setView('ruche')">Ruche</button>
+            <button type="button" :aria-pressed="view === 'favicons'" @click="setView('favicons')">Favicons</button>
+          </div>
+        </div>
+        <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
+        <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" :series="seriesById" />
+        <FaviconWall v-else-if="view === 'favicons'" :domains="shown" :query="carry" :series="seriesById" />
+        <ul v-else-if="view === 'grille'" class="cards">
+          <li v-for="d in shownPage" :key="d.id" class="card" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+            <div class="card-head">
+              <span class="dname">
+                <StatusDot :status="d.status" />
+                <NuxtLink :to="{ path: `/domains/${d.id}`, query: carry }" @click.stop>{{ d.name }}</NuxtLink>
+              </span>
+              <span class="muted tally">{{ tally(d) }} en ligne</span>
+              <DomainIcon :d="d" :size="32" class="card-icon" />
+            </div>
+            <dl class="figures">
+              <div><dt>Dispo. (24 h)</dt><dd class="num" :title="uptimeHint(d)">{{ fmtPct(d.uptime_24h) }}</dd></div>
+              <div><dt>p95 (24 h)</dt><dd class="num">{{ fmtMs(d.p95_total_24h) }}</dd></div>
+              <div><dt>En panne</dt><dd class="num"><DomainIssues :domain-id="d.id" kind="down" :count="d.counts.down" /></dd></div>
+              <div><dt>Lente</dt><dd class="num"><DomainIssues :domain-id="d.id" kind="degraded" :count="d.counts.degraded" /></dd></div>
+            </dl>
+            <div class="card-hist">
+              <HistoryStrip v-if="seriesById.get(d.id)" :buckets="seriesById.get(d.id)!.buckets" :height="18" fit />
+              <span class="muted cap">Historique ({{ rangeLabel }})</span>
+            </div>
+          </li>
+        </ul>
+        <div v-else class="table-scroll">
+          <table class="grid-table">
+            <thead>
+              <tr>
+                <th v-for="c in COLUMNS" :key="c.key" :class="c.cls" :aria-sort="ariaSort(c.key)">
+                  <button type="button" class="sort" :class="{ on: sortKey === c.key }" @click="sortBy(c.key)">
+                    {{ c.key === 'historique' ? `Historique (${rangeLabel})` : c.label }}
+                    <span class="arrow" aria-hidden="true">{{ sortKey === c.key ? (sortDir === 'asc' ? '▲' : '▼') : '▲' }}</span>
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in listedPage" :key="d.id" class="clickable" :class="`st-${d.status}`" @click="navigateTo(`/domains/${d.id}?range=${range}`)">
+                <td>
+                  <span class="dname">
+                    <StatusDot :status="d.status" />
+                    <DomainIcon :d="d" />
+                    <NuxtLink :to="{ path: `/domains/${d.id}`, query: carry }" @click.stop>{{ d.name }}</NuxtLink>
+                  </span>
+                </td>
+                <td class="r num">{{ tally(d) }}</td>
+                <td class="hist">
+                  <HistoryStrip v-if="seriesById.get(d.id)" :buckets="seriesById.get(d.id)!.buckets" />
+                </td>
+                <td class="r num">{{ fmtMs(d.p95_total_24h) }}</td>
+                <td class="r num" :title="uptimeHint(d)">{{ fmtPct(d.uptime_24h) }}</td>
+                <td class="r num"><DomainIssues :domain-id="d.id" kind="down" :count="d.counts.down" /></td>
+                <td class="r num"><DomainIssues :domain-id="d.id" kind="degraded" :count="d.counts.degraded" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <PaginationBar
+          v-if="shown.length && (view === 'liste' || view === 'grille')" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE"
+          @update:page="setPage" @update:per-page="setPerPage"
+        />
+      </section>
+
+      <LoadingSpinner v-else-if="!domains" />
+      <div v-else class="empty">
+        <strong>Aucun domaine pour l'instant.</strong>
+        Les URL surveillées s'ajoutent depuis l'espace d'administration : leur domaine apparaîtra ici dès le premier check.
+      </div>
+
+      <section v-if="domains?.length" class="howto">
+        <h2 class="section-title">{{ howto.title }}</h2>
+        <p v-for="(t, i) in howto.paras" :key="i">{{ fr(t) }}</p>
+        <p>
+          Les mesures, les seuils et les incidents sont expliqués dans la <NuxtLink to="/documentation">documentation</NuxtLink>.
+        </p>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.howto { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line-soft); }
+.howto p { margin: 12px 0 0; max-width: 75ch; color: var(--ink-2); text-wrap: pretty; }
+.table-scroll { overflow-x: auto; }
+.domains { scroll-margin-top: 72px; } /* sous le bandeau collant, au changement de page */
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 20px; }
+.search {
+  font: inherit; width: min(100%, 340px); margin: 0; padding: 9px 12px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.search::placeholder { color: var(--ink-3); }
+.search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.toggle { display: flex; gap: 2px; margin-left: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; background: var(--surface); }
+.toggle button {
+  border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);
+  padding: 6px 14px; border-radius: 6px; cursor: pointer;
+}
+.toggle button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.toggle button:hover:not([aria-pressed='true']) { color: var(--ink); }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 820px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .cards { grid-template-columns: 1fr; } }
+.card {
+  display: grid; gap: 14px; padding: 14px 16px; cursor: pointer; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); transition: border-color 150ms, box-shadow 150ms;
+}
+.card:hover { border-color: var(--ink-3); }
+/* Une carte en panne ou lente s'allume ; les autres restent sombres. */
+.card.st-down { border-color: color-mix(in srgb, var(--down) 70%, transparent); box-shadow: 0 0 18px -6px rgb(255 93 93 / 0.55); }
+.card.st-degraded { border-color: color-mix(in srgb, var(--degraded) 60%, transparent); box-shadow: 0 0 18px -8px rgb(242 179 61 / 0.5); }
+.card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }
+/* L'icône occupe le coin en haut à droite, sur la hauteur du nom et du compteur. */
+.card-icon { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.card-head .dname { min-width: 0; }
+.card-head .dname a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tally { font-size: var(--step--1); }
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 0; }
+.figures dt { font-size: var(--step--1); color: var(--ink-2); }
+.figures dd { margin: 0; font-size: var(--step-1); }
+.card-hist { display: grid; gap: 4px; }
+.cap { font-size: var(--step--1); }
+.dname { display: inline-flex; align-items: center; gap: 10px; font-weight: 500; font-size: 1rem; }
+.dname a { text-decoration: none; }
+.dname a:hover { text-decoration: underline; }
+.hist { width: 34%; min-width: 180px; }
+/* En-têtes triables : un bouton qui garde l'aspect d'un titre de colonne. */
+.sort {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; white-space: nowrap;
+}
+.sort:hover, .sort.on { color: var(--ink); }
+.sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.arrow { font-size: 0.6em; opacity: 0; }
+.sort:hover .arrow, .sort:focus-visible .arrow { opacity: 0.4; }
+.sort.on .arrow { opacity: 1; }
+/* Liste des domaines compacte : cellules resserrées, texte à 1 rem. */
+.table-scroll .grid-table td { padding-top: 5px; padding-bottom: 5px; font-size: 1rem; }
+</style>
