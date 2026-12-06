@@ -55,7 +55,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 
 ## Quick start
 
-You need Docker and Docker Compose.
+You need Docker and Docker Compose. The [INSTALL.md](INSTALL.md#english) guide walks through installation step by step, from configuration to going online.
 
 ```sh
 git clone https://github.com/Tybbow/ntwrkperf.git

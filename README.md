@@ -53,7 +53,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 
 ## Démarrage rapide
 
-Il faut Docker et Docker Compose.
+Il faut Docker et Docker Compose. Le guide [INSTALL.md](INSTALL.md) reprend l'installation pas à pas, de la configuration à la mise en ligne.
 
 ```sh
 git clone https://github.com/Tybbow/ntwrkperf.git

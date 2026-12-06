@@ -1,0 +1,213 @@
+# Installation
+
+[Français](#français) · [English](#english)
+
+## Français
+
+Une installation prend cinq minutes. Il faut une machine Linux avec Docker et Docker Compose.
+
+Le [README](README.md) détaille chaque réglage. Ce guide ne garde que l'essentiel.
+
+### 1. Récupérer le code
+
+```sh
+git clone https://github.com/Tybbow/ntwrkperf.git
+cd ntwrkperf
+```
+
+### 2. Créer le fichier de configuration
+
+Cette commande crée le fichier `.env` avec des valeurs aléatoires :
+
+```sh
+cat > .env <<EOF
+API_KEY=$(openssl rand -hex 24)
+ADMIN_PATH=gestion-$(openssl rand -hex 4)
+ADMIN_PASSWORD=$(openssl rand -hex 12)
+SECRETS_KEY=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+EOF
+cat .env
+```
+
+Notez `ADMIN_PATH` et `ADMIN_PASSWORD`, ils servent à entrer dans l'administration. Gardez une copie du fichier `.env` en lieu sûr, car `SECRETS_KEY` est indispensable pour relire les identifiants enregistrés.
+
+`POSTGRES_PASSWORD` est fixé au premier démarrage. Le changer ensuite dans `.env` ne change pas le mot de passe de la base.
+
+### 3. Démarrer
+
+```sh
+docker compose up -d --build
+```
+
+La première construction prend quelques minutes. Le site répond ensuite sur <http://localhost:3000> (ou sur `http://<adresse-du-serveur>:3000`).
+
+### 4. Ajouter une première URL
+
+Ouvrez `http://localhost:3000/<ADMIN_PATH>`, saisissez `ADMIN_PASSWORD`, puis **Ajouter une URL**. Les premières mesures arrivent dans la minute.
+
+C'est tout pour un usage interne.
+
+### 5. Mettre en ligne (facultatif)
+
+Sur Internet, placez un serveur HTTPS devant le site, pour que le mot de passe ne circule jamais en clair. Avec nginx :
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name monitoring.exemple.com;
+    # certificat : sudo certbot --nginx -d monitoring.exemple.com
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Ajoutez ensuite ces deux lignes dans `.env`, puis relancez avec `docker compose up -d` :
+
+```sh
+WEB_HOST=127.0.0.1
+PUBLIC_URL=https://monitoring.exemple.com
+```
+
+La section [Mettre en ligne](README.md#mettre-en-ligne) du README explique le rôle de chaque ligne.
+
+### 6. Alertes par mail (facultatif)
+
+Renseignez une boîte d'envoi dans `.env`. Exemple avec OVH :
+
+```sh
+SMTP_HOST=ssl0.ovh.net
+SMTP_PORT=465
+SMTP_USER=notification@exemple.com
+SMTP_PASSWORD=mot-de-passe-de-la-boite
+```
+
+Relancez avec `docker compose up -d`, puis envoyez un mail de test depuis l'administration : **Paramètres > Notifications > Envoi des mails**.
+
+### Mettre à jour
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Les données sont conservées. Les nouveautés de chaque version sont dans le [CHANGELOG](CHANGELOG.md).
+
+### Sauvegarder
+
+Gardez le fichier `.env` et une copie de la base :
+
+```sh
+docker compose exec -T db pg_dump -U monitoring monitoring | gzip > sauvegarde-$(date +%F).sql.gz
+```
+
+---
+
+## English
+
+Installing takes five minutes. You need a Linux machine with Docker and Docker Compose.
+
+The [README](README.en.md) describes every setting. This guide keeps only the essentials.
+
+### 1. Get the code
+
+```sh
+git clone https://github.com/Tybbow/ntwrkperf.git
+cd ntwrkperf
+```
+
+### 2. Create the configuration file
+
+This command creates the `.env` file with random values:
+
+```sh
+cat > .env <<EOF
+API_KEY=$(openssl rand -hex 24)
+ADMIN_PATH=admin-$(openssl rand -hex 4)
+ADMIN_PASSWORD=$(openssl rand -hex 12)
+SECRETS_KEY=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 16)
+EOF
+cat .env
+```
+
+Write down `ADMIN_PATH` and `ADMIN_PASSWORD`: you need them to enter the administration area. Keep a copy of the `.env` file somewhere safe, because `SECRETS_KEY` is required to read back saved credentials.
+
+`POSTGRES_PASSWORD` is set on first start. Changing it later in `.env` does not change the database password.
+
+### 3. Start
+
+```sh
+docker compose up -d --build
+```
+
+The first build takes a few minutes. The site then answers on <http://localhost:3000> (or `http://<server-address>:3000`).
+
+### 4. Add a first URL
+
+Open `http://localhost:3000/<ADMIN_PATH>`, enter `ADMIN_PASSWORD`, then click **Ajouter une URL** (Add a URL). The first measurements arrive within a minute.
+
+That's all for internal use.
+
+### 5. Go online (optional)
+
+On the Internet, put an HTTPS server in front of the site so the password never travels in clear text. With nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name monitoring.example.com;
+    # certificate: sudo certbot --nginx -d monitoring.example.com
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Then add these two lines to `.env` and restart with `docker compose up -d`:
+
+```sh
+WEB_HOST=127.0.0.1
+PUBLIC_URL=https://monitoring.example.com
+```
+
+The [Going online](README.en.md#going-online) section of the README explains each line.
+
+### 6. Email alerts (optional)
+
+Set a sending mailbox in `.env`. Example with OVH:
+
+```sh
+SMTP_HOST=ssl0.ovh.net
+SMTP_PORT=465
+SMTP_USER=notification@example.com
+SMTP_PASSWORD=mailbox-password
+```
+
+Restart with `docker compose up -d`, then send a test email from the administration area: **Paramètres > Notifications > Envoi des mails** (Settings > Notifications > Sending emails).
+
+### Updating
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Your data is kept. What's new in each version is in the [CHANGELOG](CHANGELOG.md).
+
+### Backing up
+
+Keep the `.env` file and a copy of the database:
+
+```sh
+docker compose exec -T db pg_dump -U monitoring monitoring | gzip > backup-$(date +%F).sql.gz
+```
