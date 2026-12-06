@@ -1,106 +1,70 @@
 <script setup lang="ts">
-// Paramètres : ce que voient les visiteurs à l'accueil (présentation ou liste des domaines) et les identifiants
-// d'authentification des URL.
-import type { SiteInfo } from '~/utils/types'
-
-const L = adminLabels.settings
-useHead({ title: `${L.title} · Administration · ntwrkperf` })
-
-const { api } = useAdmin()
-const { refreshSite } = useSite()
-const { data: site, error, refresh } = useApi<SiteInfo>('/api/site')
-
-// Le choix en cours de saisie ; il reprend la valeur enregistrée dès qu'elle est connue.
-const choice = ref<'public' | 'internal'>('internal')
-watch(site, (s) => { if (s) choice.value = s.presentation ? 'public' : 'internal' }, { immediate: true })
-const dirty = computed(() => !!site.value && (choice.value === 'public') !== site.value.presentation)
-
-const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
-async function save() {
-  saving.value = true
-  message.value = ''
-  failed.value = false
-  try {
-    await api('settings/site', { method: 'PUT', body: { presentation: choice.value === 'public' } })
-    await Promise.all([refresh(), refreshSite()])
-    message.value = L.saved
-  } catch (e) {
-    failed.value = true
-    message.value = apiError(e)
-  } finally {
-    saving.value = false
-  }
-}
-
-const OPTIONS = [
-  { value: 'public', label: L.modePublic, help: L.modePublicHelp },
-  { value: 'internal', label: L.modeInternal, help: L.modeInternalHelp },
-] as const
+// Paramètres : le menu de tous les thèmes à gauche, la page de réglages choisie au centre. Sur la page d'accueil des
+// paramètres (le sommaire), le menu de gauche n'est pas affiché : le sommaire le remplace.
+const route = useRoute()
+const S = settingsLabels
+const root = computed(() => `/${String(route.params.espace)}`)
+// Petit écran : le menu est replié (un en-tête indique la page ouverte) et se referme après chaque choix.
+const menuOpen = ref(true)
+const small = ref(false)
+onMounted(() => {
+  const mq = window.matchMedia('(max-width: 900px)')
+  const apply = () => { small.value = mq.matches; menuOpen.value = !mq.matches }
+  apply()
+  mq.addEventListener('change', apply)
+  onBeforeUnmount(() => mq.removeEventListener('change', apply))
+})
+watch(() => route.path, () => { if (small.value) menuOpen.value = false })
+const current = computed(() => {
+  for (const g of settingsMenu) for (const i of g.items) if (route.path === settingsPath(root.value, g, i)) return i.label
+  return S.title
+})
+const onIndex = computed(() => route.path.replace(/\/$/, '') === `${root.value}/parametres`)
 </script>
 
 <template>
-  <div>
-    <header class="head">
-      <h1 class="headline">{{ L.title }}</h1>
-      <p class="muted intro">{{ L.intro }}</p>
-    </header>
-
-    <p v-if="error" class="err" role="alert">{{ adminLabels.common.error }}</p>
-    <LoadingSpinner v-else-if="!site" />
-    <form v-else class="block" @submit.prevent="save">
-      <fieldset class="modes">
-        <legend class="section-title">{{ L.site }}</legend>
-        <p class="muted lead">{{ L.siteIntro }}</p>
-        <label v-for="o in OPTIONS" :key="o.value" class="opt" :class="{ on: choice === o.value }">
-          <input v-model="choice" type="radio" name="mode" :value="o.value">
-          <span class="txt">
-            <strong>{{ o.label }}</strong>
-            <span class="help">{{ o.help }}</span>
-          </span>
-          <span v-if="(o.value === 'public') === site.presentation" class="cur">{{ L.current }}</span>
-        </label>
-      </fieldset>
-      <p class="muted seo">{{ L.searchEngines }}</p>
-
-      <p v-if="message" class="msg" :class="failed ? 'down-t' : 'up-t'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
-      <div class="actions">
-        <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? L.saving : L.save }}</button>
-      </div>
-    </form>
-    <AdminCredentials class="block" />
+  <div class="set" :class="{ full: onIndex }">
+    <details v-if="!onIndex" class="menu" :open="menuOpen" @toggle="menuOpen = ($event.target as HTMLDetailsElement).open">
+    <summary>{{ S.menu }} <span class="muted">· {{ current }}</span></summary>
+    <nav class="side" :aria-label="S.menu">
+      <NuxtLink :to="`${root}/parametres`" class="all" exact-active-class="">{{ S.all }}</NuxtLink>
+      <section v-for="g in settingsMenu" :key="g.id" class="grp">
+        <h2><SettingsIcon :name="g.icon" class="ic" />{{ g.title }}</h2>
+        <ul>
+          <li v-for="i in g.items" :key="i.slug">
+            <NuxtLink :to="settingsPath(root, g, i)" active-class="on">{{ i.label }}</NuxtLink>
+          </li>
+        </ul>
+      </section>
+    </nav>
+    </details>
+    <div class="content"><NuxtPage /></div>
   </div>
 </template>
 
 <style scoped>
-.head { margin: 0 0 8px; }
-.intro { margin: 10px 0 0; max-width: 62ch; }
-.err { color: var(--down); font-weight: 600; }
-.block { margin-top: 36px; display: grid; gap: 20px; max-width: 760px; }
-.modes { margin: 0; padding: 0; border: 0; display: grid; gap: 12px; min-width: 0; }
-.modes legend { padding: 0; margin-bottom: 6px; }
-.lead { margin: 0 0 4px; }
-.opt {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px;
-  padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  cursor: pointer; transition: border-color 150ms;
+.set { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 44px; align-items: start; }
+.set.full { grid-template-columns: minmax(0, 1fr); }
+.content { min-width: 0; }
+.menu > summary { display: none; }
+.side { position: sticky; top: 76px; display: grid; gap: 22px; max-height: calc(100vh - 96px); overflow-y: auto; padding-right: 4px; }
+.all { font-size: var(--step--1); color: var(--ink-2); text-decoration: none; }
+.all:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.grp h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: var(--step--1); font-weight: 600; color: var(--ink-2); letter-spacing: 0.02em; }
+.ic { width: 18px; height: 18px; flex: none; }
+.grp ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.grp a {
+  display: block; padding: 7px 12px; border-left: 2px solid var(--line); color: var(--ink-2); text-decoration: none;
+  transition: background-color 150ms, color 150ms, border-color 150ms;
 }
-.opt:hover { border-color: var(--ink-3); }
-.opt.on { border-color: var(--ink); }
-/* Pastille de choix dessinée aux couleurs du thème : le rond du navigateur est presque invisible sur fond noir. */
-.opt input {
-  appearance: none; width: 18px; height: 18px; margin: 3px 0 0; border: 2px solid var(--ink-3); border-radius: 50%;
-  background: transparent; display: grid; place-content: center; flex: none; cursor: pointer; transition: border-color 150ms;
+.grp a:hover { color: var(--ink); background: var(--surface); }
+.grp a.on { color: var(--ink); background: var(--surface-2); border-left-color: var(--ink); font-weight: 600; }
+@media (max-width: 900px) {
+  .set { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .menu { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .menu > summary { display: block; padding: 12px 16px; cursor: pointer; font-weight: 600; }
+  .menu[open] > summary { border-bottom: 1px solid var(--line); }
+  .side { position: static; max-height: none; padding: 16px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .all { grid-column: 1 / -1; }
 }
-.opt input::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); transform: scale(0); transition: transform 150ms; }
-.opt input:checked { border-color: var(--ink); }
-.opt input:checked::before { transform: scale(1); }
-.txt { display: grid; gap: 4px; }
-.help { color: var(--ink-2); font-size: var(--step--1); max-width: 62ch; text-wrap: pretty; }
-.cur { font-size: var(--step--1); color: var(--ink-2); padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
-.seo { margin: 0; font-size: var(--step--1); }
-.msg { margin: 0; font-weight: 600; }
-.up-t { color: var(--up); }
-.down-t { color: var(--down); }
 </style>

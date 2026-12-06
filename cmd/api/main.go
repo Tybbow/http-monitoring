@@ -37,7 +37,7 @@ func main() {
 		slog.Error("configuration", "err", err)
 		os.Exit(1)
 	}
-	probe.DNSServer = dnsAddr
+	probe.SetDNSServer(dnsAddr)
 
 	apiKey := os.Getenv("API_KEY") // uniquement par variable d'environnement (visible sinon dans `ps`)
 	if apiKey == "" {
@@ -66,9 +66,20 @@ func main() {
 	store := db.NewStore(conn)
 	store.Secrets = box
 
+	api := httpapi.New(store, apiKey, *cors, mailCfg)
+	api.DNSEnv = *dns
+	// Le serveur DNS choisi dans Paramètres l'emporte sur DNS_SERVER.
+	if stored, err := store.DNSSetting(context.Background()); err != nil {
+		slog.Error("lecture du serveur DNS enregistré", "err", err)
+	} else if addr, err := probe.DNSServerFor(probe.EffectiveDNS(stored, *dns)); err != nil {
+		slog.Error("serveur DNS enregistré invalide", "err", err)
+	} else {
+		probe.SetDNSServer(addr)
+	}
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           httpapi.New(store, apiKey, *cors, mailCfg).Handler(),
+		Handler:           api.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      90 * time.Second, // > durée max d'un /api/probe
 	}
@@ -82,7 +93,7 @@ func main() {
 		srv.Shutdown(shutdown)
 	}()
 
-	slog.Info("API démarrée", "addr", *addr, "dns", cmp.Or(probe.DNSServer, "système"))
+	slog.Info("API démarrée", "addr", *addr, "dns", cmp.Or(probe.DNSAddr(), "système"))
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("serveur", "err", err)
 		os.Exit(1)

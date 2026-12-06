@@ -25,6 +25,7 @@ type Server struct {
 	apiKey     string
 	corsOrigin string
 	mail       mail.Config
+	DNSEnv     string // DNS_SERVER du .env : le réglage de repli quand rien n'est choisi dans Paramètres
 	budget     mailBudget
 
 	pollMu   sync.Mutex
@@ -88,6 +89,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site", s.siteInfo)
 	mux.HandleFunc("PUT /api/settings/site", s.putSite)
 	mux.HandleFunc("GET /api/admin/stats", s.adminStats)
+	mux.HandleFunc("GET /api/admin/system", s.systemInfo)
+	mux.HandleFunc("GET /api/settings/dns", s.getDNS)
+	mux.HandleFunc("PUT /api/settings/dns", s.putDNS)
+	mux.HandleFunc("GET /api/settings/defaults", s.getDefaults)
+	mux.HandleFunc("PUT /api/settings/defaults", s.putDefaults)
+	mux.HandleFunc("DELETE /api/settings/defaults", s.deleteDefaults)
 
 	return logging(s.cors(s.auth(mux)))
 }

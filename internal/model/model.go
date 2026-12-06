@@ -334,3 +334,20 @@ type SubscriberTotals struct {
 	Confirmed int `json:"confirmed"`
 	Pending   int `json:"pending"`
 }
+
+// MonitorDefaults : valeurs proposées à l'ajout d'une URL (Paramètres > Valeurs par défaut). Un champ absent de la
+// requête d'ajout prend la valeur d'ici ; une URL déjà créée n'est jamais modifiée.
+type MonitorDefaults struct {
+	IntervalSeconds  int      `json:"interval_seconds"`
+	TimeoutSeconds   int      `json:"timeout_seconds"`
+	FollowRedirects  bool     `json:"follow_redirects"`
+	BrowserHeaders   bool     `json:"browser_headers"`
+	AlertEnabled     bool     `json:"alert_enabled"`
+	FailureThreshold int      `json:"failure_threshold"`
+	MaxDNSMs         *float64 `json:"max_dns_ms"`
+	MaxConnectMs     *float64 `json:"max_connect_ms"`
+	MaxTLSMs         *float64 `json:"max_tls_ms"`
+	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
+	MaxDownloadMs    *float64 `json:"max_download_ms"`
+	MaxTotalMs       *float64 `json:"max_total_ms"`
+}

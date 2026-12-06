@@ -18,12 +18,12 @@ const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'cont
 
 const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/\d+|domains\/\d+\/(series|icon)|monitors|monitors\/\d+|monitors\/\d+\/(checks|export|stats|series|errors|alert)|incidents|subscription)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
-const ADMIN_READS = /^(subscribers|settings\/mail|admin\/stats|credentials)$/
+const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults)|admin\/(stats|system)|credentials)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
   POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|credentials|monitors\/\d+\/poll|settings\/mail\/test)$/ },
   PATCH: { admin: /^(monitors|credentials)\/\d+$/ },
-  PUT: { admin: /^settings\/site$/ },
-  DELETE: { admin: /^(monitors|subscribers|credentials)\/\d+$/ },
+  PUT: { admin: /^settings\/(site|dns|defaults)$/ },
+  DELETE: { admin: /^((monitors|subscribers|credentials)\/\d+|settings\/defaults)$/ },
 }
 
 /** Cet appel existe-t-il pour ce niveau d'accès ? */

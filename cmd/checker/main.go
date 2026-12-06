@@ -36,7 +36,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	probe.DNSServer = addr
+	probe.SetDNSServer(addr)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -62,7 +62,7 @@ func main() {
 		slog.Info("mails d'alerte désactivés (SMTP_HOST non défini)")
 	}
 
-	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSServer, "système"))
+	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSAddr(), "système"))
 	box, err := secrets.New(os.Getenv("SECRETS_KEY"))
 	if err != nil {
 		fatal(err)
@@ -72,7 +72,9 @@ func main() {
 	icons, notices := make(chan struct{}), make(chan struct{})
 	go func() { iconLoop(ctx, store); close(icons) }()
 	go func() { notifyLoop(ctx, store, mailCfg); close(notices) }()
-	NewScheduler(store, *syncEvery, *retention).Run(ctx)
+	sched := NewScheduler(store, *syncEvery, *retention)
+	sched.DNSEnv = *dnsName
+	sched.Run(ctx)
 	<-icons
 	<-notices
 	slog.Info("checker arrêté")

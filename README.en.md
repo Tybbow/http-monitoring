@@ -111,7 +111,7 @@ Alerts are sent from an ordinary mailbox. The mail server is configured in `.env
 
    `PUBLIC_URL` is the address recipients use to open the interface; it is used for the links in emails.
 3. Restart the API and the checker: `docker compose up -d api checker`.
-4. Open the administration area, **Alertes par mail** (email alerts) page, and send a test email.
+4. Open the administration area, **Paramètres > Notifications > Envoi des mails** (Settings > Notifications > Mail sending), and send a test email.
 
 From then on, anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. The administration's email alerts page lists subscribers and can subscribe an address to every domain.
 
@@ -123,8 +123,13 @@ The administration area is at `/<ADMIN_PATH>`. That address is linked from no pa
 
 - **Dashboard**: domains, active or paused URLs, requests, open incidents, subscribers, database size.
 - **Monitored URLs**: add, edit, pause, delete. Public pages have no write button at all.
-- **Email alerts**: sending status, test email, subscribers.
-- **Settings**: the site's home page (see below) and the **credentials** (Basic, Bearer or custom header) you pick in each URL's form. Values are encrypted in the database (AES-256-GCM, `SECRETS_KEY`) and never shown again; changing a value updates every URL that uses it.
+- **Settings**: a summary by theme, then one page per setting with its help on the right, and the menu of every theme on the left.
+  - *Monitoring*: **credentials** (Basic, Bearer or custom header, picked in each URL's form; values encrypted in the database with AES-256-GCM and `SECRETS_KEY`, never shown again; changing a value updates every URL that uses it), the **defaults** for adding a URL (frequency, timeout, redirects, alerts) and the **DNS server** (chosen here, it overrides `DNS_SERVER` without a restart).
+  - *Notifications*: mail sending status and test email, subscribers.
+  - *Public site*: Public or Internal mode (see below), public address and search-engine settings.
+  - *Data*: database size, measurements, retention.
+  - *System and security*: administration access, keys (presence only), version and checker state.
+  Settings that come from `.env` are shown read-only.
 
 Sign-in uses `ADMIN_PASSWORD` alone. After 5 wrong attempts it is blocked for a quarter of an hour. The session lasts 8 hours (`HttpOnly`, `SameSite=Strict` cookie, limited to the administration area); changing `ADMIN_PASSWORD` or `API_KEY` closes every session. Writes are only accepted from the site's own pages (an `Origin` check on top of the cookie).
 

@@ -12,13 +12,21 @@ import (
 	"net/http/httptrace"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monitoring/internal/model"
 )
 
-// DNSServer impose le serveur DNS interrogé (« 1.1.1.1:53 »). Vide : résolveur du système.
-var DNSServer string
+// dnsAddr : serveur DNS imposé (« 1.1.1.1:53 »), vide pour le résolveur du système. Réglable pendant l'exécution
+// (page Paramètres) : lu et écrit de plusieurs goroutines.
+var dnsAddr atomic.Value
+
+// SetDNSServer impose le serveur DNS interrogé (voir DNSServerFor). Vide : résolveur du système.
+func SetDNSServer(addr string) { dnsAddr.Store(addr) }
+
+// DNSAddr : le serveur DNS imposé en ce moment (« 1.1.1.1:53 »), vide pour le résolveur du système.
+func DNSAddr() string { v, _ := dnsAddr.Load().(string); return v }
 
 // UserAgent est celui d'un navigateur (Chrome sous Windows) ; la recherche des icônes l'utilise aussi.
 const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
@@ -194,8 +202,8 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	resolver := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if DNSServer != "" {
-				address = DNSServer
+			if a := DNSAddr(); a != "" {
+				address = a
 			}
 			if host, _, err := net.SplitHostPort(address); err == nil {
 				mu.Lock()
@@ -334,8 +342,8 @@ func cleanErr(err error) string {
 	// Go cite le serveur DNS du système dans ses erreurs (« lookup x on 127.0.0.11:53 »), même quand la question
 	// est partie vers le serveur imposé par DNS_SERVER : on remet le bon.
 	var dnsErr *net.DNSError
-	if DNSServer != "" && errors.As(err, &dnsErr) && dnsErr.Server != "" {
-		dnsErr.Server = DNSServer
+	if a := DNSAddr(); a != "" && errors.As(err, &dnsErr) && dnsErr.Server != "" {
+		dnsErr.Server = a
 	}
 	return err.Error()
 }

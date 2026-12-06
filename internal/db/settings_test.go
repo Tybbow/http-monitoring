@@ -1,0 +1,73 @@
+package db
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"monitoring/internal/model"
+)
+
+// Les réglages vivent dans la base réelle des tests : on lit avant d'écrire et on restaure à la fin.
+func TestSettingsRoundTrip(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+
+	oldDNS, hadDNS, err := s.Setting(ctx, settingDNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldDef, hadDef, err := s.Setting(ctx, settingDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		restore := func(key, v string, had bool) {
+			if had {
+				s.SetSetting(ctx, key, v)
+			} else {
+				s.DeleteSetting(ctx, key)
+			}
+		}
+		restore(settingDNS, oldDNS, hadDNS)
+		restore(settingDefaults, oldDef, hadDef)
+	}()
+
+	if err := s.SetDNSSetting(ctx, "google"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.DNSSetting(ctx); v != "google" {
+		t.Errorf("DNS enregistré = %q ; attendu google", v)
+	}
+	if err := s.SetDNSSetting(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := s.DNSSetting(ctx); v != "" {
+		t.Errorf("une valeur vide doit retirer le réglage, obtenu %q", v)
+	}
+
+	slow := 1500.0
+	want := model.MonitorDefaults{IntervalSeconds: 60, TimeoutSeconds: 15, FollowRedirects: true, AlertEnabled: true, FailureThreshold: 2, MaxTotalMs: &slow}
+	if err := s.SetMonitorDefaults(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := s.MonitorDefaults(ctx)
+	if err != nil || !found || got.IntervalSeconds != 60 || got.FailureThreshold != 2 || got.MaxTotalMs == nil || *got.MaxTotalMs != 1500 {
+		t.Errorf("valeurs par défaut relues : %+v (found=%v, err=%v)", got, found, err)
+	}
+	if err := s.ResetMonitorDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, _ := s.MonitorDefaults(ctx); found {
+		t.Error("après réinitialisation, plus de valeurs enregistrées")
+	}
+}

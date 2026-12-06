@@ -42,12 +42,20 @@ func Dialer() *net.Dialer {
 	resolver := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if DNSServer != "" {
-				address = DNSServer
+			if a := DNSAddr(); a != "" {
+				address = a
 			}
 			var d net.Dialer
 			return d.DialContext(ctx, network, address)
 		},
 	}
 	return &net.Dialer{Timeout: 30 * time.Second, Resolver: resolver}
+}
+
+// EffectiveDNS : le réglage de la page Paramètres l'emporte sur DNS_SERVER (variable d'environnement) quand il existe.
+func EffectiveDNS(stored, env string) string {
+	if strings.TrimSpace(stored) != "" {
+		return stored
+	}
+	return env
 }

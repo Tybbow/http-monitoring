@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"sync"
@@ -17,6 +18,7 @@ type Scheduler struct {
 	store     *db.Store
 	syncEvery time.Duration
 	retention time.Duration
+	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
 
 	wg      sync.WaitGroup
 	running map[int64]*job
@@ -56,7 +58,27 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// syncDNS applique le serveur DNS choisi dans Paramètres (sinon celui du .env) ; relu à chaque synchronisation, donc
+// un changement prend effet en moins de dix secondes, sans redémarrer.
+func (s *Scheduler) syncDNS(ctx context.Context) {
+	stored, err := s.store.DNSSetting(ctx)
+	if err != nil {
+		slog.Error("lecture du serveur DNS enregistré", "err", err)
+		return
+	}
+	addr, err := probe.DNSServerFor(probe.EffectiveDNS(stored, s.DNSEnv))
+	if err != nil {
+		slog.Error("serveur DNS enregistré invalide", "err", err)
+		return
+	}
+	if addr != probe.DNSAddr() {
+		slog.Info("serveur DNS modifié", "dns", cmp.Or(addr, "système"))
+		probe.SetDNSServer(addr)
+	}
+}
+
 func (s *Scheduler) sync(ctx context.Context) {
+	s.syncDNS(ctx)
 	monitors, err := s.store.ListEnabledMonitors(ctx)
 	if err != nil {
 		slog.Error("lecture des monitors", "err", err)

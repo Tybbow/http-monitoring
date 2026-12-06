@@ -61,7 +61,6 @@ const hasKeyProblem = computed(() => failed.value && /SECRETS_KEY/.test(message.
 
 <template>
   <section class="creds">
-    <h2 class="section-title">{{ L.title }}</h2>
     <p class="muted lead">{{ L.intro }}</p>
     <p v-if="hasKeyProblem" class="msg down-t" role="alert">{{ L.noKey }}</p>
 

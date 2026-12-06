@@ -208,3 +208,31 @@ export interface Credential {
   created_at: string
   updated_at: string
 }
+
+/** GET /<admin>/_api/settings/defaults : valeurs proposées à l'ajout d'une URL. */
+export interface MonitorDefaults {
+  interval_seconds: number
+  timeout_seconds: number
+  follow_redirects: boolean
+  browser_headers: boolean
+  alert_enabled: boolean
+  failure_threshold: number
+  max_dns_ms: number | null
+  max_connect_ms: number | null
+  max_tls_ms: number | null
+  max_ttfb_ms: number | null
+  max_download_ms: number | null
+  max_total_ms: number | null
+  stored: boolean // faux : valeurs d'origine, rien n'a été enregistré
+}
+
+/** GET /<admin>/_api/settings/dns */
+export interface DnsSettings {
+  value: string // systeme, cloudflare, google ou une adresse IP
+  source: 'interface' | 'env'
+  env: string
+  address: string // adresse réellement interrogée ; vide : DNS de la machine
+}
+
+/** GET /<admin>/_api/admin/system */
+export interface SystemInfo { version: string; go_version: string; secrets_key: boolean; mail_configured: boolean }

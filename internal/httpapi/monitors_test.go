@@ -64,3 +64,22 @@ func TestDefaultNameFollowsTargetIP(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateDefaults(t *testing.T) {
+	good := builtinDefaults()
+	if err := validateDefaults(&good); err != nil {
+		t.Fatalf("valeurs d'origine refusées : %v", err)
+	}
+	for name, edit := range map[string]func(*model.MonitorDefaults){
+		"fréquence trop courte":  func(d *model.MonitorDefaults) { d.IntervalSeconds = 4 },
+		"délai nul":              func(d *model.MonitorDefaults) { d.TimeoutSeconds = 0 },
+		"seuil d'incident nul":   func(d *model.MonitorDefaults) { d.FailureThreshold = 0 },
+		"seuil de temps négatif": func(d *model.MonitorDefaults) { v := -1.0; d.MaxTotalMs = &v },
+	} {
+		d := builtinDefaults()
+		edit(&d)
+		if validateDefaults(&d) == nil {
+			t.Errorf("%s : refus attendu", name)
+		}
+	}
+}

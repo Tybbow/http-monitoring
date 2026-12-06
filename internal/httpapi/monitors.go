@@ -215,7 +215,11 @@ func (s *Server) rejectUnknownCredential(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
-	m := defaultMonitor()
+	m, err := s.newMonitorBase(r)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
 	if !decodeBody(w, r, &m) {
 		return
 	}

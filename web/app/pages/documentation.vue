@@ -81,6 +81,9 @@ const READS = [
   { path: '/api/site', params: '', role: 'Le mode du site (presentation : true en mode public), le nombre de domaines, d\'URL et de requêtes enregistrées, et alerts (l\'abonnement par mail est disponible).' },
   { path: '/api/settings/mail', params: '', role: 'Clé d\'API requise. État de l\'envoi des mails : configuré ou non, serveur, port, expéditeur, adresse de l\'interface, fuseau horaire. Jamais le mot de passe.' },
   { path: '/api/subscribers', params: '', role: 'Clé d\'API requise. Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
+  { path: '/api/admin/system', params: '', role: 'Clé d\'API requise. Version installée, version de Go, présence de SECRETS_KEY et de la configuration mail (jamais les valeurs).' },
+  { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
+  { path: '/api/settings/defaults', params: '', role: 'Clé d\'API requise. Les valeurs par défaut de l\'ajout d\'une URL (fréquence, délai, redirections, en-têtes de navigateur, alertes) ; stored est faux tant que rien n\'est enregistré.' },
   { path: '/api/admin/stats', params: '', role: 'Clé d\'API requise. Les chiffres du tableau de bord de l\'administration : domaines, URL, requêtes, incidents, abonnés, taille de la base.' },
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
 ]
@@ -100,6 +103,8 @@ const WRITES = [
   { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
   { call: 'DELETE /api/subscribers/{id}', role: 'Clé d\'API requise. Retire un abonné.' },
   { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
+  { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP ; vide : revient à DNS_SERVER du .env).' },
+  { call: 'PUT /api/settings/defaults', role: 'Clé d\'API requise. Enregistre les valeurs par défaut de l\'ajout d\'une URL (mêmes champs que la lecture). Un champ absent d\'un POST /api/monitors prend cette valeur. DELETE /api/settings/defaults revient aux valeurs d\'origine.' },
   { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation, mode public ; false : liste des domaines, mode interne).' },
 ]
 const FIELDS = [
@@ -522,7 +527,7 @@ const PARAMS = [
           <h3>S'abonner</h3>
           <p>
             Sur la page d'un domaine, le champ « Recevoir les pannes de ce domaine par mail ». L'espace d'administration
-            (page Alertes par mail) abonne une adresse à tous les domaines, présents et futurs. Une adresse ne reçoit rien tant qu'elle n'a pas
+            (Paramètres > Notifications > Abonnés) abonne une adresse à tous les domaines, présents et futurs. Une adresse ne reçoit rien tant qu'elle n'a pas
             cliqué sur le lien du mail de confirmation : personne ne peut inscrire l'adresse d'un autre. Chaque mail
             contient un lien pour arrêter les alertes d'un domaine, ou toutes. Ces liens ouvrent une page où il faut
             cliquer : une messagerie qui ouvre les liens pour les analyser ne confirme ni ne désabonne personne. Un
@@ -630,7 +635,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             <dt>Contenu</dt>
             <dd>
               Tableau de bord (domaines, URL, requêtes, incidents, abonnés, taille de la base), URL surveillées (ajouter,
-              modifier, mettre en pause, supprimer), Alertes par mail (état de l'envoi, mail de test, abonnés) et Paramètres.
+              modifier, mettre en pause, supprimer) et Paramètres, rangés par thème : Surveillance (identifiants, valeurs par défaut des URL, serveur DNS), Notifications (envoi des mails, abonnés), Site public (mode, adresse et référencement), Données et Système et sécurité (accès, clés, version et état). Chaque page de réglages a son aide à droite.
             </dd>
           </dl>
 

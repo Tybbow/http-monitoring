@@ -177,12 +177,25 @@ func TestDNSServerFor(t *testing.T) {
 }
 
 func TestCleanErrNamesConfiguredDNSServer(t *testing.T) {
-	old := DNSServer
-	DNSServer = "1.1.1.1:53"
-	defer func() { DNSServer = old }()
+	old := DNSAddr()
+	SetDNSServer("1.1.1.1:53")
+	defer SetDNSServer(old)
 	err := &url.Error{Op: "Get", URL: "http://web:3000/", Err: &net.OpError{Op: "dial", Net: "tcp",
 		Err: &net.DNSError{Err: "no such host", Name: "web", Server: "127.0.0.11:53", IsNotFound: true}}}
 	if got := cleanErr(err); !strings.Contains(got, "lookup web on 1.1.1.1:53") {
 		t.Errorf("le message doit citer le serveur DNS réellement interrogé : %q", got)
+	}
+}
+
+func TestEffectiveDNS(t *testing.T) {
+	for _, c := range []struct{ stored, env, want string }{
+		{"", "cloudflare", "cloudflare"},
+		{"google", "cloudflare", "google"},
+		{"  ", "systeme", "systeme"},
+		{"10.0.0.53", "", "10.0.0.53"},
+	} {
+		if got := EffectiveDNS(c.stored, c.env); got != c.want {
+			t.Errorf("EffectiveDNS(%q, %q) = %q ; attendu %q", c.stored, c.env, got, c.want)
+		}
 	}
 }

@@ -2,6 +2,10 @@
 
 ## Non publié
 
+- Paramètres refaits : un sommaire par thème (Surveillance, Notifications, Site public, Données, Système et sécurité), le menu de tous les thèmes à gauche et, à droite de chaque page, l'aide de chaque option. « Alertes par mail » n'est plus dans le menu du haut : l'envoi des mails et les abonnés sont dans Paramètres > Notifications (l'ancienne adresse redirige). Les réglages venus du `.env` (SMTP, `PUBLIC_URL`, clés) sont affichés en lecture seule, sans jamais montrer un secret.
+- Valeurs par défaut des URL (Paramètres > Surveillance) : fréquence, délai, redirections, en-têtes de navigateur et alertes préremplissent l'ajout d'une URL, et servent à l'API quand un champ est absent. `GET/PUT/DELETE /api/settings/defaults`.
+- Serveur DNS modifiable dans Paramètres, sans redémarrage : il l'emporte sur `DNS_SERVER`, que « Revenir au .env » rétablit. `GET/PUT /api/settings/dns`. Le checker relit le réglage toutes les dix secondes.
+- Nouvelles pages d'information : base de données (taille, mesures, conservation), accès à l'administration, clés (présence de `API_KEY` et `SECRETS_KEY`), version et état du checker. `GET /api/admin/system`.
 - Page d'une URL, « Adresse IP » : l'origine de l'adresse est exacte. « résolue par le DNS » seulement si le DNS a été interrogé ; « imposée, sans DNS » avec une IP à contacter ; « sans résolution DNS » quand l'adresse est écrite dans l'URL.
 - Une même URL peut être surveillée sur plusieurs IP : le refus des doublons (409) tient maintenant compte de l'IP imposée et de la version IP. Sans nom saisi, le nom de l'URL reprend l'IP imposée (`https://exemple.fr/ (192.0.2.10)`) et la suit si elle change ; un nom saisi à la main n'est jamais modifié.
 - Formulaire d'une URL : « Requête » toujours affichée, puis trois panneaux repliés (« Connexion », « Réponse attendue », « Alertes ») au lieu d'un seul bloc « Réglages avancés ». Chaque panneau résume ce qui s'appliquera, et s'ouvre seul si un de ses champs est refusé.

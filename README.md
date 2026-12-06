@@ -109,9 +109,9 @@ Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle un
 
    `PUBLIC_URL` est l'adresse à laquelle les destinataires ouvrent l'interface : elle sert aux liens des mails.
 3. Relancez l'API et le checker : `docker compose up -d api checker`.
-4. Ouvrez l'espace d'administration, page **Alertes par mail**, et envoyez un mail de test.
+4. Ouvrez l'espace d'administration, **Paramètres > Notifications > Envoi des mails**, et envoyez un mail de test.
 
-Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Alertes par mail de l'administration liste les abonnés et permet d'abonner une adresse à tous les domaines.
+Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Paramètres > Notifications > Abonnés liste les abonnés et permet d'abonner une adresse à tous les domaines.
 
 Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
 
@@ -121,8 +121,13 @@ L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est 
 
 - **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base.
 - **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Les pages publiques n'ont aucun bouton d'écriture.
-- **Alertes par mail** : état de l'envoi, mail de test, abonnés.
-- **Paramètres** : la page d'accueil du site (voir ci-dessous) et les **identifiants** (Basic, Bearer ou en-tête personnalisé), à choisir dans le formulaire de chaque URL. Les valeurs sont chiffrées dans la base (AES-256-GCM, clé `SECRETS_KEY`) et ne s'affichent plus jamais ; changer une valeur met à jour toutes les URL qui l'utilisent.
+- **Paramètres** : un sommaire par thème, puis une page par réglage avec son aide à droite, et le menu de tous les thèmes à gauche.
+  - *Surveillance* : les **identifiants** (Basic, Bearer ou en-tête personnalisé, à choisir dans le formulaire de chaque URL ; valeurs chiffrées dans la base avec AES-256-GCM et la clé `SECRETS_KEY`, jamais réaffichées ; changer une valeur met à jour toutes les URL qui l'utilisent), les **valeurs par défaut** de l'ajout d'une URL (fréquence, délai, redirections, alertes) et le **serveur DNS** (choisi ici, il l'emporte sur `DNS_SERVER` sans redémarrage).
+  - *Notifications* : l'état de l'envoi des mails et le mail de test, les abonnés.
+  - *Site public* : le mode Public ou Interne (voir ci-dessous), l'adresse publique et le référencement.
+  - *Données* : taille de la base, mesures, conservation.
+  - *Système et sécurité* : accès à l'administration, clés (présence seulement), version et état du checker.
+  Les réglages qui viennent du `.env` sont affichés en lecture seule.
 
 La connexion se fait avec `ADMIN_PASSWORD` seul. Après 5 erreurs, elle est bloquée un quart d'heure. La session dure 8 heures (cookie `HttpOnly`, `SameSite=Strict`, limité à l'espace d'administration) ; changer `ADMIN_PASSWORD` ou `API_KEY` ferme toutes les sessions. Les écritures ne sont acceptées que depuis les pages du site (contrôle `Origin` en plus du cookie).
 

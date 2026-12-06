@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Formulaire d'une URL surveillée, pour l'ajout et pour la modification (reprend les champs de l'ancienne page d'ajout).
 // À la modification, l'adresse, la méthode et les codes attendus restent ceux de l'URL : l'historique mesuré va avec eux.
-import type { Check, Credential, Monitor } from '~/utils/types'
+import type { Check, Credential, Monitor, MonitorDefaults } from '~/utils/types'
 import type { HeaderRow } from '~/components/HeadersEditor.vue'
 
 const props = defineProps<{ monitor?: Monitor }>()
@@ -107,6 +107,19 @@ const hasBody = computed(() => ['POST', 'PUT', 'PATCH'].includes(form.method))
 const credentials = ref<Credential[]>([])
 onMounted(async () => {
   try { credentials.value = await api<Credential[]>('credentials') } catch { /* liste vide */ }
+})
+
+// À l'ajout, les valeurs par défaut choisies dans Paramètres préremplissent le formulaire (sinon, celles d'origine).
+onMounted(async () => {
+  if (editing.value) return
+  try {
+    const d = await api<MonitorDefaults>('settings/defaults')
+    form.interval_seconds = d.interval_seconds
+    form.timeout_seconds = d.timeout_seconds
+    form.follow_redirects = d.follow_redirects
+    form.browser_headers = d.browser_headers
+    form.alert = alertFormFrom(d)
+  } catch { /* valeurs d'origine */ }
 })
 
 // Trois panneaux repliés (connexion, réponse attendue, alertes) : chaque résumé dit ce qui s'appliquera si on ne l'ouvre pas.

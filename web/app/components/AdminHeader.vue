@@ -8,7 +8,6 @@ const root = computed(() => `/${String(route.params.espace)}`)
 const items = computed(() => [
   { to: root.value, label: L.dashboard, exact: true },
   { to: `${root.value}/urls`, label: L.urls },
-  { to: `${root.value}/alertes`, label: L.mail },
   { to: `${root.value}/parametres`, label: L.settings },
 ])
 const isOn = (i: { to: string; exact?: boolean }) => (i.exact ? route.path === i.to : route.path === i.to || route.path.startsWith(`${i.to}/`))
