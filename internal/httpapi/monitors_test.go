@@ -47,3 +47,20 @@ func TestValidateMonitorRequestFields(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultNameFollowsTargetIP(t *testing.T) {
+	const u = "https://exemple.fr/api"
+	for _, c := range []struct{ name, ip, want string }{
+		{"", "", u},
+		{"", "192.0.2.10", u + " (192.0.2.10)"},
+		{u, "192.0.2.10", u + " (192.0.2.10)"},
+		{u + " (192.0.2.10)", "192.0.2.11", u + " (192.0.2.11)"}, // nom automatique : suit l'IP
+		{u + " (192.0.2.10)", "", u},
+		{"API interne", "192.0.2.10", "API interne"}, // nom saisi : jamais touché
+		{u + " (prod)", "192.0.2.10", u + " (prod)"},
+	} {
+		if got := defaultName(c.name, u, c.ip); got != c.want {
+			t.Errorf("defaultName(%q, %q) = %q ; attendu %q", c.name, c.ip, got, c.want)
+		}
+	}
+}

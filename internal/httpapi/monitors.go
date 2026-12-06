@@ -62,9 +62,6 @@ func validateMonitor(m *model.Monitor) error {
 	if !validMethods[m.Method] {
 		return errors.New("method invalide (GET, HEAD, POST, PUT ou PATCH)")
 	}
-	if strings.TrimSpace(m.Name) == "" {
-		m.Name = m.URL
-	}
 	if m.IntervalSeconds < 5 || m.IntervalSeconds > 86400 {
 		return errors.New("interval_seconds doit être entre 5 et 86400 (un jour)")
 	}
@@ -93,6 +90,7 @@ func validateMonitor(m *model.Monitor) error {
 	if m.IPVersion != "" && m.IPVersion != "4" && m.IPVersion != "6" {
 		return errors.New("ip_version doit valoir 4, 6 ou rester vide")
 	}
+	m.Name = defaultName(m.Name, m.URL, m.TargetIP)
 	for k := range m.Headers {
 		if !db.ValidHeaderName(k) {
 			return fmt.Errorf("nom d'en-tête invalide : « %s »", k)
@@ -152,7 +150,24 @@ func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, views[0])
 }
 
-// rejectDuplicate répond 409 si la même URL (même méthode, même corps) est déjà surveillée ; false = réponse envoyée.
+// defaultName donne le nom d'une URL : l'URL elle-même, suivie de l'IP imposée entre parenthèses (« https://a.fr/ (192.0.2.10) »).
+// Un nom saisi à la main n'est jamais touché ; un nom automatique suit les changements d'IP.
+func defaultName(name, url, ip string) string {
+	name = strings.TrimSpace(name)
+	auto := name == "" || name == url
+	if rest, ok := strings.CutPrefix(name, url+" ("); ok && strings.HasSuffix(rest, ")") {
+		auto = auto || net.ParseIP(strings.TrimSuffix(rest, ")")) != nil
+	}
+	if !auto {
+		return name
+	}
+	if ip == "" {
+		return url
+	}
+	return url + " (" + ip + ")"
+}
+
+// rejectDuplicate répond 409 si la même URL (même méthode, même corps, même IP imposée) est déjà surveillée ; false = réponse envoyée.
 func (s *Server) rejectDuplicate(w http.ResponseWriter, r *http.Request, m *model.Monitor) bool {
 	id, name, found, err := s.store.FindDuplicate(r.Context(), m)
 	if err != nil {

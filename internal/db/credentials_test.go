@@ -117,3 +117,38 @@ func TestCredentialsAndRequestFields(t *testing.T) {
 		t.Fatalf("suppression : %v", err)
 	}
 }
+
+func TestFindDuplicateDependsOnTargetIP(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+	defer conn.Exec(`DELETE FROM domains WHERE name = 'test-dup-ip.example'`)
+
+	m := &model.Monitor{Name: "a", URL: "https://test-dup-ip.example/", Method: "GET", TargetIP: "192.0.2.10", Enabled: false}
+	if err := s.CreateMonitor(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	same := *m
+	same.ID = 0
+	if _, _, found, err := s.FindDuplicate(ctx, &same); err != nil || !found {
+		t.Errorf("même URL, même IP : doublon attendu (found=%v, err=%v)", found, err)
+	}
+	other := same
+	other.TargetIP = "192.0.2.11"
+	if _, _, found, err := s.FindDuplicate(ctx, &other); err != nil || found {
+		t.Errorf("même URL, autre IP : pas un doublon (found=%v, err=%v)", found, err)
+	}
+	none := same
+	none.TargetIP = ""
+	if _, _, found, err := s.FindDuplicate(ctx, &none); err != nil || found {
+		t.Errorf("même URL sans IP imposée : pas un doublon (found=%v, err=%v)", found, err)
+	}
+}

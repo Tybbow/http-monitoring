@@ -109,17 +109,29 @@ onMounted(async () => {
   try { credentials.value = await api<Credential[]>('credentials') } catch { /* liste vide */ }
 })
 
-// Réglages avancés repliés : le résumé dit ce qui s'appliquera si on ne les ouvre pas.
-const advanced = ref(false)
-const advancedSummary = computed(() => {
-  const bits = [form.method, `délai ${form.timeout_seconds} s`, form.expected_status ? `code ${form.expected_status}` : 'code 2xx ou 3xx']
-  if (form.expected_body.trim() || form.body_not_contains.trim() || form.body_regex.trim() || form.json_checks.trim() || form.expected_headers.trim()) bits.push('vérifications de la réponse')
+// Trois panneaux repliés (connexion, réponse attendue, alertes) : chaque résumé dit ce qui s'appliquera si on ne l'ouvre pas.
+const panels = reactive({ connection: false, expected: false, alerts: false })
+type Panel = keyof typeof panels
+const connectionSummary = computed(() => {
+  const bits = []
   if (form.target_ip.trim()) bits.push(`IP ${form.target_ip.trim()}`)
-  if (form.credential_id) bits.push('identifiant')
+  if (form.ip_version) bits.push(`IPv${form.ip_version} seulement`)
+  if (form.insecure_tls) bits.push('certificat non vérifié')
+  return bits.length ? bits.join(', ') : 'résolution DNS normale, certificat vérifié'
+})
+const expectedSummary = computed(() => {
+  const bits = [form.expected_status ? `code ${form.expected_status}` : 'code 2xx ou 3xx']
+  if (form.expected_body.trim() || form.body_not_contains.trim() || form.body_regex.trim() || form.json_checks.trim() || form.expected_headers.trim()) bits.push('vérifications de la réponse')
   if (form.follow_redirects) bits.push('redirections suivies')
-  bits.push(form.alert.alert_enabled ? `incident après ${form.alert.failure_threshold} échecs de suite` : 'alertes désactivées')
   return bits.join(', ')
 })
+const alertsSummary = computed(() =>
+  form.alert.alert_enabled ? `incident après ${form.alert.failure_threshold} échecs de suite` : 'alertes désactivées')
+// Un champ refusé par le navigateur (valeur hors limites…) ouvre le panneau qui le contient.
+function openInvalid(e: Event) {
+  const key = (e.target as HTMLElement).closest<HTMLElement>('[data-panel]')?.dataset.panel as Panel | undefined
+  if (key) panels[key] = true
+}
 
 // Icône du domaine : l'image enregistrée, et ce qu'on explique sous le champ selon son origine.
 const iconSrc = computed(() => (m?.icon_v ? `/api/domains/${m.domain_id}/icon?v=${m.icon_v}` : ''))
@@ -178,7 +190,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 
 <template>
   <div>
-    <form class="form" @submit.prevent="save" @invalid.capture="advanced = true">
+    <form class="form" @submit.prevent="save" @invalid.capture="openInvalid">
       <section class="grp">
         <div v-if="editing" class="field wide">
           <span>{{ L.urlFixed }}</span>
@@ -209,122 +221,135 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         </label>
       </section>
 
-      <details class="advanced" :open="advanced" @toggle="advanced = ($event.target as HTMLDetailsElement).open">
-        <summary>
-          <span class="adv-title">{{ L.advanced }}</span>
-          <span class="adv-sum muted">{{ advancedSummary }}</span>
-        </summary>
-        <div class="adv-body">
-          <section class="grp">
-            <h2 class="section-title wide">{{ L.request }}</h2>
-            <label v-if="!editing" class="field">
-              <span>{{ L.method }}</span>
-              <select v-model="form.method" class="input">
-                <option v-for="x in METHODS" :key="x">{{ x }}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>{{ L.timeout }}</span>
-              <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
-            </label>
+      <section class="grp">
+        <h2 class="section-title wide">{{ L.request }}</h2>
+        <label v-if="!editing" class="field">
+          <span>{{ L.method }}</span>
+          <select v-model="form.method" class="input">
+            <option v-for="x in METHODS" :key="x">{{ x }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>{{ L.timeout }}</span>
+          <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
+        </label>
 
-            <div class="field wide">
-              <span>{{ L.headers }}</span>
-              <HeadersEditor v-model="form.headers" />
-              <label class="check sub">
-                <input v-model="form.browser_headers" type="checkbox">
-                <span>{{ L.browserHeaders }}<span class="help">{{ L.browserHeadersHelp }}</span></span>
-              </label>
-            </div>
+        <div class="field wide">
+          <span>{{ L.headers }}</span>
+          <HeadersEditor v-model="form.headers" />
+          <label class="check sub">
+            <input v-model="form.browser_headers" type="checkbox">
+            <span>{{ L.browserHeaders }}<span class="help">{{ L.browserHeadersHelp }}</span></span>
+          </label>
+        </div>
 
-            <template v-if="hasBody">
+        <template v-if="hasBody">
+          <label class="field">
+            <span>{{ L.bodyType }}</span>
+            <select v-model="form.body_type" class="input">
+              <option value="">{{ L.bodyNone }}</option>
+              <option v-for="(label, k) in L.bodyTypes" :key="k" :value="k">{{ label }}</option>
+            </select>
+          </label>
+          <label class="field wide">
+            <span>{{ L.body }}</span>
+            <textarea v-model="form.body" class="input mono" rows="5" spellcheck="false" autocomplete="off" />
+            <span class="help">{{ L.bodyHelp }}</span>
+          </label>
+        </template>
+
+        <label class="field wide">
+          <span>{{ L.credential }}</span>
+          <select v-model="form.credential_id" class="input">
+            <option :value="null">{{ L.credentialNone }}</option>
+            <option v-for="c in credentials" :key="c.id" :value="c.id">{{ c.name }} ({{ adminLabels.credentials.kindShort[c.kind] }})</option>
+          </select>
+          <span class="help">{{ L.credentialHelp }}</span>
+        </label>
+      </section>
+
+      <div class="panels">
+        <details class="panel" data-panel="connection" :open="panels.connection" @toggle="panels.connection = ($event.target as HTMLDetailsElement).open">
+          <summary>
+            <span class="panel-title">{{ L.connection }}</span>
+            <span class="panel-sum muted">{{ connectionSummary }}</span>
+          </summary>
+          <div class="panel-body">
+            <section class="grp">
               <label class="field">
-                <span>{{ L.bodyType }}</span>
-                <select v-model="form.body_type" class="input">
-                  <option value="">{{ L.bodyNone }}</option>
-                  <option v-for="(label, k) in L.bodyTypes" :key="k" :value="k">{{ label }}</option>
+                <span>{{ L.targetIp }}</span>
+                <input v-model="form.target_ip" type="text" class="input mono" :placeholder="L.targetIpPlaceholder" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field">
+                <span>{{ L.ipVersion }}</span>
+                <select v-model="form.ip_version" class="input">
+                  <option value="">{{ L.ipAuto }}</option>
+                  <option value="4">IPv4</option>
+                  <option value="6">IPv6</option>
                 </select>
               </label>
-              <label class="field wide">
-                <span>{{ L.body }}</span>
-                <textarea v-model="form.body" class="input mono" rows="5" spellcheck="false" autocomplete="off" />
-                <span class="help">{{ L.bodyHelp }}</span>
+              <p class="help wide">{{ L.targetIpHelp }}</p>
+              <label class="check wide home">
+                <input v-model="form.insecure_tls" type="checkbox">
+                <span>{{ L.insecureTls }}<span class="help">{{ L.insecureTlsHelp }}</span></span>
               </label>
-            </template>
+            </section>
+          </div>
+        </details>
 
-            <label class="field wide">
-              <span>{{ L.credential }}</span>
-              <select v-model="form.credential_id" class="input">
-                <option :value="null">{{ L.credentialNone }}</option>
-                <option v-for="c in credentials" :key="c.id" :value="c.id">{{ c.name }} ({{ adminLabels.credentials.kindShort[c.kind] }})</option>
-              </select>
-              <span class="help">{{ L.credentialHelp }}</span>
-            </label>
-          </section>
+        <details class="panel" data-panel="expected" :open="panels.expected" @toggle="panels.expected = ($event.target as HTMLDetailsElement).open">
+          <summary>
+            <span class="panel-title">{{ L.expected }}</span>
+            <span class="panel-sum muted">{{ expectedSummary }}</span>
+          </summary>
+          <div class="panel-body">
+            <section class="grp">
+              <label v-if="!editing" class="field">
+                <span>{{ L.status }}</span>
+                <input v-model="form.expected_status" type="text" class="input" :placeholder="L.statusPlaceholder" autocomplete="off" spellcheck="false">
+              </label>
+              <p v-if="!editing" class="help wide">{{ L.statusHelp }}</p>
+              <label class="field wide">
+                <span>{{ L.text }}</span>
+                <input v-model="form.expected_body" type="text" class="input" :placeholder="L.textPlaceholder">
+              </label>
+              <label class="field wide">
+                <span>{{ L.notText }}</span>
+                <input v-model="form.body_not_contains" type="text" class="input" :placeholder="L.textPlaceholder">
+                <span class="help">{{ L.notTextHelp }}</span>
+              </label>
+              <label class="field wide">
+                <span>{{ L.regex }}</span>
+                <input v-model="form.body_regex" type="text" class="input mono" :placeholder="L.textPlaceholder" autocomplete="off" spellcheck="false">
+                <span class="help">{{ L.regexHelp }}</span>
+              </label>
+              <label class="field wide">
+                <span>{{ L.jsonChecks }}</span>
+                <textarea v-model="form.json_checks" class="input mono" rows="3" spellcheck="false" autocomplete="off" />
+                <span class="help">{{ L.jsonChecksHelp }}</span>
+              </label>
+              <label class="field wide">
+                <span>{{ L.respHeaders }}</span>
+                <textarea v-model="form.expected_headers" class="input mono" rows="2" spellcheck="false" autocomplete="off" />
+                <span class="help">{{ L.respHeadersHelp }}</span>
+              </label>
+              <label class="check wide">
+                <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
+              </label>
+            </section>
+          </div>
+        </details>
 
-          <section class="grp">
-            <h2 class="section-title wide">{{ L.connection }}</h2>
-            <label class="field">
-              <span>{{ L.targetIp }}</span>
-              <input v-model="form.target_ip" type="text" class="input mono" :placeholder="L.targetIpPlaceholder" autocomplete="off" spellcheck="false">
-            </label>
-            <label class="field">
-              <span>{{ L.ipVersion }}</span>
-              <select v-model="form.ip_version" class="input">
-                <option value="">{{ L.ipAuto }}</option>
-                <option value="4">IPv4</option>
-                <option value="6">IPv6</option>
-              </select>
-            </label>
-            <p class="help wide">{{ L.targetIpHelp }}</p>
-            <label class="check wide home">
-              <input v-model="form.insecure_tls" type="checkbox">
-              <span>{{ L.insecureTls }}<span class="help">{{ L.insecureTlsHelp }}</span></span>
-            </label>
-          </section>
-
-          <section class="grp">
-            <h2 class="section-title wide">{{ L.expected }}</h2>
-            <label v-if="!editing" class="field">
-              <span>{{ L.status }}</span>
-              <input v-model="form.expected_status" type="text" class="input" :placeholder="L.statusPlaceholder" autocomplete="off" spellcheck="false">
-            </label>
-            <p v-if="!editing" class="help wide">{{ L.statusHelp }}</p>
-            <label class="field wide">
-              <span>{{ L.text }}</span>
-              <input v-model="form.expected_body" type="text" class="input" :placeholder="L.textPlaceholder">
-            </label>
-            <label class="field wide">
-              <span>{{ L.notText }}</span>
-              <input v-model="form.body_not_contains" type="text" class="input" :placeholder="L.textPlaceholder">
-              <span class="help">{{ L.notTextHelp }}</span>
-            </label>
-            <label class="field wide">
-              <span>{{ L.regex }}</span>
-              <input v-model="form.body_regex" type="text" class="input mono" :placeholder="L.textPlaceholder" autocomplete="off" spellcheck="false">
-              <span class="help">{{ L.regexHelp }}</span>
-            </label>
-            <label class="field wide">
-              <span>{{ L.jsonChecks }}</span>
-              <textarea v-model="form.json_checks" class="input mono" rows="3" spellcheck="false" autocomplete="off" />
-              <span class="help">{{ L.jsonChecksHelp }}</span>
-            </label>
-            <label class="field wide">
-              <span>{{ L.respHeaders }}</span>
-              <textarea v-model="form.expected_headers" class="input mono" rows="2" spellcheck="false" autocomplete="off" />
-              <span class="help">{{ L.respHeadersHelp }}</span>
-            </label>
-            <label class="check wide">
-              <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
-            </label>
-          </section>
-
-          <section class="grp one">
-            <h2 class="section-title">{{ L.alerts }}</h2>
+        <details class="panel" data-panel="alerts" :open="panels.alerts" @toggle="panels.alerts = ($event.target as HTMLDetailsElement).open">
+          <summary>
+            <span class="panel-title">{{ L.alerts }}</span>
+            <span class="panel-sum muted">{{ alertsSummary }}</span>
+          </summary>
+          <div class="panel-body">
             <AlertFields :form="form.alert" />
-          </section>
-        </div>
-      </details>
+          </div>
+        </details>
+      </div>
 
       <p v-if="error" class="err" role="alert">{{ error }}</p>
 
@@ -375,18 +400,19 @@ textarea.input { resize: vertical; min-height: 4.5em; }
 .field-err { min-height: 0; color: var(--down); font-weight: 600; }
 .field-err:empty { display: none; }
 .input[aria-invalid='true'] { border-color: var(--down); }
-.advanced { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.advanced summary { display: grid; gap: 2px; padding: 14px 18px 14px 40px; cursor: pointer; list-style: none; position: relative; }
-.advanced summary::-webkit-details-marker { display: none; }
-.advanced summary::before {
+.panels { display: grid; gap: 12px; }
+.panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.panel summary { display: grid; gap: 2px; padding: 14px 18px 14px 40px; cursor: pointer; list-style: none; position: relative; }
+.panel summary::-webkit-details-marker { display: none; }
+.panel summary::before {
   content: ''; position: absolute; left: 18px; top: 20px; width: 7px; height: 7px;
   border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(-45deg); transition: transform 150ms;
 }
-.advanced[open] summary::before { transform: rotate(45deg); }
-.advanced summary:hover .adv-title { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.adv-title { font-weight: 600; color: var(--ink); }
-.adv-sum { font-size: var(--step--1); }
-.adv-body { display: grid; gap: 40px; padding: 8px 18px 24px; border-top: 1px solid var(--line-soft); }
+.panel[open] summary::before { transform: rotate(45deg); }
+.panel summary:hover .panel-title { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.panel-title { font-weight: 600; color: var(--ink); }
+.panel-sum { font-size: var(--step--1); }
+.panel-body { padding: 20px 18px 24px; border-top: 1px solid var(--line-soft); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .err { margin: 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
 .result { margin-top: 48px; max-width: 760px; }

@@ -1,5 +1,10 @@
 # Changelog
 
+## Non publié
+
+- Une même URL peut être surveillée sur plusieurs IP : le refus des doublons (409) tient maintenant compte de l'IP imposée et de la version IP. Sans nom saisi, le nom de l'URL reprend l'IP imposée (`https://exemple.fr/ (192.0.2.10)`) et la suit si elle change ; un nom saisi à la main n'est jamais modifié.
+- Formulaire d'une URL : « Requête » toujours affichée, puis trois panneaux repliés (« Connexion », « Réponse attendue », « Alertes ») au lieu d'un seul bloc « Réglages avancés ». Chaque panneau résume ce qui s'appliquera, et s'ouvre seul si un de ses champs est refusé.
+
 ## 1.6.0 (6 décembre 2026)
 
 À lire avant de mettre à jour : le code attendu (`expected_status`) devient un texte dans l'API (`"200,204"`, `"2xx"`, `"200-299"`, vide pour tout 2xx ou 3xx) ; un nombre est encore accepté en entrée, mais la réponse renvoie du texte. Nouvelle variable facultative `SECRETS_KEY` (voir plus bas).

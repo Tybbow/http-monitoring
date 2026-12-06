@@ -169,7 +169,7 @@ const PARAMS = [
             Chaque URL surveillée appartient à un domaine, déduit de son nom d'hôte :
             <code>example.com</code> et <code>api.example.com</code> sont deux domaines distincts. Le <code>www.</code> du
             début est ignoré : <code>www.example.com</code> et <code>example.com</code> vont dans le même domaine (l'URL
-            surveillée, elle, reste celle que vous avez saisie). Une URL déjà surveillée (même adresse, même méthode) est
+            surveillée, elle, reste celle que vous avez saisie). Une URL déjà surveillée (même adresse, même méthode, même IP imposée) est
             refusée à l'ajout, par l'interface comme par l'API (réponse 409).
             Un domaine apparaît avec sa première URL et disparaît avec sa dernière.
           </p>
@@ -559,8 +559,9 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
           <dl class="defs">
             <dt>Ajouter</dt>
             <dd>
-              Bouton « Ajouter une URL » du tableau de bord ou de la liste des URL. Seuls l'adresse, le nom, l'icône et la fréquence sont affichés ; méthode, délai, réponse attendue et alertes
-              sont dans « Réglages avancés », dont le résumé donne les valeurs qui s'appliqueront.
+              Bouton « Ajouter une URL » du tableau de bord ou de la liste des URL. Le formulaire a quatre parties : l'adresse, le nom, l'icône et la fréquence, puis « Requête »
+              (méthode, délai, en-têtes, corps, identifiant), toujours affichée, et trois panneaux repliés, « Connexion » (IP imposée, certificat),
+              « Réponse attendue » (codes, vérifications du contenu) et « Alertes », dont le résumé donne les valeurs qui s'appliqueront.
               « Tester sans enregistrer » envoie une vraie requête et compare ses phases aux seuils saisis : pratique
               pour choisir des seuils réalistes.
             </dd>

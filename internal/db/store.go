@@ -115,7 +115,8 @@ func (s *Store) FindOtherHome(ctx context.Context, m *model.Monitor) (id int64, 
 	return id, name, err == nil, err
 }
 
-// FindDuplicate cherche un autre monitor qui surveille déjà la même URL avec la même méthode et le même corps.
+// FindDuplicate cherche un autre monitor qui surveille déjà la même URL avec la même méthode, le même corps et la même IP imposée
+// (la même URL sur deux IP différentes est permise : c'est le but).
 // m.ID est ignoré (cas d'une modification).
 func (s *Store) FindDuplicate(ctx context.Context, m *model.Monitor) (id int64, name string, found bool, err error) {
 	domain, err := DomainOf(m.URL)
@@ -123,7 +124,8 @@ func (s *Store) FindDuplicate(ctx context.Context, m *model.Monitor) (id int64, 
 		return 0, "", false, err
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT mo.id, mo.name, mo.url FROM monitors mo JOIN domains d ON d.id = mo.domain_id
-		WHERE d.name = $1 AND mo.method = $2 AND mo.body = $3 AND mo.id <> $4`, domain, m.Method, m.Body, m.ID)
+		WHERE d.name = $1 AND mo.method = $2 AND mo.body = $3 AND mo.id <> $4
+		AND mo.target_ip = $5 AND mo.ip_version = $6`, domain, m.Method, m.Body, m.ID, m.TargetIP, m.IPVersion)
 	if err != nil {
 		return 0, "", false, err
 	}
