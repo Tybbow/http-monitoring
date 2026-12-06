@@ -507,7 +507,7 @@ const nextPoll = computed(() => {
 .hint { margin: 4px 0 16px; font-size: var(--step--1); }
 .chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin: 12px 0 12px; }
 .pickers { display: flex; gap: 6px; }
-.codes { display: flex; flex-wrap: wrap; gap: 6px; }
+.codes { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
 .picker { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); }
 .picker button {
   border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);

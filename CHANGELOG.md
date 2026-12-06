@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Page d'une URL : le bouton « Tous » du filtre par code HTTP reste à une place fixe, au bord gauche de sa ligne, quand on choisit une classe (2xx à 5xx) et que les codes précis apparaissent.
 - Pied de page : « Fait avec ♥ par Tybbow » mène à https://www.tybbow.com (et non plus au profil GitHub), en mode interne comme en mode public.
 
 ## 1.6.2 (6 décembre 2026)
