@@ -2,7 +2,9 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 
@@ -14,6 +16,7 @@ import (
 const (
 	settingDNS      = "dns_server"
 	settingDefaults = "monitor_defaults"
+	settingIDKey    = "id_key"
 )
 
 // Setting lit un réglage ; found est faux s'il n'a jamais été enregistré.
@@ -70,4 +73,27 @@ func (s *Store) SetMonitorDefaults(ctx context.Context, d model.MonitorDefaults)
 
 func (s *Store) ResetMonitorDefaults(ctx context.Context) error {
 	return s.DeleteSetting(ctx, settingDefaults)
+}
+
+// UseIDKey charge la clé qui brouille les identifiants affichés (voir model.ID) ; la première fois, elle est tirée au
+// hasard et rangée dans app_settings, donc elle suit les sauvegardes de la base. Le checker et l'API lisent la même.
+func (s *Store) UseIDKey(ctx context.Context) error {
+	fresh := make([]byte, 32)
+	if _, err := rand.Read(fresh); err != nil {
+		return err
+	}
+	// Deux services qui démarrent ensemble : le premier écrit, l'autre lit la même valeur.
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`,
+		settingIDKey, hex.EncodeToString(fresh)); err != nil {
+		return err
+	}
+	v, _, err := s.Setting(ctx, settingIDKey)
+	if err != nil {
+		return err
+	}
+	key, err := hex.DecodeString(v)
+	if err != nil {
+		return err
+	}
+	return model.UseIDKey(key)
 }

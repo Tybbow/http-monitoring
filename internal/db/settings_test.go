@@ -71,3 +71,33 @@ func TestSettingsRoundTrip(t *testing.T) {
 		t.Error("après réinitialisation, plus de valeurs enregistrées")
 	}
 }
+
+// La clé des identifiants est créée une fois puis relue : après un redémarrage (ou dans l'autre service), un même
+// numéro donne le même identifiant. Elle ne change jamais, donc on n'a rien à restaurer.
+func TestIDKeyIsStable(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+
+	if err := s.UseIDKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, err := model.ID(1234).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UseIDKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if second, _ := model.ID(1234).Encode(); second != first {
+		t.Errorf("la clé a changé entre deux démarrages : %q puis %q", first, second)
+	}
+}

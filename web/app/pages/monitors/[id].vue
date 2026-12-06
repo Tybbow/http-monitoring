@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { Bucket, Check, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
+import type { Bucket, Check, CodeCount, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
 
 const route = useRoute()
 const { home } = useSite()
-// Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
-const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
+// Identifiant : 10 chiffres ou lettres ; tout autre texte donne une page introuvable.
+const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { range, label: rangeLabel } = useRange()
 const { now } = useLiveState()
 const q = computed(() => ({ range: range.value }))
@@ -15,8 +15,9 @@ const { data: series, refresh: r3 } = useApi<Series>(() => `/api/monitors/${id.v
   query: computed(() => ({ range: range.value, points: 120 })),
 })
 const { data: errors, refresh: r4 } = useApi<ErrorGroup[]>(() => `/api/monitors/${id.value}/errors`, { query: q })
+const { data: codes, refresh: r6 } = useApi<CodeCount[]>(() => `/api/monitors/${id.value}/codes`, { query: q })
 const { data: checks, refresh: r5 } = useApi<Check[]>(() => `/api/monitors/${id.value}/checks`, { query: { limit: 25 } })
-useLive(r1, r2, r3, r4, refreshChecks, refreshRaw)
+useLive(r1, r2, r3, r4, r6, refreshChecks, refreshRaw, loadFiltered)
 useHead({ title: computed(() => m.value ? `${m.value.name} · ntwrkperf` : 'ntwrkperf') })
 
 // ---- historique brut paginé ----
@@ -103,6 +104,61 @@ function pick(name: string) {
   only.value = only.value.includes(name) ? only.value.filter(n => n !== name) : [...only.value, name]
 }
 
+// ---- filtre par code HTTP ----
+// Deux niveaux : une classe (2xx…5xx) puis, une fois choisie, des codes précis de cette classe. Les boutons suivent
+// les codes réellement reçus sur la période. Sans filtre, le graphique montre tout.
+const CLASS_LABEL = (c: number) => (c === 0 ? 'Sans réponse' : `${c}xx`)
+const classOf = (code: number) => Math.floor(code / 100)
+const pickedClasses = ref<number[]>([])
+const pickedCodes = ref<number[]>([])
+const codeClasses = computed(() => {
+  const n = new Map<number, number>()
+  for (const c of codes.value ?? []) n.set(classOf(c.code), (n.get(classOf(c.code)) ?? 0) + c.count)
+  return [...n].sort((a, b) => a[0] - b[0]).map(([cl, count]) => ({ cl, count }))
+})
+const codesShown = computed(() => (codes.value ?? []).filter(c => pickedClasses.value.includes(classOf(c.code)) && c.code !== 0))
+function toggleClass(cl: number) {
+  if (pickedClasses.value.includes(cl)) {
+    pickedClasses.value = pickedClasses.value.filter(x => x !== cl)
+    pickedCodes.value = pickedCodes.value.filter(c => classOf(c) !== cl)
+  } else pickedClasses.value = [...pickedClasses.value, cl]
+}
+const toggleCode = (code: number) => {
+  pickedCodes.value = pickedCodes.value.includes(code) ? pickedCodes.value.filter(c => c !== code) : [...pickedCodes.value, code]
+}
+const clearCodes = () => { pickedClasses.value = []; pickedCodes.value = [] }
+// Pour chaque classe choisie : ses codes précis s'il y en a de cochés, sinon toute la classe.
+const statusParam = computed(() => pickedClasses.value.flatMap((cl) => {
+  const own = pickedCodes.value.filter(c => classOf(c) === cl)
+  return own.length ? own.map(String) : [`${cl}xx`]
+}).join(','))
+const matchesStatus = (code: number) => !statusParam.value || statusParam.value.split(',').some(t => t.endsWith('xx') ? classOf(code) === Number(t[0]) : Number(t) === code)
+// Un code qui n'a plus été reçu sur la nouvelle période ne reste pas coché.
+watch(codes, (list) => {
+  const have = new Set((list ?? []).map(c => c.code))
+  const cls = new Set([...have].map(classOf))
+  pickedCodes.value = pickedCodes.value.filter(c => have.has(c))
+  pickedClasses.value = pickedClasses.value.filter(cl => cls.has(cl))
+})
+// Le graphique moyenné se relit côté serveur avec le filtre ; les bandes d'historique restent sur toutes les requêtes.
+const filtered = ref<Series | null>(null)
+const filtering = ref(false)
+let filterRun = 0
+async function loadFiltered() {
+  const status = statusParam.value
+  if (!status || rawOn.value) { filtered.value = null; return }
+  const run = ++filterRun
+  filtering.value = true
+  try {
+    const s = await $fetch<Series>(`/api/monitors/${id.value}/series`, { query: { range: range.value, points: 120, status } })
+    if (run === filterRun) filtered.value = s
+  } catch {
+    if (run === filterRun) filtered.value = null
+  } finally {
+    if (run === filterRun) filtering.value = false
+  }
+}
+
 // ---- données brutes : une requête = un point, sans moyenne (1 h à 24 h) ----
 const RAW_MS: Record<string, number> = { '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000 }
 // Choix conservé dans l'URL (?data=raw) pour pouvoir partager le lien ; ignoré au-delà de 24 h.
@@ -130,8 +186,8 @@ async function fetchRaw(full: boolean) {
     if (page.length < 1000) break
     before = page[page.length - 1]!.checked_at
   }
-  const known = last?.id ?? 0
-  const merged = [...(full ? [] : rawChecks.value), ...rows.reverse().filter(c => c.id > known)]
+  const have = new Set(full ? [] : rawChecks.value.map(c => c.id)) // la dernière requête déjà connue revient dans la page
+  const merged = [...(full ? [] : rawChecks.value), ...rows.reverse().filter(c => !have.has(c.id))]
   rawChecks.value = merged.filter(c => Date.parse(c.checked_at) >= start)
   rawWindow.value = { min: start, max: end }
 }
@@ -147,7 +203,7 @@ watch([rawOn, range, id], async ([on]) => {
   try { await fetchRaw(true) } finally { rawLoading.value = false }
 }, { immediate: true }) // immédiat : une adresse ouverte avec ?data=raw charge tout de suite les données brutes
 const chartBuckets = computed<Bucket[]>(() => rawOn.value
-  ? rawChecks.value.map(c => {
+  ? rawChecks.value.filter(c => matchesStatus(c.status_code)).map(c => {
     // Une requête sans réponse (délai dépassé…) garde les phases atteintes : on voit où elle a bloqué.
     const ok = c.success || c.total_ms > 0
     return {
@@ -157,7 +213,9 @@ const chartBuckets = computed<Bucket[]>(() => rawOn.value
       p95_total_ms: null, trim_mean_total_ms: null, min_total_ms: null, max_total_ms: null, avg_size_bytes: c.size_bytes,
     }
   })
-  : series.value?.buckets ?? [])
+  : (statusParam.value ? filtered.value : series.value)?.buckets ?? series.value?.buckets ?? [])
+
+watch([statusParam, range, id, () => rawOn.value], loadFiltered, { immediate: true })
 
 // ---- export CSV ----
 const EXPORTS = [{ value: 1, label: '1 h' }, { value: 6, label: '6 h' }, { value: 24, label: '24 h' }]
@@ -276,6 +334,17 @@ const nextPoll = computed(() => {
           <div v-if="canRaw" class="picker" role="group" aria-label="Précision">
             <button type="button" :aria-pressed="raw" title="Une requête = un point, sans moyenne" @click="raw = !raw">{{ rawLoading ? 'Chargement…' : 'Données brutes' }}</button>
           </div>
+          </div>
+          <div v-if="codeClasses.length" class="codes">
+            <div class="picker" role="group" aria-label="Filtrer par code HTTP">
+              <button type="button" :aria-pressed="!pickedClasses.length" title="Toutes les requêtes" @click="clearCodes">Tous</button>
+              <button v-for="c in codeClasses" :key="c.cl" type="button" :aria-pressed="pickedClasses.includes(c.cl)"
+                      :title="`${c.count} requête${c.count > 1 ? 's' : ''}`" @click="toggleClass(c.cl)">{{ CLASS_LABEL(c.cl) }}</button>
+            </div>
+            <div v-if="codesShown.length" class="picker" role="group" aria-label="Codes précis">
+              <button v-for="c in codesShown" :key="c.code" type="button" :aria-pressed="pickedCodes.includes(c.code)"
+                      :title="`${c.count} requête${c.count > 1 ? 's' : ''}`" @click="toggleCode(c.code)">{{ c.code }}</button>
+            </div>
           </div>
           <PhaseLegend :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras"
                        :selected="only" @hover="hl = $event" @toggle="pick" />
@@ -428,6 +497,7 @@ const nextPoll = computed(() => {
 .hint { margin: 4px 0 16px; font-size: var(--step--1); }
 .chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin: 12px 0 12px; }
 .pickers { display: flex; gap: 6px; }
+.codes { display: flex; flex-wrap: wrap; gap: 6px; }
 .picker { display: flex; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--surface); }
 .picker button {
   border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--step--1);

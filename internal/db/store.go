@@ -102,7 +102,7 @@ func canonicalURL(raw string) string {
 }
 
 // FindOtherHome : un autre monitor du même domaine est-il déjà la page d'accueil ?
-func (s *Store) FindOtherHome(ctx context.Context, m *model.Monitor) (id int64, name string, found bool, err error) {
+func (s *Store) FindOtherHome(ctx context.Context, m *model.Monitor) (id model.ID, name string, found bool, err error) {
 	domain, err := DomainOf(m.URL)
 	if err != nil {
 		return 0, "", false, err
@@ -118,7 +118,7 @@ func (s *Store) FindOtherHome(ctx context.Context, m *model.Monitor) (id int64, 
 // FindDuplicate cherche un autre monitor qui surveille déjà la même URL avec la même méthode, le même corps et la même IP imposée
 // (la même URL sur deux IP différentes est permise : c'est le but).
 // m.ID est ignoré (cas d'une modification).
-func (s *Store) FindDuplicate(ctx context.Context, m *model.Monitor) (id int64, name string, found bool, err error) {
+func (s *Store) FindDuplicate(ctx context.Context, m *model.Monitor) (id model.ID, name string, found bool, err error) {
 	domain, err := DomainOf(m.URL)
 	if err != nil {
 		return 0, "", false, err

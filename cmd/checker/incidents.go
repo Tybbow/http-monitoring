@@ -37,7 +37,7 @@ func (s *Scheduler) trackIncident(ctx context.Context, m model.Monitor, c model.
 	switch {
 	case open == nil:
 		n := max(1, m.FailureThreshold)
-		recent, err := s.store.RecentChecks(ctx, []int64{m.ID}, n)
+		recent, err := s.store.RecentChecks(ctx, []model.ID{m.ID}, n)
 		if err != nil {
 			slog.Error("lecture des derniers checks", "monitor", m.Name, "err", err)
 			return

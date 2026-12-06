@@ -16,14 +16,14 @@ const STREAMED = /\/(export|icon)$/
 // directement ne doit exécuter aucun script).
 const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options']
 
-const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/\d+|domains\/\d+\/(series|icon)|monitors|monitors\/\d+|monitors\/\d+\/(checks|export|stats|series|errors|alert)|incidents|subscription)$/
+const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|incidents|subscription)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
 const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults)|admin\/(stats|system)|credentials)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
-  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|credentials|monitors\/\d+\/poll|settings\/mail\/test)$/ },
-  PATCH: { admin: /^(monitors|credentials)\/\d+$/ },
+  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|credentials|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
+  PATCH: { admin: /^(monitors|credentials)\/[0-9A-Za-z]{10}$/ },
   PUT: { admin: /^settings\/(site|dns|defaults)$/ },
-  DELETE: { admin: /^((monitors|subscribers|credentials)\/\d+|settings\/defaults)$/ },
+  DELETE: { admin: /^((monitors|subscribers|credentials)\/[0-9A-Za-z]{10}|settings\/defaults)$/ },
 }
 
 /** Cet appel existe-t-il pour ce niveau d'accès ? */
@@ -55,8 +55,8 @@ const PRIVATE_FIELDS = ['headers', 'body', 'body_type', 'target_ip', 'ip_version
 function hideSecrets(path: string, data: any) {
   const strip = (m: any) => { if (m && typeof m === 'object') for (const k of PRIVATE_FIELDS) delete m[k] }
   if (path === 'monitors' && Array.isArray(data)) data.forEach(strip)
-  else if (/^monitors\/\d+$/.test(path)) strip(data)
-  else if (/^domains\/\d+$/.test(path) && Array.isArray(data?.urls)) data.urls.forEach(strip)
+  else if (/^monitors\/[0-9A-Za-z]{10}$/.test(path)) strip(data)
+  else if (/^domains\/[0-9A-Za-z]{10}$/.test(path) && Array.isArray(data?.urls)) data.urls.forEach(strip)
   return data
 }
 

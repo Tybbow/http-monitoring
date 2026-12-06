@@ -17,7 +17,7 @@ type IconInfo struct {
 }
 
 // IconInfos retourne l'icône de chaque domaine demandé (absent de la table : pas de recherche faite).
-func (s *Store) IconInfos(ctx context.Context, domainIDs []int64) (map[int64]IconInfo, error) {
+func (s *Store) IconInfos(ctx context.Context, domainIDs []model.ID) (map[model.ID]IconInfo, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT domain_id, url, manual,
 		CASE WHEN data IS NULL THEN 0 ELSE extract(epoch FROM updated_at)::bigint END
 		FROM domain_icons WHERE domain_id = ANY($1)`, domainIDs)
@@ -25,10 +25,10 @@ func (s *Store) IconInfos(ctx context.Context, domainIDs []int64) (map[int64]Ico
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]IconInfo{}
+	out := map[model.ID]IconInfo{}
 	for rows.Next() {
 		var (
-			id int64
+			id model.ID
 			i  IconInfo
 		)
 		if err := rows.Scan(&id, &i.URL, &i.Manual, &i.Version); err != nil {
@@ -40,7 +40,7 @@ func (s *Store) IconInfos(ctx context.Context, domainIDs []int64) (map[int64]Ico
 }
 
 // IconImage lit l'image d'un domaine ; sql.ErrNoRows (introuvable) s'il n'en a pas.
-func (s *Store) IconImage(ctx context.Context, domainID int64) (data []byte, contentType string, updated time.Time, err error) {
+func (s *Store) IconImage(ctx context.Context, domainID model.ID) (data []byte, contentType string, updated time.Time, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT data, content_type, updated_at FROM domain_icons
 		WHERE domain_id = $1 AND data IS NOT NULL`, domainID).Scan(&data, &contentType, &updated)
 	return
@@ -48,7 +48,7 @@ func (s *Store) IconImage(ctx context.Context, domainID int64) (data []byte, con
 
 // SaveIcon enregistre l'icône d'un domaine. Une icône trouvée automatiquement ne remplace jamais une icône saisie à la main.
 // La date de changement (qui versionne l'adresse servie) ne bouge que si l'image change : le cache des navigateurs reste valide.
-func (s *Store) SaveIcon(ctx context.Context, domainID int64, ic model.Icon, manual bool) error {
+func (s *Store) SaveIcon(ctx context.Context, domainID model.ID, ic model.Icon, manual bool) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO domain_icons (domain_id, url, manual, content_type, data)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (domain_id) DO UPDATE SET url = EXCLUDED.url, manual = EXCLUDED.manual,
@@ -60,20 +60,20 @@ func (s *Store) SaveIcon(ctx context.Context, domainID int64, ic model.Icon, man
 
 // IconNotFound note qu'une recherche n'a rien trouvé. L'ancienne icône éventuelle est gardée : un site momentanément
 // injoignable ne doit pas faire perdre l'icône déjà connue.
-func (s *Store) IconNotFound(ctx context.Context, domainID int64) error {
+func (s *Store) IconNotFound(ctx context.Context, domainID model.ID) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO domain_icons (domain_id) VALUES ($1)
 		ON CONFLICT (domain_id) DO UPDATE SET checked_at = now()`, domainID)
 	return err
 }
 
 // ClearIcon oublie l'icône d'un domaine (saisie à la main ou trouvée) : la prochaine recherche repart de zéro.
-func (s *Store) ClearIcon(ctx context.Context, domainID int64) error {
+func (s *Store) ClearIcon(ctx context.Context, domainID model.ID) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM domain_icons WHERE domain_id = $1`, domainID)
 	return err
 }
 
 // NeedsIcon dit si la recherche automatique doit tourner pour ce domaine : aucune recherche faite, ou rien trouvé.
-func (s *Store) NeedsIcon(ctx context.Context, domainID int64) (bool, error) {
+func (s *Store) NeedsIcon(ctx context.Context, domainID model.ID) (bool, error) {
 	var has bool
 	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM domain_icons WHERE domain_id = $1 AND (manual OR data IS NOT NULL))`,
 		domainID).Scan(&has)
@@ -82,7 +82,7 @@ func (s *Store) NeedsIcon(ctx context.Context, domainID int64) (bool, error) {
 
 // IconTarget : un domaine dont l'icône est à (re)chercher, avec l'URL d'une de ses pages.
 type IconTarget struct {
-	DomainID int64
+	DomainID model.ID
 	PageURL  string
 }
 

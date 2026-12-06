@@ -139,7 +139,7 @@ curl -X POST http://localhost:3000/api/monitors \
   -d '{"url": "https://exemple.fr/", "name": "Accueil"}'
 ```
 
-La lecture des données publiques ne demande aucune clé. Les adresses des abonnés, la configuration du mail et les réglages de requête des URL (en-têtes, corps, IP imposée, identifiant, vérifications de la réponse) ne sont renvoyés qu'avec la clé.
+Les identifiants (`id`, `domain_id`, `monitor_id`…) sont des textes de 10 caractères (`JQnOb8zykC`), pas des nombres : on ne peut ni les deviner ni les énumérer. La lecture des données publiques ne demande aucune clé. Les adresses des abonnés, la configuration du mail et les réglages de requête des URL (en-têtes, corps, IP imposée, identifiant, vérifications de la réponse) ne sont renvoyés qu'avec la clé.
 
 ## Public ou interne
 

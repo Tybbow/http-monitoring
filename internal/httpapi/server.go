@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 
 	"monitoring/internal/db"
 	"monitoring/internal/mail"
+	"monitoring/internal/model"
 )
 
 type Server struct {
@@ -29,7 +29,7 @@ type Server struct {
 	budget     mailBudget
 
 	pollMu   sync.Mutex
-	lastPoll map[int64]time.Time // dernier « Interroger maintenant » de chaque URL
+	lastPoll map[model.ID]time.Time // dernier « Interroger maintenant » de chaque URL
 }
 
 func New(store *db.Store, apiKey, corsOrigin string, mailCfg mail.Config) *Server {
@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/monitors/{id}/stats", s.monitorStats)
 	mux.HandleFunc("GET /api/monitors/{id}/series", s.monitorSeries)
 	mux.HandleFunc("GET /api/monitors/{id}/errors", s.monitorErrors)
+	mux.HandleFunc("GET /api/monitors/{id}/codes", s.monitorCodes)
 	mux.HandleFunc("GET /api/monitors/{id}/alert", s.getAlert)
 	mux.HandleFunc("PUT /api/monitors/{id}/alert", s.putAlert)
 
@@ -176,13 +177,11 @@ func dbErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// digits ne garde que les chiffres en tête d'un identifiant : « 109' » donne 109.
-var digits = regexp.MustCompile(`^[0-9]+`)
-
-// pathID lit l'identifiant du chemin ; sans chiffre exploitable, la ressource est introuvable (404).
-func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(digits.FindString(r.PathValue("id")), 10, 64)
-	if err != nil || id <= 0 {
+// pathID lit l'identifiant du chemin ; un texte qui n'est pas un identifiant (dont tout nombre) désigne une
+// ressource introuvable (404).
+func pathID(w http.ResponseWriter, r *http.Request) (model.ID, bool) {
+	id, ok := model.ParseID(r.PathValue("id"))
+	if !ok {
 		writeErr(w, http.StatusNotFound, "introuvable")
 		return 0, false
 	}
@@ -233,12 +232,17 @@ func queryInt(r *http.Request, key string, def, max int) int {
 	return def
 }
 
-// queryID lit un paramètre id optionnel (0 = absent). Seuls les chiffres en tête comptent ;
-// une valeur sans chiffre est ignorée (pas de filtre).
-func queryID(_ http.ResponseWriter, r *http.Request, key string) (int64, bool) {
-	id, err := strconv.ParseInt(digits.FindString(r.URL.Query().Get(key)), 10, 64)
-	if err != nil || id <= 0 {
+// queryID lit un paramètre id optionnel (0 = absent). Un identifiant mal formé est refusé : filtrer sur autre chose
+// que ce qu'on a demandé donnerait un résultat trompeur.
+func queryID(w http.ResponseWriter, r *http.Request, key string) (model.ID, bool) {
+	v := r.URL.Query().Get(key)
+	if v == "" {
 		return 0, true
+	}
+	id, ok := model.ParseID(v)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "identifiant invalide : "+key)
+		return 0, false
 	}
 	return id, true
 }

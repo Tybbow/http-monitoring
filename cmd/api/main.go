@@ -65,6 +65,10 @@ func main() {
 	}
 	store := db.NewStore(conn)
 	store.Secrets = box
+	if err := store.UseIDKey(context.Background()); err != nil {
+		slog.Error("clé des identifiants", "err", err)
+		os.Exit(1)
+	}
 
 	api := httpapi.New(store, apiKey, *cors, mailCfg)
 	api.DNSEnv = *dns

@@ -3,7 +3,7 @@
 // liste ces URL avec ce qui compte pour comprendre : depuis quand, code ou erreur, temps hors seuil.
 import type { Monitor } from '~/utils/types'
 
-const props = defineProps<{ domainId: number; kind: 'down' | 'degraded'; count: number }>()
+const props = defineProps<{ domainId: string; kind: 'down' | 'degraded'; count: number }>()
 const { now } = useLiveState()
 const MAX = 4
 

@@ -6,7 +6,7 @@ import type { Check, Monitor } from '~/utils/types'
 
 type Key = 'ok' | 'slow' | 'stuck'
 
-const base = { monitor_id: 0, id: 0, checked_at: '', tls_expiry: undefined, ip: '', dns_server: '', size_bytes: 48210 }
+const base = { monitor_id: '', id: '', checked_at: '', tls_expiry: undefined, ip: '', dns_server: '', size_bytes: 48210 }
 const SAMPLES: Record<Key, { label: string; check: Check; limits: Partial<Monitor>; say: string }> = {
   ok: {
     label: 'Normale',

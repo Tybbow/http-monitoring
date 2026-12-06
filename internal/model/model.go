@@ -8,8 +8,8 @@ import (
 )
 
 type Monitor struct {
-	ID              int64             `json:"id"`
-	DomainID        int64             `json:"domain_id"`
+	ID              ID                `json:"id"`
+	DomainID        ID                `json:"domain_id"`
 	Domain          string            `json:"domain"`
 	Name            string            `json:"name"`
 	URL             string            `json:"url"`
@@ -31,7 +31,7 @@ type Monitor struct {
 	TargetIP       string `json:"target_ip"`
 	IPVersion      string `json:"ip_version"` // "", "4" ou "6"
 	InsecureTLS    bool   `json:"insecure_tls"`
-	CredentialID   *int64 `json:"credential_id"`
+	CredentialID   *ID    `json:"credential_id"`
 	// Vérifications de la réponse, en plus du code et du texte attendus.
 	BodyNotContains string `json:"body_not_contains"` // ne doit pas apparaître dans le corps
 	BodyRegex       string `json:"body_regex"`        // expression régulière à retrouver dans le corps
@@ -69,8 +69,8 @@ func (m Monitor) Timeout() time.Duration  { return time.Duration(m.TimeoutSecond
 
 // Check est le résultat d'une requête. Les durées sont en millisecondes.
 type Check struct {
-	ID         int64      `json:"id"`
-	MonitorID  int64      `json:"monitor_id"`
+	ID         ID         `json:"id"`
+	MonitorID  ID         `json:"monitor_id"`
 	CheckedAt  time.Time  `json:"checked_at"`
 	Success    bool       `json:"success"`
 	StatusCode int        `json:"status_code"`
@@ -138,7 +138,7 @@ type Icon struct {
 
 // DomainSummary résume l'état d'un domaine (agrégé sur ses monitors).
 type DomainSummary struct {
-	ID            int64      `json:"id"`
+	ID            ID         `json:"id"`
 	Name          string     `json:"name"`
 	CreatedAt     time.Time  `json:"created_at"`
 	Monitors      int        `json:"monitors"`
@@ -180,8 +180,8 @@ func (c *Counts) Add(status string) {
 }
 
 type Incident struct {
-	ID          int64      `json:"id"`
-	MonitorID   int64      `json:"monitor_id"`
+	ID          ID         `json:"id"`
+	MonitorID   ID         `json:"monitor_id"`
 	MonitorName string     `json:"monitor_name"`
 	URL         string     `json:"url"`
 	Domain      string     `json:"domain"`
@@ -193,7 +193,7 @@ type Incident struct {
 
 // Subscriber : une adresse abonnée aux alertes par mail. Le jeton des liens n'est jamais renvoyé par l'API.
 type Subscriber struct {
-	ID         int64       `json:"id"`
+	ID         ID          `json:"id"`
 	Email      string      `json:"email"`
 	Confirmed  bool        `json:"confirmed"`
 	AllDomains bool        `json:"all_domains"`
@@ -204,7 +204,7 @@ type Subscriber struct {
 
 // DomainRef : un domaine désigné par son identifiant et son nom.
 type DomainRef struct {
-	ID   int64  `json:"id"`
+	ID   ID     `json:"id"`
 	Name string `json:"name"`
 }
 
@@ -253,9 +253,15 @@ type Bucket struct {
 
 // Series : série temporelle d'un monitor ou d'un domaine.
 type Series struct {
-	ID          int64    `json:"id"` // monitor_id ou domain_id selon l'endpoint
+	ID          ID       `json:"id"` // monitor_id ou domain_id selon l'endpoint
 	StepSeconds int      `json:"step_seconds"`
 	Buckets     []Bucket `json:"buckets"`
+}
+
+// CodeCount : le nombre de requêtes qui ont reçu ce code HTTP (0 : aucune réponse).
+type CodeCount struct {
+	Code  int `json:"code"`
+	Count int `json:"count"`
 }
 
 // ErrorGroup : erreurs identiques regroupées.

@@ -47,8 +47,8 @@ const setPage = (p: number) => router.replace({ query: { ...route.query, page: p
 const setPerPage = (n: number) => { perPage.value = n; setPage(1) }
 
 // ---- actions ----
-const busyId = ref<number | null>(null)
-const removing = ref<number | null>(null) // URL dont on demande la confirmation de suppression
+const busyId = ref<string | null>(null)
+const removing = ref<string | null>(null) // URL dont on demande la confirmation de suppression
 const failure = ref('')
 
 async function toggle(m: Monitor) {
@@ -79,7 +79,7 @@ async function remove(m: Monitor) {
 
 // Après un ajout, la liste le confirme et mène à la page de l'URL.
 const added = computed(() => {
-  const id = Number(route.query.ajoutee)
+  const id = String(route.query.ajoutee ?? '')
   return id ? (monitors.value ?? []).find(m => m.id === id) : undefined
 })
 // Dernière requête en une ligne courte ; la cause complète est dans l'infobulle.

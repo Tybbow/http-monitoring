@@ -7,10 +7,10 @@ const L = adminLabels.credentials
 const { api } = useAdmin()
 const { data: list, error, refresh } = useAdminData<Credential[]>('credentials')
 
-type Draft = { id: number | null; name: string; kind: Credential['kind']; header_name: string; username: string; secret: string }
+type Draft = { id: string | null; name: string; kind: Credential['kind']; header_name: string; username: string; secret: string }
 const blank = (): Draft => ({ id: null, name: '', kind: 'bearer', header_name: '', username: '', secret: '' })
 const draft = ref<Draft | null>(null)
-const asking = ref<number | null>(null) // identifiant dont on demande la confirmation de suppression
+const asking = ref<string | null>(null) // identifiant dont on demande la confirmation de suppression
 const message = ref('')
 const failed = ref(false)
 const busy = ref(false)

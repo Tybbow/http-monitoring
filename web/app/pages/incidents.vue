@@ -17,7 +17,7 @@ const status = computed(() => {
 })
 // Filtre par domaine (?domain=ID) ; la période est celle du sélecteur de l'en-tête.
 const { data: domains } = useApi<DomainSummary[]>('/api/domains')
-const domainId = computed(() => Number(route.query.domain) || 0)
+const domainId = computed(() => String(route.query.domain ?? ''))
 const { data, error, refresh } = useApi<Incident[]>('/api/incidents', {
   query: computed(() => ({ status: status.value || undefined, domain_id: domainId.value || undefined, range: range.value })),
 })

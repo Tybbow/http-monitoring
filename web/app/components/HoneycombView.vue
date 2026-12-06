@@ -6,7 +6,7 @@
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
 import type { DomainSummary, Series } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown>; series?: Map<number, Series> }>()
+const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown>; series?: Map<string, Series> }>()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
 const MIN_W = 40 // en dessous, les initiales deviennent illisibles : la ruche défile alors de côté

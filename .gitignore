@@ -14,4 +14,5 @@ __pycache__/
 # Outils de l'assistant (skills locaux)
 .agents/
 .claude/
+.impeccable/
 skills-lock.json

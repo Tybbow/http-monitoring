@@ -174,7 +174,7 @@ func TestDomainIcons(t *testing.T) {
 	if v == 0 {
 		t.Fatal("icon_v doit être renseigné")
 	}
-	if infos, _ := s.IconInfos(ctx, []int64{id}); infos[id].URL != a.URL || infos[id].Manual || infos[id].Version != v {
+	if infos, _ := s.IconInfos(ctx, []model.ID{id}); infos[id].URL != a.URL || infos[id].Manual || infos[id].Version != v {
 		t.Errorf("infos = %+v", infos[id])
 	}
 	// Renouvellement : après 6 jours rien, après 8 jours oui.
@@ -218,7 +218,7 @@ func TestDomainIcons(t *testing.T) {
 	if err := s.SaveIcon(ctx, id, a, false); err != nil {
 		t.Fatal(err)
 	}
-	if infos, _ := s.IconInfos(ctx, []int64{id}); infos[id].URL != manual.URL || !infos[id].Manual {
+	if infos, _ := s.IconInfos(ctx, []model.ID{id}); infos[id].URL != manual.URL || !infos[id].Manual {
 		t.Errorf("l'icône saisie a été remplacée : %+v", infos[id])
 	}
 	ago("checked_at", "90 days")

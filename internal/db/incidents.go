@@ -10,7 +10,7 @@ import (
 )
 
 // OpenIncident retourne l'incident en cours d'un monitor, ou nil.
-func (s *Store) OpenIncident(ctx context.Context, monitorID int64) (*model.Incident, error) {
+func (s *Store) OpenIncident(ctx context.Context, monitorID model.ID) (*model.Incident, error) {
 	var i model.Incident
 	err := s.DB.QueryRowContext(ctx, `SELECT id, monitor_id, started_at, last_error, kind
 		FROM incidents WHERE monitor_id=$1 AND resolved_at IS NULL`, monitorID).
@@ -22,18 +22,18 @@ func (s *Store) OpenIncident(ctx context.Context, monitorID int64) (*model.Incid
 }
 
 // StartIncident ouvre un incident (un seul à la fois par monitor : l'index unique ignore le doublon).
-func (s *Store) StartIncident(ctx context.Context, monitorID int64, kind, msg string, startedAt time.Time) error {
+func (s *Store) StartIncident(ctx context.Context, monitorID model.ID, kind, msg string, startedAt time.Time) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO incidents (monitor_id, started_at, last_error, kind)
 		VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, monitorID, startedAt, msg, kind)
 	return err
 }
 
-func (s *Store) UpdateIncidentError(ctx context.Context, id int64, msg string) error {
+func (s *Store) UpdateIncidentError(ctx context.Context, id model.ID, msg string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE incidents SET last_error=$2 WHERE id=$1`, id, msg)
 	return err
 }
 
-func (s *Store) ResolveIncident(ctx context.Context, id int64, at time.Time) error {
+func (s *Store) ResolveIncident(ctx context.Context, id model.ID, at time.Time) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE incidents SET resolved_at=$2 WHERE id=$1`, id, at)
 	return err
 }

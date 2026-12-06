@@ -26,7 +26,7 @@ onMounted(async () => {
   }
 })
 
-async function act(path: 'confirm' | 'unsubscribe', domainId?: number, done?: string) {
+async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: string) {
   busy.value = true
   failed.value = false
   message.value = ''

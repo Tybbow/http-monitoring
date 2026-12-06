@@ -13,19 +13,19 @@ const { data, refresh } = useApi<Incident[]>('/api/incidents', { query: { limit:
 watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation automatique
 
 // ---- lu / non lu ----
-const read = ref<Set<number>>(new Set())
+const read = ref<Set<string>>(new Set())
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify([...read.value].slice(-300))) } catch { /* stockage indisponible */ }
 }
-function loadSaved(): number[] | null {
+function loadSaved(): string[] | null {
   try {
     const raw = localStorage.getItem(STORE)
     return raw ? JSON.parse(raw) : null
   } catch { return null }
 }
-const list = computed(() => (data.value ?? []).slice().sort((a, b) => b.id - a.id).slice(0, SHOWN))
+const list = computed(() => (data.value ?? []).slice().sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, SHOWN))
 const unread = computed(() => (data.value ?? []).filter(i => !read.value.has(i.id)).length)
-function markRead(...ids: number[]) {
+function markRead(...ids: string[]) {
   const next = new Set(read.value)
   ids.forEach(id => next.add(id))
   read.value = next
@@ -34,10 +34,10 @@ function markRead(...ids: number[]) {
 const markAll = () => markRead(...(data.value ?? []).map(i => i.id))
 
 // ---- fenêtres temporaires ----
-interface Toast { id: number; kind: Incident['kind']; title: string; text: string; monitorId: number }
+interface Toast { id: string; kind: Incident['kind']; title: string; text: string; monitorId: string }
 const toasts = ref<Toast[]>([])
 const reduceMotion = ref(false)
-let maxSeen = 0
+const seen = new Set<string>() // incidents déjà vus : l'identifiant ne dit plus lequel est le plus récent
 let ready = false
 
 function toastFor(i: Incident): Toast {
@@ -48,7 +48,7 @@ function toastFor(i: Incident): Toast {
     text: `${i.domain}${i.last_error ? ` · ${i.last_error}` : ''}`,
   }
 }
-function dismiss(id: number) { toasts.value = toasts.value.filter(t => t.id !== id) }
+function dismiss(id: string) { toasts.value = toasts.value.filter(t => t.id !== id) }
 function show(i: Incident) {
   toasts.value = [...toasts.value.filter(t => t.id !== i.id), toastFor(i)].slice(-3)
   // Avec « réduire les animations », la barre de progression ne bouge pas : un minuteur ferme la fenêtre.
@@ -57,19 +57,18 @@ function show(i: Incident) {
 
 watch(data, (incidents) => {
   if (!incidents) return
-  const top = Math.max(0, ...incidents.map(i => i.id))
   if (!ready) {
     // Premier chargement : rien ne s'affiche. Au tout premier usage, les incidents déjà résolus comptent comme lus.
     const saved = loadSaved()
     if (saved) read.value = new Set(saved)
     else { read.value = new Set(incidents.filter(i => i.resolved_at).map(i => i.id)); save() }
-    maxSeen = top
+    incidents.forEach(i => seen.add(i.id))
     ready = true
     return
   }
-  // Ensuite, chaque incident plus récent que ceux déjà vus déclenche une fenêtre.
-  incidents.filter(i => i.id > maxSeen).sort((a, b) => a.id - b.id).forEach(show)
-  maxSeen = Math.max(maxSeen, top)
+  // Ensuite, chaque incident jamais vu déclenche une fenêtre, du plus ancien au plus récent.
+  incidents.filter(i => !seen.has(i.id)).sort((a, b) => a.started_at.localeCompare(b.started_at)).forEach(show)
+  incidents.forEach(i => seen.add(i.id))
 }, { immediate: true })
 
 // ---- panneau ----

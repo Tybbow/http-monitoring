@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,6 +81,24 @@ func TestValidateDefaults(t *testing.T) {
 		edit(&d)
 		if validateDefaults(&d) == nil {
 			t.Errorf("%s : refus attendu", name)
+		}
+	}
+}
+
+func TestParseStatusFilter(t *testing.T) {
+	f, err := parseStatusFilter("2xx,404,0xx,500")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.Classes, []int{2, 0}) || !slices.Equal(f.Codes, []int{404, 500}) {
+		t.Errorf("filtre = %+v", f)
+	}
+	if f, err := parseStatusFilter(""); err != nil || len(f.Classes)+len(f.Codes) != 0 {
+		t.Errorf("vide : %+v, %v", f, err)
+	}
+	for _, bad := range []string{"abc", "2x", "2xx,", "1000", "-1", "2xx;3xx", "2XX"} {
+		if _, err := parseStatusFilter(bad); err == nil {
+			t.Errorf("%q accepté", bad)
 		}
 	}
 }

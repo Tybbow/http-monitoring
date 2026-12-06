@@ -95,7 +95,7 @@ type Auth struct {
 
 // Credential : identifiant tel que l'API le montre ; la valeur secrète n'en sort jamais.
 type Credential struct {
-	ID         int64     `json:"id"`
+	ID         ID        `json:"id"`
 	Name       string    `json:"name"`
 	Kind       string    `json:"kind"`
 	HeaderName string    `json:"header_name"`

@@ -21,7 +21,7 @@ type Scheduler struct {
 	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
 
 	wg      sync.WaitGroup
-	running map[int64]*job
+	running map[model.ID]*job
 }
 
 type job struct {
@@ -30,7 +30,7 @@ type job struct {
 }
 
 func NewScheduler(s *db.Store, syncEvery, retention time.Duration) *Scheduler {
-	return &Scheduler{store: s, syncEvery: syncEvery, retention: retention, running: map[int64]*job{}}
+	return &Scheduler{store: s, syncEvery: syncEvery, retention: retention, running: map[model.ID]*job{}}
 }
 
 func (s *Scheduler) Run(ctx context.Context) {
@@ -84,7 +84,7 @@ func (s *Scheduler) sync(ctx context.Context) {
 		slog.Error("lecture des monitors", "err", err)
 		return
 	}
-	seen := map[int64]bool{}
+	seen := map[model.ID]bool{}
 	for _, m := range monitors {
 		seen[m.ID] = true
 		if j, ok := s.running[m.ID]; ok {

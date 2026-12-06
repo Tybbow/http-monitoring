@@ -74,7 +74,8 @@ const READS = [
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
   { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json).' },
   { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max.' },
-  { path: '/api/monitors/{id}/series', params: 'range, tz, points', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max.' },
+  { path: '/api/monitors/{id}/series', params: 'range, tz, points, status', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max. status limite aux requêtes d\'un code ou d\'une classe (status=2xx,404 ; 0xx : sans réponse).' },
+  { path: '/api/monitors/{id}/codes', params: 'range, tz', role: 'Les codes HTTP reçus sur la période, avec le nombre de requêtes de chacun (code 0 : aucune réponse).' },
   { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
   { path: '/api/monitors/{id}/alert', params: '', role: 'Réglages d\'alerte de l\'URL.' },
   { path: '/api/incidents', params: 'status, domain_id, monitor_id, range, tz, limit', role: 'Incidents (panne ou lenteur).' },
@@ -88,7 +89,7 @@ const READS = [
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
 ]
 const WRITES = [
-  { call: 'POST /api/probe', role: 'Clé d\'API requise. Teste une URL sans l\'enregistrer et renvoie la requête mesurée.' },
+  { call: 'POST /api/probe', role: 'Clé d\'API requise. Teste une URL sans l\'enregistrer et renvoie la requête mesurée, avec en plus response : le protocole, le titre de la page et tous les en-têtes de la réponse.' },
   { call: 'POST /api/favicon', role: 'Clé d\'API requise. Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé.' },
   { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299 ; vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
   { call: 'PATCH /api/monitors/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },

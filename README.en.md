@@ -141,7 +141,7 @@ curl -X POST http://localhost:3000/api/monitors \
   -d '{"url": "https://example.com/", "name": "Home"}'
 ```
 
-Reading public data needs no key. Subscriber addresses, the mail configuration and the request settings of URLs (headers, body, forced IP, credential, response checks) are only returned with the key.
+Identifiers (`id`, `domain_id`, `monitor_id`…) are 10-character strings (`JQnOb8zykC`), not numbers: they cannot be guessed or enumerated. Reading public data needs no key. Subscriber addresses, the mail configuration and the request settings of URLs (headers, body, forced IP, credential, response checks) are only returned with the key.
 
 ## Public or internal
 

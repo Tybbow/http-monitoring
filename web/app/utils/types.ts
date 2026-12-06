@@ -2,8 +2,8 @@
 export type Status = 'up' | 'degraded' | 'down' | 'nodata' | 'paused'
 
 export interface Check {
-  id: number
-  monitor_id: number
+  id: string
+  monitor_id: string
   checked_at: string
   success: boolean
   status_code: number
@@ -20,9 +20,14 @@ export interface Check {
   dns_server?: string
 }
 
+/** Réponse de « Tester sans enregistrer » : la mesure, et ce que la réponse contenait (administration seulement). */
+export interface ProbeResult extends Check {
+  response: { proto: string; title: string; headers: { name: string; value: string }[] }
+}
+
 export interface Monitor {
-  id: number
-  domain_id: number
+  id: string
+  domain_id: string
   domain: string
   name: string
   url: string
@@ -42,7 +47,7 @@ export interface Monitor {
   target_ip?: string
   ip_version?: '' | '4' | '6'
   insecure_tls?: boolean
-  credential_id?: number | null
+  credential_id?: string | null
   body_not_contains?: string
   body_regex?: string
   json_checks?: string
@@ -73,7 +78,7 @@ export interface Monitor {
 export interface Counts { up: number; degraded: number; down: number; nodata: number; paused: number }
 
 export interface DomainSummary {
-  id: number
+  id: string
   name: string
   created_at: string
   monitors: number
@@ -117,7 +122,8 @@ export interface Bucket {
   avg_size_bytes: number | null
 }
 
-export interface Series { id: number; step_seconds: number; buckets: Bucket[] }
+export interface CodeCount { code: number; count: number } // code HTTP (0 : aucune réponse) et nombre de requêtes
+export interface Series { id: string; step_seconds: number; buckets: Bucket[] }
 
 export interface Stats {
   since: string
@@ -142,8 +148,8 @@ export interface Stats {
 export interface ErrorGroup { error: string; status_code: number; count: number; first: string; last: string }
 
 export interface Incident {
-  id: number
-  monitor_id: number
+  id: string
+  monitor_id: string
   monitor_name: string
   url: string
   domain: string
@@ -155,11 +161,11 @@ export interface Incident {
 
 /** Adresse abonnée aux alertes par mail. */
 export interface Subscriber {
-  id: number
+  id: string
   email: string
   confirmed: boolean
   all_domains: boolean
-  domains: { id: number; name: string }[]
+  domains: { id: string; name: string }[]
   created_at: string
 }
 
@@ -199,7 +205,7 @@ export interface AdminStats {
 
 /** Identifiant (Basic, Bearer, en-tête) réutilisable par plusieurs URL ; la valeur secrète n'est jamais renvoyée. */
 export interface Credential {
-  id: number
+  id: string
   name: string
   kind: 'basic' | 'bearer' | 'header'
   header_name: string

@@ -5,8 +5,8 @@ import type { Bars } from '~/components/MultiLineChart.vue'
 
 const route = useRoute()
 const { home } = useSite()
-// Identifiant : seuls les chiffres en tête comptent (« 109' » donne 109) ; sans chiffre, la page est introuvable.
-const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
+// Identifiant : 10 chiffres ou lettres ; tout autre texte donne une page introuvable.
+const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { range, label: rangeLabel } = useRange()
 const { now } = useLiveState()
 

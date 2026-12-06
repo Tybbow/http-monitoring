@@ -6,12 +6,12 @@
 import type { LocationQueryRaw } from 'vue-router'
 import type { DomainSummary, Series } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<number, Series> }>()
+const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, Series> }>()
 
 const sorted = computed(() => [...props.domains].sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name)))
 
 // Une icône qui ne se charge pas (fichier abîmé) laisse la place aux lettres.
-const broken = reactive(new Set<number>())
+const broken = reactive(new Set<string>())
 const hasIcon = (d: DomainSummary) => d.icon_v > 0 && !broken.has(d.id)
 const iconSrc = (d: DomainSummary) => `/api/domains/${d.id}/icon?v=${d.icon_v}` // la version renouvelle le cache du navigateur
 const label = (d: DomainSummary) =>

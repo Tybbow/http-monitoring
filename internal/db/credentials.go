@@ -105,7 +105,7 @@ func (s *Store) ListCredentials(ctx context.Context) ([]model.Credential, error)
 	return out, rows.Err()
 }
 
-func (s *Store) GetCredential(ctx context.Context, id int64) (model.Credential, error) {
+func (s *Store) GetCredential(ctx context.Context, id model.ID) (model.Credential, error) {
 	return scanCredential(s.DB.QueryRowContext(ctx, `SELECT `+credentialCols+` FROM credentials c WHERE c.id = $1`, id))
 }
 
@@ -124,7 +124,7 @@ func (s *Store) CreateCredential(ctx context.Context, in CredentialInput) (model
 	if err != nil {
 		return model.Credential{}, invalid(err.Error())
 	}
-	var id int64
+	var id model.ID
 	err = s.DB.QueryRowContext(ctx, `INSERT INTO credentials(name, kind, header_name, username, secret)
 		VALUES($1,$2,$3,$4,$5) RETURNING id`, in.Name, in.Kind, in.HeaderName, in.Username, sealed).Scan(&id)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *Store) CreateCredential(ctx context.Context, in CredentialInput) (model
 
 // UpdateCredential modifie un identifiant. Les URL qui l'utilisent sont marquées modifiées : le checker les relance
 // et lit la nouvelle valeur.
-func (s *Store) UpdateCredential(ctx context.Context, id int64, in CredentialInput) (model.Credential, error) {
+func (s *Store) UpdateCredential(ctx context.Context, id model.ID, in CredentialInput) (model.Credential, error) {
 	if err := in.clean(false); err != nil {
 		return model.Credential{}, err
 	}
@@ -172,7 +172,7 @@ func (s *Store) UpdateCredential(ctx context.Context, id int64, in CredentialInp
 }
 
 // DeleteCredential refuse de supprimer un identifiant encore utilisé et nomme les URL concernées.
-func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
+func (s *Store) DeleteCredential(ctx context.Context, id model.ID) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT name FROM monitors WHERE credential_id = $1 ORDER BY id LIMIT 6`, id)
 	if err != nil {
 		return err
@@ -205,7 +205,7 @@ func (s *Store) DeleteCredential(ctx context.Context, id int64) error {
 }
 
 // CredentialExists : l'identifiant choisi pour une URL existe-t-il ?
-func (s *Store) CredentialExists(ctx context.Context, id int64) (bool, error) {
+func (s *Store) CredentialExists(ctx context.Context, id model.ID) (bool, error) {
 	var one int
 	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM credentials WHERE id = $1`, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {

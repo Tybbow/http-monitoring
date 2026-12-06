@@ -82,9 +82,9 @@ func (s *Server) send(ctx context.Context, m mail.Message, test bool) error {
 // subscribe : POST /api/subscriptions {email, domain_id} ou {email, all: true}.
 func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Email    string `json:"email"`
-		DomainID int64  `json:"domain_id"`
-		All      bool   `json:"all"`
+		Email    string   `json:"email"`
+		DomainID model.ID `json:"domain_id"`
+		All      bool     `json:"all"`
 	}
 	if !decodeBody(w, r, &in) || !s.mailReady(w) {
 		return
@@ -177,8 +177,8 @@ func (s *Server) confirmSubscription(w http.ResponseWriter, r *http.Request) {
 // unsubscribe : POST /api/subscription/unsubscribe {token, domain_id} ; sans domain_id, tout est arrêté.
 func (s *Server) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Token    string `json:"token"`
-		DomainID int64  `json:"domain_id"`
+		Token    string   `json:"token"`
+		DomainID model.ID `json:"domain_id"`
 	}
 	if !decodeBody(w, r, &in) || !tokenOK(w, in.Token) {
 		return

@@ -68,6 +68,10 @@ func main() {
 		fatal(err)
 	}
 	store := db.NewStore(conn)
+	if err := store.UseIDKey(context.Background()); err != nil {
+		slog.Error("clé des identifiants", "err", err)
+		os.Exit(1)
+	}
 	store.Secrets = box
 	icons, notices := make(chan struct{}), make(chan struct{})
 	go func() { iconLoop(ctx, store); close(icons) }()

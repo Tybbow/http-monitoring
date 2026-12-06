@@ -17,8 +17,8 @@ type querier interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
 }
 
-func upsertDomain(ctx context.Context, q querier, name string) (int64, error) {
-	var id int64
+func upsertDomain(ctx context.Context, q querier, name string) (model.ID, error) {
+	var id model.ID
 	// DO UPDATE (no-op) pour que RETURNING renvoie l'id même si le domaine existe.
 	err := q.QueryRowContext(ctx, `INSERT INTO domains(name) VALUES($1)
 		ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`, name).Scan(&id)
@@ -29,12 +29,12 @@ const deleteOrphanDomains = `DELETE FROM domains d WHERE NOT EXISTS (SELECT 1 FR
 
 // ---------- monitors ----------
 
-func (s *Store) GetMonitor(ctx context.Context, id int64) (model.Monitor, error) {
+func (s *Store) GetMonitor(ctx context.Context, id model.ID) (model.Monitor, error) {
 	return scanMonitor(s.DB.QueryRowContext(ctx, `SELECT `+monitorCols+monitorFrom+` WHERE m.id=$1`, id))
 }
 
 // ListMonitors liste les monitors (domainID 0 = tous, enabled nil = tous).
-func (s *Store) ListMonitors(ctx context.Context, domainID int64, enabled *bool) ([]model.Monitor, error) {
+func (s *Store) ListMonitors(ctx context.Context, domainID model.ID, enabled *bool) ([]model.Monitor, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+monitorCols+monitorFrom+`
 		WHERE ($1::bigint = 0 OR m.domain_id = $1) AND ($2::boolean IS NULL OR m.enabled = $2)
 		ORDER BY d.name, m.id`, domainID, enabled)
@@ -97,7 +97,7 @@ func (s *Store) UpdateMonitor(ctx context.Context, m *model.Monitor) error {
 	return tx.Commit()
 }
 
-func (s *Store) DeleteMonitor(ctx context.Context, id int64) error {
+func (s *Store) DeleteMonitor(ctx context.Context, id model.ID) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -129,7 +129,7 @@ func scanCheck(sc interface{ Scan(...any) error }) (model.Check, error) {
 }
 
 // ListChecks : from inclusif, to et before exclusifs (pagination : before = checked_at du dernier reçu).
-func (s *Store) ListChecks(ctx context.Context, monitorID int64, from, to, before *time.Time, limit int) ([]model.Check, error) {
+func (s *Store) ListChecks(ctx context.Context, monitorID model.ID, from, to, before *time.Time, limit int) ([]model.Check, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+checkCols+` FROM checks
 		WHERE monitor_id=$1 AND ($2::timestamptz IS NULL OR checked_at >= $2)
 		AND ($3::timestamptz IS NULL OR checked_at < $3)
@@ -151,7 +151,7 @@ func (s *Store) ListChecks(ctx context.Context, monitorID int64, from, to, befor
 }
 
 // MonitorStats agrège les checks de [from, to[.
-func (s *Store) MonitorStats(ctx context.Context, monitorID int64, from, to time.Time) (model.Stats, error) {
+func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to time.Time) (model.Stats, error) {
 	st := model.Stats{Since: from, Until: to}
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		COUNT(*), COUNT(*) FILTER (WHERE success),
@@ -203,7 +203,7 @@ const hasHomeSQL = `EXISTS (SELECT 1 FROM monitors mh WHERE mh.domain_id = d.id 
 // ListDomains retourne les domaines avec leurs agrégats SQL (id 0 = tous).
 // Disponibilité du site = celle de sa page d'accueil ; sans page d'accueil surveillée, moyenne des URL.
 // Les états (Status, Counts, TLSExpiry) sont complétés par l'API à partir des monitors.
-func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummary, error) {
+func (s *Store) ListDomains(ctx context.Context, id model.ID) ([]model.DomainSummary, error) {
 	rows, err := s.DB.QueryContext(ctx, uptimeCTE+`
 		SELECT d.id, d.name, d.created_at,
 		(SELECT COUNT(*) FROM monitors m WHERE m.domain_id = d.id),
@@ -238,7 +238,7 @@ func (s *Store) ListDomains(ctx context.Context, id int64) ([]model.DomainSummar
 	return out, rows.Err()
 }
 
-func (s *Store) GetDomain(ctx context.Context, id int64) (model.DomainSummary, error) {
+func (s *Store) GetDomain(ctx context.Context, id model.ID) (model.DomainSummary, error) {
 	ds, err := s.ListDomains(ctx, id)
 	if err != nil {
 		return model.DomainSummary{}, err
@@ -254,7 +254,7 @@ func (s *Store) GetDomain(ctx context.Context, id int64) (model.DomainSummary, e
 // ListIncidents : status "open", "resolved" ou "" (tous) ; 0 = pas de filtre.
 // since et until (facultatifs) : incidents actifs pendant [since, until[, c'est-à-dire commencés avant until
 // et encore ouverts ou résolus après since.
-func (s *Store) ListIncidents(ctx context.Context, status string, monitorID, domainID int64, since, until *time.Time, limit int) ([]model.Incident, error) {
+func (s *Store) ListIncidents(ctx context.Context, status string, monitorID, domainID model.ID, since, until *time.Time, limit int) ([]model.Incident, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.monitor_id, m.name, m.url, d.name,
 		i.started_at, i.resolved_at, i.last_error, i.kind
 		FROM incidents i JOIN monitors m ON m.id = i.monitor_id JOIN domains d ON d.id = m.domain_id
@@ -281,7 +281,7 @@ func (s *Store) ListIncidents(ctx context.Context, status string, monitorID, dom
 
 // ---------- alertes ----------
 
-func (s *Store) GetAlert(ctx context.Context, monitorID int64) (model.AlertSettings, error) {
+func (s *Store) GetAlert(ctx context.Context, monitorID model.ID) (model.AlertSettings, error) {
 	var a model.AlertSettings
 	err := s.DB.QueryRowContext(ctx, `SELECT alert_enabled, failure_threshold, max_dns_ms, max_connect_ms,
 		max_tls_ms, max_ttfb_ms, max_download_ms, max_total_ms FROM monitors WHERE id=$1`, monitorID).Scan(
@@ -291,7 +291,7 @@ func (s *Store) GetAlert(ctx context.Context, monitorID int64) (model.AlertSetti
 }
 
 // SetAlert remplace les réglages d'alerte d'un monitor.
-func (s *Store) SetAlert(ctx context.Context, monitorID int64, a model.AlertSettings) error {
+func (s *Store) SetAlert(ctx context.Context, monitorID model.ID, a model.AlertSettings) error {
 	// bump updated_at : le checker relit ainsi la configuration.
 	res, err := s.DB.ExecContext(ctx, `UPDATE monitors SET alert_enabled=$2, failure_threshold=$3,
 		max_dns_ms=$4, max_connect_ms=$5, max_tls_ms=$6, max_ttfb_ms=$7, max_download_ms=$8,
@@ -322,7 +322,7 @@ func (s *Store) OverviewCounts(ctx context.Context) (domains, openIncidents int,
 
 // EachCheck appelle fn pour chaque check de [from, to[, du plus ancien au plus récent.
 // Les lignes sont lues au fil de l'eau : aucune limite, et peu de mémoire quelle que soit la période.
-func (s *Store) EachCheck(ctx context.Context, monitorID int64, from, to time.Time, fn func(model.Check) error) error {
+func (s *Store) EachCheck(ctx context.Context, monitorID model.ID, from, to time.Time, fn func(model.Check) error) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+checkCols+` FROM checks
 		WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3 ORDER BY checked_at`, monitorID, from, to)
 	if err != nil {

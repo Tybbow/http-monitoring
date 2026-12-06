@@ -54,7 +54,7 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	if err != nil || len(notices) == 0 {
 		return err
 	}
-	var silent, all []int64 // traités sans mail ; tous
+	var silent, all []model.ID // traités sans mail ; tous
 	var opens, resolves []db.Notice
 	for _, n := range notices {
 		all = append(all, n.IncidentID)
@@ -87,8 +87,8 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	if err != nil {
 		return err
 	}
-	down := map[int64]bool{}
-	ids := make([]int64, 0, len(opens))
+	down := map[model.ID]bool{}
+	ids := make([]model.ID, 0, len(opens))
 	for _, n := range opens {
 		down[n.DomainID] = true
 		ids = append(ids, n.MonitorID)
@@ -139,7 +139,7 @@ func forSubscriber(sub model.Subscriber, notices []db.Notice) []db.Notice {
 }
 
 // composeAlert écrit le mail d'un abonné : pannes puis rétablissements, regroupés par domaine.
-func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.Notice, last map[int64][]model.Check,
+func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.Notice, last map[model.ID][]model.Check,
 	mass bool, downDomains, active int) mail.Message {
 	now := time.Now().In(cfg.Location)
 	var b strings.Builder
@@ -172,7 +172,7 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 				}
 			}
 			if cfg.PublicURL != "" {
-				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link(fmt.Sprintf("/monitors/%d", n.MonitorID)))
+				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/monitors/"+n.MonitorID.String()))
 			}
 		}
 		b.WriteString("\n")
@@ -186,7 +186,7 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 					duration(n.ResolvedAt.Sub(n.StartedAt)), clock(n.StartedAt, now, cfg.Location))
 			}
 			if cfg.PublicURL != "" {
-				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link(fmt.Sprintf("/monitors/%d", n.MonitorID)))
+				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/monitors/"+n.MonitorID.String()))
 			}
 		}
 		b.WriteString("\n")

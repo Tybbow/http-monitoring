@@ -62,7 +62,18 @@ func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // Run exécute le check d'un monitor et retourne toujours un Check (jamais nil).
 // Les erreurs réseau sont consignées dans Check.Error.
-func Run(ctx context.Context, m model.Monitor) model.Check {
+func Run(ctx context.Context, m model.Monitor) model.Check { return run(ctx, m, nil) }
+
+// Inspect fait comme Run et rapporte aussi ce que la réponse contient : ses en-têtes et le titre de la page. Réservé
+// au test d'une URL dans l'administration : ces détails ne sont ni enregistrés ni montrés au public.
+func Inspect(ctx context.Context, m model.Monitor) (model.Check, Response) {
+	r := Response{Headers: []Header{}}
+	chk := run(ctx, m, &r)
+	return chk, r
+}
+
+// run : voir Run. out, s'il n'est pas nil, reçoit le détail de la réponse (le corps est alors lu en entier).
+func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
 	chk := model.Check{MonitorID: m.ID, CheckedAt: time.Now().UTC()}
 
 	ctx, cancel := context.WithTimeout(ctx, m.Timeout())
@@ -301,7 +312,7 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		data      []byte
 		truncated bool
 	)
-	if needsBody(m) {
+	if needsBody(m) || out != nil {
 		// Les vérifications ne portent que sur les maxBody premiers octets.
 		data, copyErr = io.ReadAll(io.LimitReader(resp.Body, maxBody))
 		n = int64(len(data))
@@ -314,6 +325,10 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		n, copyErr = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 	}
 	end := time.Now()
+	if out != nil {
+		out.Proto, out.Headers = resp.Proto, headerList(resp.Header)
+		out.Title = pageTitle(data, resp.Header.Get("Content-Type"))
+	}
 
 	mu.Lock()
 	chk.StatusCode = resp.StatusCode

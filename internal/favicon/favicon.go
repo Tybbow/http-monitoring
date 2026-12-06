@@ -71,13 +71,13 @@ func Find(ctx context.Context, pageURL string) (*model.Icon, error) {
 
 // Saver enregistre le résultat d'une recherche (voir db.Store).
 type Saver interface {
-	SaveIcon(ctx context.Context, domainID int64, ic model.Icon, manual bool) error
-	IconNotFound(ctx context.Context, domainID int64) error
+	SaveIcon(ctx context.Context, domainID model.ID, ic model.Icon, manual bool) error
+	IconNotFound(ctx context.Context, domainID model.ID) error
 }
 
 // Refresh cherche l'icône d'un domaine à partir de l'adresse d'une de ses pages et l'enregistre. Rien trouvé : la
 // recherche est notée (réessayée plus tard) et l'ancienne icône éventuelle est gardée. Retourne l'icône trouvée, ou nil.
-func Refresh(ctx context.Context, s Saver, domainID int64, pageURL string) (*model.Icon, error) {
+func Refresh(ctx context.Context, s Saver, domainID model.ID, pageURL string) (*model.Icon, error) {
 	ic, err := Find(ctx, pageURL)
 	if err != nil {
 		return nil, s.IconNotFound(ctx, domainID)

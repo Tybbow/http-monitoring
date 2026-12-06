@@ -248,7 +248,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
-	w.Header().Set("Location", fmt.Sprintf("/api/monitors/%d", m.ID))
+	w.Header().Set("Location", "/api/monitors/"+m.ID.String())
 	writeJSON(w, http.StatusCreated, views[0])
 }
 
@@ -294,7 +294,7 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 	_, hasIcon := keys["icon_url"]
 	reset := false
 	if hasIcon {
-		cur, err := s.store.IconInfos(r.Context(), []int64{orig.DomainID})
+		cur, err := s.store.IconInfos(r.Context(), []model.ID{orig.DomainID})
 		if err != nil {
 			dbErr(w, err)
 			return
@@ -365,7 +365,15 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.ResolveAuth(r.Context(), &m)
-	writeJSON(w, http.StatusOK, probe.Run(r.Context(), m))
+	chk, resp := probe.Inspect(r.Context(), m)
+	writeJSON(w, http.StatusOK, probeResult{Check: chk, Response: resp})
+}
+
+// probeResult : la réponse de « Tester sans enregistrer » : la mesure, et ce que la réponse contenait (en-têtes,
+// titre de la page). Ce détail n'est ni enregistré ni montré au public.
+type probeResult struct {
+	model.Check
+	Response probe.Response `json:"response"`
 }
 
 // pollGap : écart minimal entre deux « Interroger maintenant » de la même URL.
@@ -391,7 +399,7 @@ func (s *Server) pollNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.lastPoll == nil {
-		s.lastPoll = map[int64]time.Time{}
+		s.lastPoll = map[model.ID]time.Time{}
 	}
 	s.lastPoll[id] = time.Now()
 	s.pollMu.Unlock()

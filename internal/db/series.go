@@ -9,8 +9,8 @@ import (
 )
 
 // RecentChecks retourne les n derniers checks de chaque monitor (ordre décroissant).
-func (s *Store) RecentChecks(ctx context.Context, ids []int64, n int) (map[int64][]model.Check, error) {
-	out := map[int64][]model.Check{}
+func (s *Store) RecentChecks(ctx context.Context, ids []model.ID, n int) (map[model.ID][]model.Check, error) {
+	out := map[model.ID][]model.Check{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -39,8 +39,8 @@ type Agg24h struct {
 	P95    *float64
 }
 
-func (s *Store) Stats24h(ctx context.Context, ids []int64) (map[int64]Agg24h, error) {
-	out := map[int64]Agg24h{}
+func (s *Store) Stats24h(ctx context.Context, ids []model.ID) (map[model.ID]Agg24h, error) {
+	out := map[model.ID]Agg24h{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -54,7 +54,7 @@ func (s *Store) Stats24h(ctx context.Context, ids []int64) (map[int64]Agg24h, er
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id int64
+		var id model.ID
 		var a Agg24h
 		if err := rows.Scan(&id, &a.Uptime, &a.P95); err != nil {
 			return nil, err
@@ -65,7 +65,7 @@ func (s *Store) Stats24h(ctx context.Context, ids []int64) (map[int64]Agg24h, er
 }
 
 // StatusSince retourne le premier check de la série en cours (réussite ou échec ininterrompu).
-func (s *Store) StatusSince(ctx context.Context, monitorID int64, success bool) (*time.Time, error) {
+func (s *Store) StatusSince(ctx context.Context, monitorID model.ID, success bool) (*time.Time, error) {
 	var t *time.Time
 	err := s.DB.QueryRowContext(ctx, `SELECT MIN(checked_at) FROM checks WHERE monitor_id = $1
 		AND checked_at > COALESCE((SELECT checked_at FROM checks WHERE monitor_id = $1 AND success <> $2
@@ -83,13 +83,28 @@ const (
 
 // Series agrège les checks par tranche de `step` entre from et to, pour chaque id
 // (monitor ou domaine selon `by`). Les tranches sans check sont présentes avec Checks=0.
-func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to time.Time, step time.Duration) ([]model.Series, error) {
+func (s *Store) Series(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration) ([]model.Series, error) {
+	return s.SeriesWhere(ctx, by, ids, from, to, step, StatusFilter{})
+}
+
+// StatusFilter retient les checks dont le code HTTP est dans l'une des classes (2 pour 2xx, 0 pour « sans réponse »)
+// ou égal à l'un des codes. Vide : aucun filtre.
+type StatusFilter struct{ Classes, Codes []int }
+
+// SeriesWhere : Series, restreinte aux checks qui passent le filtre.
+func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration, f StatusFilter) ([]model.Series, error) {
+	if f.Classes == nil {
+		f.Classes = []int{}
+	}
+	if f.Codes == nil {
+		f.Codes = []int{}
+	}
 	if by != ByMonitor && by != ByDomain {
 		return nil, fmt.Errorf("regroupement inconnu: %s", by)
 	}
 	from = from.Truncate(step) // aligne les tranches (et donc l'origine de date_bin)
 	out := make([]model.Series, 0, len(ids))
-	index := map[int64]int{}
+	index := map[model.ID]int{}
 	for _, id := range ids {
 		index[id] = len(out)
 		out = append(out, model.Series{ID: id, StepSeconds: int(step.Seconds()), Buckets: emptyBuckets(from, to, step)})
@@ -120,6 +135,7 @@ func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to ti
 				m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms
 			FROM checks c JOIN monitors m ON m.id = c.monitor_id
 			WHERE `+key+` = ANY($1) AND c.checked_at >= $3 AND c.checked_at < $4
+			  AND (cardinality($5::int[]) + cardinality($6::int[]) = 0 OR c.status_code / 100 = ANY($5::int[]) OR c.status_code = ANY($6::int[]))
 		), y AS (
 			SELECT x.*, row_number() OVER (PARTITION BY gid, t ORDER BY NOT measured, total_ms) AS rn,
 				COUNT(*) FILTER (WHERE measured) OVER (PARTITION BY gid, t) AS n_ok
@@ -136,14 +152,14 @@ func (s *Store) Series(ctx context.Context, by GroupBy, ids []int64, from, to ti
 		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE measured),
 		AVG(total_ms) FILTER (WHERE measured AND rn <= n_ok - floor(n_ok * 0.05)),
 		MIN(total_ms) FILTER (WHERE measured), MAX(total_ms) FILTER (WHERE measured), AVG(size_bytes) FILTER (WHERE measured)
-		FROM y GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to)
+		FROM y GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to, f.Classes, f.Codes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var (
-			id int64
+			id model.ID
 			b  model.Bucket
 		)
 		if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect,
@@ -171,7 +187,7 @@ func emptyBuckets(from, to time.Time, step time.Duration) []model.Bucket {
 }
 
 // ErrorGroups regroupe les échecs identiques d'un monitor depuis `since`.
-func (s *Store) ErrorGroups(ctx context.Context, monitorID int64, from, to time.Time) ([]model.ErrorGroup, error) {
+func (s *Store) ErrorGroups(ctx context.Context, monitorID model.ID, from, to time.Time) ([]model.ErrorGroup, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT error, status_code, COUNT(*), MIN(checked_at), MAX(checked_at)
 		FROM checks WHERE monitor_id = $1 AND NOT success AND checked_at >= $2 AND checked_at < $3
 		GROUP BY error, status_code ORDER BY COUNT(*) DESC, MAX(checked_at) DESC LIMIT 50`, monitorID, from, to)
@@ -186,6 +202,25 @@ func (s *Store) ErrorGroups(ctx context.Context, monitorID int64, from, to time.
 			return nil, err
 		}
 		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// StatusCodes compte les checks d'un monitor par code HTTP (0 : aucune réponse) sur la période.
+func (s *Store) StatusCodes(ctx context.Context, monitorID model.ID, from, to time.Time) ([]model.CodeCount, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT status_code, COUNT(*) FROM checks
+		WHERE monitor_id = $1 AND checked_at >= $2 AND checked_at < $3 GROUP BY status_code ORDER BY status_code`, monitorID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.CodeCount{}
+	for rows.Next() {
+		var c model.CodeCount
+		if err := rows.Scan(&c.Code, &c.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

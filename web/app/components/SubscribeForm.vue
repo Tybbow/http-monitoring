@@ -2,7 +2,7 @@
 // Formulaire d'abonnement aux alertes par mail : un domaine (page d'un domaine) ou tous (espace d'administration).
 // L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation envoyé par mail.
 
-const props = defineProps<{ domainId?: number; domainName?: string; all?: boolean; label: string }>()
+const props = defineProps<{ domainId?: string; domainName?: string; all?: boolean; label: string }>()
 const emit = defineEmits<{ done: [] }>()
 
 const { site } = useSite()

@@ -20,7 +20,7 @@ type Subscription struct {
 
 // Subscribe inscrit une adresse (créée au besoin, non confirmée) à un domaine, ou à tous si all est vrai
 // (sql.ErrNoRows si le domaine n'existe pas).
-func (s *Store) Subscribe(ctx context.Context, email string, domainID int64, all bool, token string) (out Subscription, err error) {
+func (s *Store) Subscribe(ctx context.Context, email string, domainID model.ID, all bool, token string) (out Subscription, err error) {
 	sub := &out.Subscriber
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -56,7 +56,7 @@ func (s *Store) Subscribe(ctx context.Context, email string, domainID int64, all
 }
 
 // MarkInvited note l'envoi d'un mail de confirmation.
-func (s *Store) MarkInvited(ctx context.Context, id int64) error {
+func (s *Store) MarkInvited(ctx context.Context, id model.ID) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE subscribers SET invited_at = now() WHERE id = $1`, id)
 	return err
 }
@@ -81,7 +81,7 @@ func (s *Store) ConfirmSubscriber(ctx context.Context, token string) error {
 
 // Unsubscribe retire un domaine des alertes d'un abonné ; domainID 0 supprime l'abonné et tous ses abonnements.
 // Un abonné qui ne suit plus rien est supprimé.
-func (s *Store) Unsubscribe(ctx context.Context, token string, domainID int64) error {
+func (s *Store) Unsubscribe(ctx context.Context, token string, domainID model.ID) error {
 	if domainID == 0 {
 		res, err := s.DB.ExecContext(ctx, `DELETE FROM subscribers WHERE token = $1`, token)
 		return rowsOrNotFound(res, err)
@@ -106,7 +106,7 @@ func (s *Store) ConfirmedSubscribers(ctx context.Context) ([]model.Subscriber, e
 	return s.subscribers(ctx, `WHERE s.confirmed_at IS NOT NULL`)
 }
 
-func (s *Store) DeleteSubscriber(ctx context.Context, id int64) error {
+func (s *Store) DeleteSubscriber(ctx context.Context, id model.ID) error {
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM subscribers WHERE id = $1`, id)
 	return rowsOrNotFound(res, err)
 }
@@ -130,8 +130,17 @@ func (s *Store) subscribers(ctx context.Context, where string, args ...any) ([]m
 		if err := rows.Scan(&sub.ID, &sub.Email, &sub.Token, &sub.AllDomains, &sub.Confirmed, &sub.CreatedAt, &domains); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(domains, &sub.Domains); err != nil {
+		// La base livre l'identifiant en nombre ; le texte de model.ID n'existe qu'à la sortie de l'API.
+		var raw []struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(domains, &raw); err != nil {
 			return nil, err
+		}
+		sub.Domains = make([]model.DomainRef, len(raw))
+		for i, d := range raw {
+			sub.Domains[i] = model.DomainRef{ID: model.ID(d.ID), Name: d.Name}
 		}
 		out = append(out, sub)
 	}
@@ -152,11 +161,11 @@ func rowsOrNotFound(res sql.Result, err error) error {
 
 // Notice : ouverture ou fermeture d'un incident qui attend son mail.
 type Notice struct {
-	IncidentID       int64
-	MonitorID        int64
+	IncidentID       model.ID
+	MonitorID        model.ID
 	MonitorName      string
 	URL              string
-	DomainID         int64
+	DomainID         model.ID
 	Domain           string
 	Kind             string // down ou slow
 	StartedAt        time.Time
@@ -191,7 +200,7 @@ func (s *Store) PendingNotices(ctx context.Context) ([]Notice, error) {
 }
 
 // MarkNotified marque comme traitées l'ouverture (et la fermeture, si l'incident est clos) des incidents donnés.
-func (s *Store) MarkNotified(ctx context.Context, ids []int64) error {
+func (s *Store) MarkNotified(ctx context.Context, ids []model.ID) error {
 	if len(ids) == 0 {
 		return nil
 	}

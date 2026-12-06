@@ -53,7 +53,7 @@ func TestNotifyOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sub := func(email string, domainID int64, all, confirm bool) {
+	sub := func(email string, domainID model.ID, all, confirm bool) {
 		res, err := store.Subscribe(ctx, email, domainID, all, mail.Token())
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +134,7 @@ func TestNotifyOnce(t *testing.T) {
 }
 
 func TestAlertSubject(t *testing.T) {
-	n := func(id int64, d string) db.Notice { return db.Notice{DomainID: id, Domain: d} }
+	n := func(id model.ID, d string) db.Notice { return db.Notice{DomainID: id, Domain: d} }
 	cases := []struct {
 		opens, resolves []db.Notice
 		want            string

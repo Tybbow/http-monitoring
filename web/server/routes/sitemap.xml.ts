@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Content-Type', 'application/xml; charset=utf-8')
 
   const { apiBase, apiKey } = useRuntimeConfig(event)
-  const domains = await $fetch<Array<{ id: number }>>('/api/domains', { baseURL: apiBase, headers: { 'X-API-Key': apiKey }, timeout: 10000 }).catch(() => [])
+  const domains = await $fetch<Array<{ id: string }>>('/api/domains', { baseURL: apiBase, headers: { 'X-API-Key': apiKey }, timeout: 10000 }).catch(() => [])
 
   const pages: Array<[string, string]> = [['/', '1.0'], ['/domaines', '0.8'], ['/documentation', '0.7'], ['/incidents', '0.5'], ['/a-propos', '0.4']]
   // Un sitemap compte 50 000 adresses au plus.

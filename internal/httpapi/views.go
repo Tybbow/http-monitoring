@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"monitoring/internal/db"
@@ -13,7 +16,7 @@ import (
 // views complète les monitors avec leur état, dernier check et agrégats 24 h.
 // detail=true calcule aussi status_since (une requête par monitor). L'icône du domaine est toujours renseignée.
 func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail bool) ([]model.MonitorView, error) {
-	ids := make([]int64, len(monitors))
+	ids := make([]model.ID, len(monitors))
 	n := 1
 	for i, m := range monitors {
 		ids[i] = m.ID
@@ -32,7 +35,7 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 	if err != nil {
 		return nil, err
 	}
-	domains := make([]int64, len(monitors))
+	domains := make([]model.ID, len(monitors))
 	for i, m := range monitors {
 		domains[i] = m.DomainID
 	}
@@ -104,7 +107,7 @@ func worst(counts model.Counts) string {
 
 // domainSummaries retourne les domaines (id 0 = tous) complétés de leurs états,
 // et les vues de leurs monitors indexées par domaine.
-func (s *Server) domainSummaries(ctx context.Context, id int64) ([]model.DomainSummary, map[int64][]model.MonitorView, error) {
+func (s *Server) domainSummaries(ctx context.Context, id model.ID) ([]model.DomainSummary, map[model.ID][]model.MonitorView, error) {
 	ds, err := s.store.ListDomains(ctx, id)
 	if err != nil {
 		return nil, nil, err
@@ -117,7 +120,7 @@ func (s *Server) domainSummaries(ctx context.Context, id int64) ([]model.DomainS
 	if err != nil {
 		return nil, nil, err
 	}
-	byDomain := map[int64][]model.MonitorView{}
+	byDomain := map[model.ID][]model.MonitorView{}
 	for _, v := range vs {
 		byDomain[v.DomainID] = append(byDomain[v.DomainID], v)
 	}
@@ -191,14 +194,14 @@ func minInterval(ms []model.Monitor) time.Duration {
 // seriesPerStep calcule une série par id, chacune avec le pas qui convient à sa propre fréquence de requêtes.
 // Un pas plus court que l'intervalle des checks laisserait des tranches sans aucune requête, que l'interface
 // lirait comme « sans données » alors que l'URL est simplement interrogée moins souvent.
-func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []int64, interval map[int64]time.Duration,
+func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []model.ID, interval map[model.ID]time.Duration,
 	from, to time.Time, points int) ([]model.Series, error) {
-	groups := map[time.Duration][]int64{}
+	groups := map[time.Duration][]model.ID{}
 	for _, id := range ids {
 		step := chooseStep(to.Sub(from), points, interval[id])
 		groups[step] = append(groups[step], id)
 	}
-	byID := map[int64]model.Series{}
+	byID := map[model.ID]model.Series{}
 	for step, g := range groups {
 		list, err := s.store.Series(ctx, by, g, from, to, step)
 		if err != nil {
@@ -215,7 +218,29 @@ func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []int64, 
 	return out, nil
 }
 
-// GET /api/monitors/{id}/series?range=24h&points=120
+// parseStatusFilter lit « 2xx,404,0xx » : des classes (2xx) et des codes. Vide : aucun filtre.
+func parseStatusFilter(v string) (db.StatusFilter, error) {
+	var f db.StatusFilter
+	if v == "" {
+		return f, nil
+	}
+	tokens := strings.Split(v, ",")
+	if len(tokens) > 30 {
+		return f, errors.New("status : trop de valeurs")
+	}
+	for _, t := range tokens {
+		if len(t) == 3 && t[1:] == "xx" && t[0] >= '0' && t[0] <= '9' {
+			f.Classes = append(f.Classes, int(t[0]-'0'))
+		} else if n, err := strconv.Atoi(t); err == nil && n >= 0 && n <= 999 && len(t) <= 3 {
+			f.Codes = append(f.Codes, n)
+		} else {
+			return f, errors.New("status : attendu des codes (404) ou des classes (2xx), séparés par des virgules")
+		}
+	}
+	return f, nil
+}
+
+// GET /api/monitors/{id}/series?range=24h&points=120&status=2xx,404
 func (s *Server) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -225,13 +250,18 @@ func (s *Server) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	filter, err := parseStatusFilter(r.URL.Query().Get("status"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	m, err := s.store.GetMonitor(r.Context(), id)
 	if err != nil {
 		dbErr(w, err)
 		return
 	}
-	series, err := s.store.Series(r.Context(), db.ByMonitor, []int64{id}, from, to,
-		chooseStep(to.Sub(from), points, m.Interval()))
+	series, err := s.store.SeriesWhere(r.Context(), db.ByMonitor, []model.ID{id}, from, to,
+		chooseStep(to.Sub(from), points, m.Interval()), filter)
 	if err != nil {
 		dbErr(w, err)
 		return
@@ -258,8 +288,8 @@ func (s *Server) domainSeries(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
-	ids := make([]int64, len(ms))
-	interval := map[int64]time.Duration{}
+	ids := make([]model.ID, len(ms))
+	interval := map[model.ID]time.Duration{}
 	for i, m := range ms {
 		ids[i] = m.ID
 		interval[m.ID] = m.Interval()
@@ -288,12 +318,12 @@ func (s *Server) allDomainsSeries(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
-	ids := make([]int64, len(ds))
-	byDomain := map[int64][]model.Monitor{}
+	ids := make([]model.ID, len(ds))
+	byDomain := map[model.ID][]model.Monitor{}
 	for _, m := range ms {
 		byDomain[m.DomainID] = append(byDomain[m.DomainID], m)
 	}
-	interval := map[int64]time.Duration{}
+	interval := map[model.ID]time.Duration{}
 	for i, x := range ds {
 		ids[i] = x.ID
 		interval[x.ID] = minInterval(byDomain[x.ID])
@@ -323,4 +353,23 @@ func (s *Server) monitorErrors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, groups)
+}
+
+// GET /api/monitors/{id}/codes?range=24h : les codes HTTP reçus sur la période, avec leur nombre.
+func (s *Server) monitorCodes(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	from, to := period(r)
+	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
+		dbErr(w, err)
+		return
+	}
+	codes, err := s.store.StatusCodes(r.Context(), id, from, to)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, codes)
 }

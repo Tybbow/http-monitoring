@@ -4,13 +4,10 @@ import type { Check, Monitor } from '~/utils/types'
 const L = adminLabels.form
 const route = useRoute()
 const root = computed(() => `/${String(route.params.espace)}`)
-const id = computed(() => String(route.params.id ?? '').match(/^\d+/)?.[0] ?? '0')
+const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { data: m, error, refresh } = useAdminData<Monitor>(() => `monitors/${id.value}`)
-const notice = ref('')
-async function saved() {
-  await refresh()
-  notice.value = L.saved
-}
+// La confirmation « Modifications enregistrées » est affichée par le formulaire, sous le bouton Enregistrer.
+const saved = () => refresh()
 
 // « Interroger maintenant » : une mesure tout de suite, enregistrée comme une mesure normale.
 const { api } = useAdmin()
@@ -47,8 +44,7 @@ useHead({ title: computed(() => `${m.value?.name ?? L.editTitle} · Administrati
         <span class="muted">{{ L.pollHelp }}</span>
         <p v-if="poll" class="pollres" :class="poll.ok ? 'up-t' : 'down-t'" role="status">{{ poll.text }}</p>
       </div>
-      <p v-if="notice" class="done" role="status">{{ notice }}</p>
-      <AdminMonitorForm :key="m.id" :monitor="m" @saved="saved" @input="notice = ''" />
+      <AdminMonitorForm :key="m.id" :monitor="m" @saved="saved" />
       <p class="see"><NuxtLink :to="`/monitors/${m.id}`">Voir la page de cette URL</NuxtLink></p>
     </template>
   </div>
@@ -62,6 +58,5 @@ useHead({ title: computed(() => `${m.value?.name ?? L.editTitle} · Administrati
 .up-t { color: var(--up); }
 .down-t { color: var(--down); }
 .pollres { flex-basis: 100%; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.done { margin: 0 0 24px; color: var(--up); font-weight: 600; }
 .see { margin: 32px 0 0; font-size: var(--step--1); }
 </style>

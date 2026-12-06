@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Formulaire d'une URL surveillée, pour l'ajout et pour la modification (reprend les champs de l'ancienne page d'ajout).
 // À la modification, l'adresse, la méthode et les codes attendus restent ceux de l'URL : l'historique mesuré va avec eux.
-import type { Check, Credential, Monitor, MonitorDefaults } from '~/utils/types'
+import type { Check, Credential, Monitor, MonitorDefaults, ProbeResult } from '~/utils/types'
 import type { HeaderRow } from '~/components/HeadersEditor.vue'
 
 const props = defineProps<{ monitor?: Monitor }>()
@@ -36,7 +36,7 @@ const form = reactive({
   target_ip: m?.target_ip ?? '',
   ip_version: m?.ip_version ?? '',
   insecure_tls: m?.insecure_tls ?? false,
-  credential_id: m?.credential_id ?? null as number | null,
+  credential_id: m?.credential_id ?? null as string | null,
   // Décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie.
   follow_redirects: m?.follow_redirects ?? false,
   is_home: m?.is_home ?? false,
@@ -157,15 +157,16 @@ const iconHint = computed(() => {
 })
 
 const error = ref('')
+const done = ref('') // confirmation d'une modification : affichée sous le bouton, là où le regard est
 const testing = ref(false)
 const saving = ref(false)
-const result = ref<Check | null>(null)
+const result = ref<ProbeResult | null>(null)
 
 async function test() {
   error.value = ''
   testing.value = true
   try {
-    result.value = await api<Check>('probe', { method: 'POST', body: createPayload() })
+    result.value = await api<ProbeResult>('probe', { method: 'POST', body: createPayload() })
   } catch (e) {
     result.value = null
     error.value = apiError(e)
@@ -176,12 +177,14 @@ async function test() {
 
 async function save() {
   error.value = ''
+  done.value = ''
   saving.value = true
   try {
     const saved = editing.value
       ? await api<Monitor>(`monitors/${m!.id}`, { method: 'PATCH', body: editPayload() })
       : await api<Monitor>('monitors', { method: 'POST', body: createPayload() })
     emit('saved', saved)
+    if (editing.value) done.value = L.saved
   } catch (e) {
     error.value = apiError(e)
   } finally {
@@ -203,7 +206,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 
 <template>
   <div>
-    <form class="form" @submit.prevent="save" @invalid.capture="openInvalid">
+    <form class="form" @submit.prevent="save" @invalid.capture="openInvalid" @input="done = ''">
       <section class="grp">
         <div v-if="editing" class="field wide">
           <span>{{ L.urlFixed }}</span>
@@ -372,6 +375,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         </button>
         <button type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? L.testing : L.test }}</button>
       </div>
+      <p v-if="done" class="done" role="status">{{ done }}</p>
     </form>
 
     <section v-if="result" class="result" aria-live="polite">
@@ -379,21 +383,50 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
       <p class="verdict" :class="result.success ? 'ok' : 'ko'">
         {{ result.success ? `Réponse ${result.status_code} en ${fmtMs(result.total_ms)}.` : result.error }}
       </p>
-      <dl v-if="result.status_code" class="rows">
-        <template v-for="r in rows" :key="r.key">
-          <dt>{{ r.label }}</dt><dd class="num" :class="{ slow: r.slow }">{{ fmtMs(r.value) }}</dd>
-        </template>
-        <dt>Total</dt><dd class="num" :class="{ slow: totalSlow }">{{ fmtMs(result.total_ms) }}</dd>
-        <dt>Taille</dt><dd class="num">{{ fmtBytes(result.size_bytes) }}</dd>
-        <template v-if="result.ip"><dt>Adresse IP</dt><dd>{{ result.ip }}</dd></template>
-        <template v-if="result.dns_server"><dt>Serveur DNS</dt><dd>{{ dnsLabel(result.dns_server) }}</dd></template>
-      </dl>
+      <template v-if="result.status_code">
+        <table class="grid-table rt">
+          <caption class="rt-cap">{{ L.measure }}</caption>
+          <thead><tr><th scope="col">{{ L.step }}</th><th scope="col" class="r">{{ L.duration }}</th></tr></thead>
+          <tbody>
+            <tr v-for="r in rows" :key="r.key">
+              <th scope="row">{{ r.label }}</th><td class="num r" :class="{ slow: r.slow }">{{ fmtMs(r.value) }}</td>
+            </tr>
+            <tr class="total"><th scope="row">Total</th><td class="num r" :class="{ slow: totalSlow }">{{ fmtMs(result.total_ms) }}</td></tr>
+            <tr><th scope="row">Taille</th><td class="num r">{{ fmtBytes(result.size_bytes) }}</td></tr>
+            <tr v-if="result.ip"><th scope="row">Adresse IP</th><td class="r">{{ result.ip }}</td></tr>
+            <tr v-if="result.dns_server"><th scope="row">Serveur DNS</th><td class="r">{{ dnsLabel(result.dns_server) }}</td></tr>
+          </tbody>
+        </table>
+
+        <table class="grid-table rt">
+          <caption class="rt-cap">Réponse</caption>
+          <tbody>
+            <tr v-if="result.response?.proto"><th scope="row">{{ L.protocol }}</th><td>{{ result.response.proto }}</td></tr>
+            <tr>
+              <th scope="row">{{ L.pageTitle }}</th>
+              <td v-if="result.response?.title" class="wrap">{{ result.response.title }}</td>
+              <td v-else class="muted">{{ L.noTitle }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table v-if="result.response?.headers.length" class="grid-table rt">
+          <caption class="rt-cap">{{ L.resultHeaders }}</caption>
+          <thead><tr><th scope="col">{{ L.resultHeaderName }}</th><th scope="col">{{ L.resultHeaderValue }}</th></tr></thead>
+          <tbody>
+            <tr v-for="(h, i) in result.response.headers" :key="i">
+              <th scope="row" class="hname">{{ h.name }}</th><td class="wrap hval">{{ h.value }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
     </section>
   </div>
 </template>
 
 <style scoped>
 .form { display: grid; gap: 40px; max-width: 760px; }
+.done { margin: -24px 0 0; color: var(--up); font-weight: 600; }
 .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; align-content: start; }
 .grp.one { display: block; }
 .grp.one .section-title { margin-bottom: 16px; }
@@ -432,9 +465,14 @@ textarea.input { resize: vertical; min-height: 4.5em; }
 .verdict { font-size: var(--step-1); font-weight: 600; margin: 8px 0 16px; overflow-wrap: anywhere; }
 .verdict.ok { color: var(--up); }
 .verdict.ko { color: var(--down); }
-.rows { display: grid; grid-template-columns: max-content 1fr; gap: 6px 24px; margin: 0; }
-.rows dt { color: var(--ink-2); }
-.rows dd { margin: 0; }
+.rt { margin: 0 0 32px; }
+.rt-cap { text-align: left; font-weight: 600; color: var(--ink); padding: 0 0 8px; }
+.rt th[scope='row'] { text-align: left; font-weight: 400; color: var(--ink-2); padding: 10px 24px 10px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; width: 15rem; overflow-wrap: anywhere; }
+.rt td { padding: 10px 0; }
+.rt .total th, .rt .total td { font-weight: 600; color: var(--ink); }
+.rt .wrap { overflow-wrap: anywhere; }
+.rt .hname { font-family: var(--font-mono); font-size: var(--step--1); }
+.rt .hval { font-family: var(--font-mono); font-size: var(--step--1); }
 .slow { color: var(--degraded); font-weight: 600; }
 @media (max-width: 720px) { .grp { grid-template-columns: 1fr; } }
 </style>

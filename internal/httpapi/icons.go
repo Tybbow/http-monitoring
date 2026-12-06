@@ -72,7 +72,7 @@ func manualIcon(ctx context.Context, w http.ResponseWriter, raw string) (*model.
 }
 
 // setIcon applique l'icône d'un formulaire : saisie (enregistrée telle quelle), ou nil (recherche automatique).
-func (s *Server) setIcon(ctx context.Context, domainID int64, pageURL string, icon *model.Icon) error {
+func (s *Server) setIcon(ctx context.Context, domainID model.ID, pageURL string, icon *model.Icon) error {
 	if icon == nil {
 		s.searchIcon(domainID, pageURL)
 		return nil
@@ -82,7 +82,7 @@ func (s *Server) setIcon(ctx context.Context, domainID int64, pageURL string, ic
 
 // searchIcon cherche l'icône d'un domaine sur son site, sans faire attendre la requête en cours. Rien n'est fait si le
 // domaine en a déjà une, ou si elle a été saisie à la main.
-func (s *Server) searchIcon(domainID int64, pageURL string) {
+func (s *Server) searchIcon(domainID model.ID, pageURL string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 		defer cancel()

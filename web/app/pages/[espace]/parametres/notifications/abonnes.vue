@@ -11,10 +11,10 @@ const { data: settings } = useAdminData<MailSettings>('settings/mail')
 const { data: subscribers, error, refresh } = useAdminData<Subscriber[]>('subscribers')
 const { now } = useLiveState()
 
-const removing = ref<number | null>(null)
+const removing = ref<string | null>(null)
 const busy = ref(false)
 const listError = ref('')
-async function remove(id: number) {
+async function remove(id: string) {
   busy.value = true
   listError.value = ''
   try {

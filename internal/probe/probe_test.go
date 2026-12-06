@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -196,6 +197,49 @@ func TestEffectiveDNS(t *testing.T) {
 	} {
 		if got := EffectiveDNS(c.stored, c.env); got != c.want {
 			t.Errorf("EffectiveDNS(%q, %q) = %q ; attendu %q", c.stored, c.env, got, c.want)
+		}
+	}
+}
+
+func TestInspectReportsHeadersAndTitle(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Test", "oui")
+		w.Header().Add("Set-Cookie", "a=1")
+		w.Header().Add("Set-Cookie", "b=2")
+		io.WriteString(w, "<html><head><TITLE>\n  Accueil &amp;\n  Cie </TITLE></head><body>ok</body></html>")
+	}))
+	defer srv.Close()
+	m := model.Monitor{URL: srv.URL, Method: "GET", TimeoutSeconds: 5, MaxBodyBytes: 1 << 20}
+	chk, resp := Inspect(context.Background(), m)
+	if !chk.Success {
+		t.Fatalf("échec: %s", chk.Error)
+	}
+	if resp.Title != "Accueil & Cie" {
+		t.Errorf("titre = %q", resp.Title)
+	}
+	got := map[string][]string{}
+	for _, h := range resp.Headers {
+		got[h.Name] = append(got[h.Name], h.Value)
+	}
+	if got["X-Test"][0] != "oui" || len(got["Set-Cookie"]) != 2 {
+		t.Errorf("en-têtes = %v", resp.Headers)
+	}
+	if resp.Proto == "" {
+		t.Error("protocole absent")
+	}
+}
+
+func TestPageTitle(t *testing.T) {
+	for _, c := range []struct{ body, ct, want string }{
+		{"<title>A</title>", "text/html", "A"},
+		{"<title>A</title>", "", "A"},
+		{"<title>A</title>", "application/json", ""},
+		{"pas de titre", "text/html", ""},
+		{"<title>caf\xe9</title>", "text/html", "café"}, // ISO-8859-1
+	} {
+		if got := pageTitle([]byte(c.body), c.ct); got != c.want {
+			t.Errorf("pageTitle(%q, %q) = %q, attendu %q", c.body, c.ct, got, c.want)
 		}
 	}
 }
