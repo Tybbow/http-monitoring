@@ -1,9 +1,10 @@
 # Changelog
 
-## Non publié
+## 1.7.0 (6 décembre 2026)
 
-- Licence : le code passe de MIT à GNU AGPL 3.0. Utiliser, installer, modifier et redistribuer restent permis. Une version modifiée, distribuée ou proposée comme service en ligne, doit publier son code source sous la même licence. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT. Le nom « ntwrkperf » et le logo ne font pas partie de la licence. Le pied de page, les CGU, les mentions légales, À propos, la présentation et les README suivent.
-Audit de sécurité et de qualité. Corrections :
+Licence : le code de ntwrkperf passe de MIT à GNU AGPL 3.0. Utiliser, installer, modifier et redistribuer restent permis. Une version modifiée, distribuée ou proposée comme service en ligne, doit publier son code source sous la même licence. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT. Le nom « ntwrkperf » et le logo ne font pas partie de la licence. Le pied de page, les CGU, les mentions légales, À propos, la présentation et les README suivent.
+
+Sécurité (audit du code et de la configuration) :
 
 - Identifiants de connexion de type « en-tête » : ils ne suivent plus une redirection vers un autre site. Un site surveillé (ou une redirection ouverte chez lui) pouvait jusqu'ici faire envoyer la valeur à un tiers. Basic et Bearer étaient déjà protégés par Go.
 - Limite d'essais du mot de passe de l'administration : l'adresse du visiteur ne se lit plus dans la première valeur de `X-Forwarded-For`, que le visiteur choisit lui-même. L'en-tête n'est cru que s'il vient d'un serveur placé devant (adresse locale ou privée), et seule sa dernière valeur compte.
