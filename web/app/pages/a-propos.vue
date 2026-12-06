@@ -5,7 +5,7 @@ useSeoPage({
   description: 'Comment ntwrkperf mesure la disponibilité et le temps de réponse des sites, ce qu\'il fait des données, et comment poser une question ou signaler une erreur.',
   path: '/a-propos',
 })
-const REPO = 'https://github.com/Tybbow/http-monitoring'
+const REPO = 'https://github.com/Tybbow/ntwrkperf'
 </script>
 
 <template>

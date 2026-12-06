@@ -13,6 +13,6 @@ export const LEGAL = {
     phoneHref: '+33972101007',
     url: 'https://www.ovh.com/',
   },
-  repo: 'https://github.com/Tybbow/http-monitoring',
+  repo: 'https://github.com/Tybbow/ntwrkperf',
   updated: '6 décembre 2026', // date de la dernière révision des trois pages légales
 } as const

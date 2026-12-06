@@ -56,8 +56,8 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 Il faut Docker et Docker Compose.
 
 ```sh
-git clone https://github.com/Tybbow/http-monitoring.git
-cd http-monitoring
+git clone https://github.com/Tybbow/ntwrkperf.git
+cd ntwrkperf
 cp .env.example .env     # puis renseignez API_KEY, ADMIN_PATH et ADMIN_PASSWORD
 docker compose up -d --build
 ```

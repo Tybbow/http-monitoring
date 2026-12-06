@@ -29,7 +29,7 @@ const checker = computed(() => {
       <div class="sp-card">
         <div class="sp-card-head">Installation</div>
         <div class="sp-card-body">
-          <div class="sp-row"><span class="sp-label">Version</span><span class="sp-value">{{ sys.version }} <a href="https://github.com/Tybbow/http-monitoring/releases" target="_blank" rel="noopener">Notes de version</a></span></div>
+          <div class="sp-row"><span class="sp-label">Version</span><span class="sp-value">{{ sys.version }} <a href="https://github.com/Tybbow/ntwrkperf/releases" target="_blank" rel="noopener">Notes de version</a></span></div>
           <div class="sp-row"><span class="sp-label">Moteur (Go)</span><span class="sp-value">{{ sys.go_version }}</span></div>
         </div>
       </div>

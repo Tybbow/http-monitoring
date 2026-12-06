@@ -289,13 +289,13 @@ Rétabli : exemple.fr
             <dd>{{ fr(b.d) }}</dd>
           </div>
         </dl>
-        <pre class="install" aria-label="Commandes d'installation"><code>git clone https://github.com/Tybbow/http-monitoring.git
-cd http-monitoring
+        <pre class="install" aria-label="Commandes d'installation"><code>git clone https://github.com/Tybbow/ntwrkperf.git
+cd ntwrkperf
 cp .env.example .env     <span class="c"># renseignez API_KEY, ADMIN_PATH et ADMIN_PASSWORD</span>
 docker compose up -d --build</code></pre>
         <div class="cta">
           <NuxtLink to="/documentation" class="btn primary big">Lire la documentation</NuxtLink>
-          <a href="https://github.com/Tybbow/http-monitoring" target="_blank" rel="noopener" class="btn big">Code source sur GitHub</a>
+          <a href="https://github.com/Tybbow/ntwrkperf" target="_blank" rel="noopener" class="btn big">Code source sur GitHub</a>
         </div>
       </div>
     </section>

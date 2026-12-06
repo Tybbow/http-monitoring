@@ -58,8 +58,8 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 You need Docker and Docker Compose.
 
 ```sh
-git clone https://github.com/Tybbow/http-monitoring.git
-cd http-monitoring
+git clone https://github.com/Tybbow/ntwrkperf.git
+cd ntwrkperf
 cp .env.example .env     # then fill in API_KEY, ADMIN_PATH and ADMIN_PASSWORD
 docker compose up -d --build
 ```
