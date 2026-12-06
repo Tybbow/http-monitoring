@@ -7,7 +7,7 @@ const VIEWS = [
   },
   {
     id: 'ruche', label: 'Ruche', alt: 'Vue en ruche : une alvéole par domaine, au contour rouge quand une de ses URL est en panne',
-    text: 'Un domaine, une alvéole. Le contour s\'allume dès qu\'une de ses URL tombe ; l\'intérieur ne passe au rouge que si toutes ses URL tombent.',
+    text: 'Un domaine, une alvéole. Le contour s\'allume dès qu\'une de ses URL tombe. L\'intérieur ne passe au rouge que si toutes ses URL tombent.',
   },
   {
     id: 'favicons', label: 'Favicons', alt: 'Mur d\'icônes : le favicon de chaque site surveillé, entouré de rouge quand il est en panne',

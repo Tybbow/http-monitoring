@@ -1,5 +1,5 @@
 // Libellés de l'espace d'administration : les textes et les menus, au même endroit. Les pages ne portent que la
-// mise en page ; changer un mot ou préparer une autre langue se fait ici.
+// mise en page. Changer un mot ou préparer une autre langue se fait ici.
 export const adminLabels = {
   brand: 'Administration',
   nav: {
@@ -83,7 +83,7 @@ export const adminLabels = {
   },
   credentials: {
     title: 'Identifiants',
-    intro: 'Authentifications réutilisables : on les crée ici, puis on en choisit une dans le formulaire de chaque URL. Les valeurs sont chiffrées dans la base et ne s\'affichent plus jamais ; changer une valeur ici met à jour toutes les URL qui l\'utilisent.',
+    intro: 'Authentifications réutilisables : on les crée ici, puis on en choisit une dans le formulaire de chaque URL. Les valeurs sont chiffrées dans la base et ne s\'affichent plus jamais. Changer une valeur ici met à jour toutes les URL qui l\'utilisent.',
     noKey: 'SECRETS_KEY n\'est pas définie dans le fichier .env : les identifiants ne peuvent pas être enregistrés. Ajoutez-la (openssl rand -base64 32), puis relancez l\'API et le checker.',
     empty: 'Aucun identifiant.',
     add: 'Ajouter un identifiant',
@@ -112,7 +112,7 @@ export const adminLabels = {
     newTitle: 'Ajouter une URL',
     newIntro: 'Le domaine est créé automatiquement. La première vérification a lieu dans les secondes qui suivent.',
     editTitle: 'Modifier l\'URL',
-    editIntro: 'L\'adresse, la méthode et le code attendu ne se modifient pas : pour les changer, supprimez l\'URL et ajoutez-la de nouveau. Le reste se règle ici ; « Interroger maintenant » mesure l\'URL tout de suite.',
+    editIntro: 'L\'adresse, la méthode et le code attendu ne se modifient pas : pour les changer, supprimez l\'URL et ajoutez-la de nouveau. Le reste se règle ici. « Interroger maintenant » mesure l\'URL tout de suite.',
     back: 'URL surveillées',
     url: 'URL à surveiller',
     urlFixed: 'Adresse',
@@ -193,7 +193,7 @@ export const adminLabels = {
   },
   mail: {
     title: 'Alertes par mail',
-    intro: 'Un mail part quand une URL tombe en panne (après le nombre d\'échecs de suite réglé sur chaque URL), puis quand elle est rétablie. Les lenteurs n\'envoient rien. Les URL d\'un même domaine tombées ensemble font un seul mail ; si une grande partie des domaines tombe d\'un coup, le mail signale un problème probable côté surveillance.',
+    intro: 'Un mail part quand une URL tombe en panne (après le nombre d\'échecs de suite réglé sur chaque URL), puis quand elle est rétablie. Les lenteurs n\'envoient rien. Les URL d\'un même domaine tombées ensemble font un seul mail. Si une grande partie des domaines tombe d\'un coup, le mail signale un problème probable côté surveillance.',
     sending: 'Envoi',
     on: 'configuré',
     off: 'non configuré',

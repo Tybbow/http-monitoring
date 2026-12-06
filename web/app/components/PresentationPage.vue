@@ -96,7 +96,7 @@ const PHASE_ROWS = [
 ] as const
 
 const DOWNTIME = [
-  { t: 'Disponibilité', d: 'Le pourcentage de temps en ligne sur 24 h, par domaine. Il suit la page d\'accueil du site ; la moyenne de ses URL passe en second.' },
+  { t: 'Disponibilité', d: 'Le pourcentage de temps en ligne sur 24 h, par domaine. Il suit la page d\'accueil du site. La moyenne de ses URL passe en second.' },
   { t: 'Pannes', d: 'Une panne s\'ouvre après un nombre d\'échecs de suite que vous réglez par URL (3 par défaut) : un échec isolé ne réveille personne. Elle se ferme à la première réussite.' },
   { t: 'Cause', d: 'Chaque incident garde sa cause : l\'étape où la requête s\'est arrêtée, ou le code reçu (503, 403, 404…).' },
   { t: 'Lenteurs', d: 'Un seuil par phase repère un site qui répond, mais mal : un TTFB qui passe de 150 ms à 2 s est un incident.' },
@@ -336,7 +336,7 @@ h1, h2 { font-family: var(--font-mono); font-weight: 600; letter-spacing: -0.03e
 
 /* ---- premier écran ---- */
 .opener { padding: clamp(40px, 5vw, 72px) 0 var(--space); }
-/* Le texte et la démonstration se lisent ensemble dans le premier écran ; sous 1100 px, l'un sous l'autre. */
+/* Le texte et la démonstration se lisent ensemble dans le premier écran. Sous 1100 px, l'un sous l'autre. */
 .open-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(36px, 5vw, 56px); align-items: center; }
 @media (min-width: 1100px) { .open-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(40px, 4vw, 64px); } }
 /* Sur un grand écran, le premier écran remplit la hauteur : le texte et la démonstration se centrent dedans. */

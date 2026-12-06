@@ -40,7 +40,7 @@ useSeoPage({
       <p>
         Le logiciel ntwrkperf est un logiciel libre, publié sous licence MIT : son code source est consultable et
         réutilisable selon les termes de cette licence sur <a :href="LEGAL.repo" target="_blank" rel="noopener">le dépôt GitHub du projet</a>.
-        Les textes, le logo et la présentation de ce site restent la propriété de leur auteur ; toute reproduction en
+        Les textes, le logo et la présentation de ce site restent la propriété de leur auteur. Toute reproduction en
         dehors de ce que la licence permet demande son accord.
       </p>
     </section>

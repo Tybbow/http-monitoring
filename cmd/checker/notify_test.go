@@ -143,7 +143,7 @@ func TestAlertSubject(t *testing.T) {
 		{[]db.Notice{n(1, "a.fr"), n(1, "a.fr")}, nil, "Panne : a.fr (2 URL)"},
 		{[]db.Notice{n(1, "a.fr"), n(2, "b.fr"), n(3, "c.fr"), n(4, "d.fr")}, nil, "Panne : 4 domaines (a.fr, b.fr, c.fr, …)"},
 		{nil, []db.Notice{n(1, "a.fr")}, "Rétabli : a.fr"},
-		{[]db.Notice{n(1, "a.fr")}, []db.Notice{n(2, "b.fr")}, "Panne : a.fr ; rétabli : b.fr"},
+		{[]db.Notice{n(1, "a.fr")}, []db.Notice{n(2, "b.fr")}, "Panne : a.fr - rétabli : b.fr"},
 	}
 	for _, c := range cases {
 		if got := alertSubject(c.opens, c.resolves, false, 0); got != c.want {

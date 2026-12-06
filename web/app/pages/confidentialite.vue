@@ -45,7 +45,7 @@ useSeoPage({
       <h2 class="section-title">3. Durée de conservation</h2>
       <p>
         Une adresse mail est conservée tant que l'abonnement existe. Chaque mail d'alerte contient un lien pour se
-        désabonner ; le désabonnement supprime l'adresse. Vous pouvez aussi demander sa suppression par mail.
+        désabonner. Le désabonnement supprime l'adresse. Vous pouvez aussi demander sa suppression par mail.
       </p>
     </section>
 
@@ -56,7 +56,7 @@ useSeoPage({
         servis par le site lui-même. Il enregistre seulement, dans votre navigateur :
       </p>
       <ul>
-        <li>deux cookies de préférence, <code>monitoring-vue</code> (liste, grille, ruche ou favicons) et <code>monitoring-par</code> (nombre de lignes par page), conservés un an ;</li>
+        <li>deux cookies de préférence, <code>monitoring-vue</code> (liste, grille, ruche ou favicons) et <code>monitoring-par</code> (nombre de lignes par page), conservés un an.</li>
         <li>dans le stockage local, la liste des notifications que vous avez déjà lues.</li>
       </ul>
       <p>
@@ -70,7 +70,7 @@ useSeoPage({
       <h2 class="section-title">5. Destinataires</h2>
       <p>
         Vos données ne sont ni vendues, ni cédées. Elles sont traitées par l'éditeur et hébergées chez
-        {{ LEGAL.host.name }} ; les mails d'alerte sont envoyés depuis ce même hébergement.
+        {{ LEGAL.host.name }}. Les mails d'alerte sont envoyés depuis ce même hébergement.
       </p>
     </section>
 

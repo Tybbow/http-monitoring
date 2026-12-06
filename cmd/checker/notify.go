@@ -226,7 +226,7 @@ func alertSubject(opens, resolves []db.Notice, mass bool, downDomains int) strin
 		}
 		parts = append(parts, label+domainsLabel(resolves))
 	}
-	return strings.Join(parts, " ; ")
+	return strings.Join(parts, " - ")
 }
 
 // domainsLabel : « example.com », « example.com (2 URL) » ou « 3 domaines (a.com, b.com, c.com) ».

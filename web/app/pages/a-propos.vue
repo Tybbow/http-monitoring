@@ -36,7 +36,7 @@ const REPO = 'https://github.com/Tybbow/http-monitoring'
       <h2 class="section-title">Vos données</h2>
       <p>
         Le site n'utilise ni traceur, ni publicité, ni service tiers : les polices et les scripts sont servis par le site
-        lui-même. Une adresse mail abonnée aux alertes ne sert qu'à les envoyer ; elle ne reçoit rien tant qu'elle n'a pas
+        lui-même. Une adresse mail abonnée aux alertes ne sert qu'à les envoyer. Elle ne reçoit rien tant qu'elle n'a pas
         été confirmée, et chaque mail contient un lien pour se désabonner.
       </p>
     </section>

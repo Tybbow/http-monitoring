@@ -150,7 +150,7 @@ function openInvalid(e: Event) {
 const iconSrc = computed(() => (m?.icon_v ? `/api/domains/${m.domain_id}/icon?v=${m.icon_v}` : ''))
 const iconHint = computed(() => {
   if (!m) return undefined
-  if (!m.icon_v) return "Aucune icône trouvée sur le site. Saisissez l'adresse d'une image (PNG, ICO, SVG…) ; laissé vide, le favicon du site est cherché de nouveau."
+  if (!m.icon_v) return "Aucune icône trouvée sur le site. Saisissez l'adresse d'une image (PNG, ICO, SVG…). Laissé vide, le favicon du site est cherché de nouveau."
   return m.icon_manual
     ? 'Adresse saisie à la main. Videz le champ pour revenir à la recherche automatique sur le site.'
     : "Trouvée sur le site. Remplacez-la par l'adresse d'une autre image, ou videz le champ pour relancer la recherche."

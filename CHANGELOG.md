@@ -1,9 +1,10 @@
 # Changelog
 
-## Non publié
+## 1.6.2 (6 décembre 2026)
 
 - Pied de page : simple en mode interne (une ligne), complet en mode public. Le pied de page complet reprend le logo et une description du site, puis trois colonnes : « Explorer » (Liste, Grille, Ruche, Favicons), « Ressources » (incidents, documentation, alertes par mail, à propos, code source) et « Légal ».
 - Pages légales, obligatoires pour un site public en France : « Mentions légales » (éditeur, directeur de la publication, hébergeur), « Confidentialité » (données traitées, durées, cookies, droits RGPD) et « CGU ». Les informations de l'éditeur sont dans `web/app/utils/legal.ts` : remplacez-les par les vôtres si vous installez ntwrkperf pour votre propre site public. Ces textes sont un point de départ, à faire relire pour votre situation.
+- Textes du site : description du pied de page reformulée, ligne de droits sans le nom de l'éditeur, et plus aucun point-virgule dans les textes affichés (documentation, pages légales, aides, administration). L'objet des mails d'alerte devient « Panne : a.fr - rétabli : b.fr ».
 
 ## 1.6.1 (6 décembre 2026)
 

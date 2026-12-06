@@ -30,9 +30,9 @@ useSeoPage({
     <section>
       <h2 class="section-title">3. Ce que vous vous engagez à faire, ou à ne pas faire</h2>
       <ul>
-        <li>ne pas perturber le fonctionnement du site, ni tenter d'accéder à ce qui n'est pas public (espace d'administration, données d'autrui) ;</li>
-        <li>ne pas interroger l'API de façon excessive : un appel par page affichée suffit, le site se met à jour toutes les 30 secondes ;</li>
-        <li>ne pas inscrire l'adresse mail d'une autre personne ;</li>
+        <li>ne pas perturber le fonctionnement du site, ni tenter d'accéder à ce qui n'est pas public (espace d'administration, données d'autrui).</li>
+        <li>ne pas interroger l'API de façon excessive : un appel par page affichée suffit, le site se met à jour toutes les 30 secondes.</li>
+        <li>ne pas inscrire l'adresse mail d'une autre personne.</li>
         <li>ne pas utiliser le site pour un usage illicite ou contraire aux droits d'un tiers.</li>
       </ul>
       <p>L'éditeur peut bloquer l'accès à toute personne qui ne respecterait pas ces règles.</p>
@@ -86,7 +86,7 @@ useSeoPage({
     <section>
       <h2 class="section-title">9. Modification des conditions</h2>
       <p>
-        L'éditeur peut modifier ces conditions ; la version en vigueur est celle affichée sur cette page, avec sa date de
+        L'éditeur peut modifier ces conditions. La version en vigueur est celle affichée sur cette page, avec sa date de
         dernière mise à jour.
       </p>
     </section>
@@ -95,7 +95,7 @@ useSeoPage({
       <h2 class="section-title">10. Droit applicable et litiges</h2>
       <p>
         Ces conditions sont soumises au droit français. En cas de litige, une solution amiable est recherchée d'abord, par
-        mail à <a :href="`mailto:${LEGAL.email}`">{{ LEGAL.email }}</a> ; à défaut, les tribunaux français sont compétents.
+        mail à <a :href="`mailto:${LEGAL.email}`">{{ LEGAL.email }}</a>. À défaut, les tribunaux français sont compétents.
       </p>
     </section>
   </LegalDoc>

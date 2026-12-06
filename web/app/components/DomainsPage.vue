@@ -3,7 +3,7 @@ import type { DomainSummary, Overview, Series } from '~/utils/types'
 
 const { range, label: rangeLabel } = useRange()
 
-// Les domaines sont rendus sur le serveur (la liste et ses liens sont dans le HTML) ; la vue d'ensemble et les historiques
+// Les domaines sont rendus sur le serveur (la liste et ses liens sont dans le HTML). La vue d'ensemble et les historiques
 // arrivent ensuite. La vue d'ensemble reste côté navigateur : le bandeau et la barre de gauche lisent la même adresse sans
 // rendu serveur, et les deux manières de la lire ne s'accordent pas à l'hydratation.
 const { data: overview, error: oErr, refresh: r1 } = useApi<Overview>('/api/overview')
@@ -24,7 +24,7 @@ useSeoPage({
 })
 
 // Affichage et filtre de domaine dans l'adresse : /?vue=grille&domaine=wiki (partageable ; /domaines en mode public).
-// Sans paramètre, le dernier affichage choisi (cookie) est repris ; par défaut, la liste.
+// Sans paramètre, le dernier affichage choisi (cookie) est repris. Par défaut, la liste.
 const route = useRoute()
 const router = useRouter()
 type View = 'liste' | 'grille' | 'ruche' | 'favicons'
@@ -39,29 +39,29 @@ const HOWTO: Record<View, { title: string; paras: string[] }> = {
   liste: {
     title: 'Comprendre la liste des domaines',
     paras: [
-      'Chaque ligne est un domaine, avec toutes ses URL surveillées. La pastille donne l\'état de sa plus mauvaise URL : en ligne, lent (un seuil de temps dépassé), en panne ou sans données. « En ligne » compte les URL qui répondent ; « Historique » montre, tranche par tranche, les périodes de panne (rouge) et de lenteur (jaune).',
+      'Chaque ligne est un domaine, avec toutes ses URL surveillées. La pastille donne l\'état de sa plus mauvaise URL : en ligne, lent (un seuil de temps dépassé), en panne ou sans données. « En ligne » compte les URL qui répondent. « Historique » montre, tranche par tranche, les périodes de panne (rouge) et de lenteur (jaune).',
       `${SCALE} Un clic sur un domaine ouvre le détail de ses URL, phase par phase : DNS, connexion, TLS, attente du serveur et téléchargement.`,
     ],
   },
   grille: {
     title: 'Comprendre la grille des domaines',
     paras: [
-      'Chaque carte est un domaine. Sa pastille donne l\'état de sa plus mauvaise URL ; viennent ensuite la disponibilité, le p95 et le nombre d\'URL en panne ou lentes. La barre du bas montre l\'historique de la période, tranche par tranche : rouge pour une panne, jaune pour une lenteur.',
+      'Chaque carte est un domaine. Sa pastille donne l\'état de sa plus mauvaise URL. Viennent ensuite la disponibilité, le p95 et le nombre d\'URL en panne ou lentes. La barre du bas montre l\'historique de la période, tranche par tranche : rouge pour une panne, jaune pour une lenteur.',
       `${SCALE} Un clic sur une carte ouvre le détail des URL du domaine.`,
     ],
   },
   ruche: {
     title: 'Comprendre la ruche',
     paras: [
-      'Chaque alvéole est un domaine, avec ses deux premières lettres et sa disponibilité sur 24 h. Les domaines en difficulté sont en haut à gauche. L\'intérieur est vert tant que le site répond ; le contour est rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne l\'emporte sur une lenteur), gris sans données ou en pause.',
-      'Survolez une alvéole pour voir ses chiffres et son historique ; un clic ouvre le détail de ses URL, phase par phase.',
+      'Chaque alvéole est un domaine, avec ses deux premières lettres et sa disponibilité sur 24 h. Les domaines en difficulté sont en haut à gauche. L\'intérieur est vert tant que le site répond. Le contour est rouge si une URL au moins est en panne, jaune si une URL au moins est lente (une panne l\'emporte sur une lenteur), gris sans données ou en pause.',
+      'Survolez une alvéole pour voir ses chiffres et son historique. Un clic ouvre le détail de ses URL, phase par phase.',
     ],
   },
   favicons: {
     title: 'Comprendre le mur de favicons',
     paras: [
-      'Chaque tuile est l\'icône d\'un site. Le contour est vert quand toutes ses URL sont en ligne, rouge si une au moins est en panne, jaune si une au moins est lente ; un domaine en pause est grisé. Les domaines en difficulté sont en haut à gauche.',
-      'Survolez une icône pour voir le nom du domaine, ses chiffres et son historique ; un clic ouvre le détail de ses URL, phase par phase.',
+      'Chaque tuile est l\'icône d\'un site. Le contour est vert quand toutes ses URL sont en ligne, rouge si une au moins est en panne, jaune si une au moins est lente. Un domaine en pause est grisé. Les domaines en difficulté sont en haut à gauche.',
+      'Survolez une icône pour voir le nom du domaine, ses chiffres et son historique. Un clic ouvre le détail de ses URL, phase par phase.',
     ],
   },
 }
@@ -308,7 +308,7 @@ function tally(d: DomainSummary) {
   border: 1px solid var(--line); border-radius: var(--radius); transition: border-color 150ms, box-shadow 150ms;
 }
 .card:hover { border-color: var(--ink-3); }
-/* Une carte en panne ou lente s'allume ; les autres restent sombres. */
+/* Une carte en panne ou lente s'allume. Les autres restent sombres. */
 .card.st-down { border-color: color-mix(in srgb, var(--down) 70%, transparent); box-shadow: 0 0 18px -6px rgb(255 93 93 / 0.55); }
 .card.st-degraded { border-color: color-mix(in srgb, var(--degraded) 60%, transparent); box-shadow: 0 0 18px -8px rgb(242 179 61 / 0.5); }
 .card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }

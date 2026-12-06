@@ -36,7 +36,7 @@ const exampleMonitor = {
 const STATES = [
   { status: 'up', rule: 'La dernière requête a réussi.' },
   { status: 'degraded', rule: 'Les N dernières requêtes ont réussi, mais chacune a dépassé au moins un seuil de temps. N se règle par URL (3 par défaut).' },
-  { status: 'down', rule: 'La dernière requête a échoué. Un seul échec suffit pour cet état ; l\'incident, lui, attend N échecs de suite.' },
+  { status: 'down', rule: 'La dernière requête a échoué. Un seul échec suffit pour cet état. L\'incident, lui, attend N échecs de suite.' },
   { status: 'nodata', rule: 'Aucune requête depuis plus de deux fois la fréquence, plus le délai maximum, plus 30 s. Le checker est probablement arrêté.' },
   { status: 'paused', rule: 'L\'URL a été mise en pause : plus aucune requête n\'est envoyée.' },
 ] as const
@@ -66,7 +66,7 @@ const READS = [
   { path: '/api/overview', params: '', role: 'Vue d\'ensemble : nombre de domaines et d\'URL, état global, incidents ouverts, disponibilité 24 h.' },
   { path: '/api/domains', params: '', role: 'Tous les domaines avec état, compteurs (en ligne, lent, en panne…), disponibilité et p95 sur 24 h.' },
   { path: '/api/domains/{id}', params: '', role: 'Un domaine et la liste de ses URL (champ urls).' },
-  { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon) ; 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
+  { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon). Renvoie 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points', role: 'Historique (tranches de temps) de tous les domaines.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
@@ -84,34 +84,34 @@ const READS = [
   { path: '/api/subscribers', params: '', role: 'Clé d\'API requise. Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
   { path: '/api/admin/system', params: '', role: 'Clé d\'API requise. Version installée, version de Go, présence de SECRETS_KEY et de la configuration mail (jamais les valeurs).' },
   { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
-  { path: '/api/settings/defaults', params: '', role: 'Clé d\'API requise. Les valeurs par défaut de l\'ajout d\'une URL (fréquence, délai, redirections, en-têtes de navigateur, alertes) ; stored est faux tant que rien n\'est enregistré.' },
+  { path: '/api/settings/defaults', params: '', role: 'Clé d\'API requise. Les valeurs par défaut de l\'ajout d\'une URL (fréquence, délai, redirections, en-têtes de navigateur, alertes). Le champ stored est faux tant que rien n\'est enregistré.' },
   { path: '/api/admin/stats', params: '', role: 'Clé d\'API requise. Les chiffres du tableau de bord de l\'administration : domaines, URL, requêtes, incidents, abonnés, taille de la base.' },
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
 ]
 const WRITES = [
   { call: 'POST /api/probe', role: 'Clé d\'API requise. Teste une URL sans l\'enregistrer et renvoie la requête mesurée, avec en plus response : le protocole, le titre de la page et tous les en-têtes de la réponse.' },
   { call: 'POST /api/favicon', role: 'Clé d\'API requise. Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé.' },
-  { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299 ; vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine ; vide : le favicon du site est cherché).' },
-  { call: 'PATCH /api/monitors/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon ; une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
+  { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299. Vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, follow_redirects, seuils, icon_url (adresse de l\'icône du domaine, vide pour chercher le favicon du site).' },
+  { call: 'PATCH /api/monitors/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon. Une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Clé d\'API requise. Supprime l\'URL, ses requêtes et ses incidents.' },
   { call: 'POST /api/monitors/{id}/poll', role: 'Clé d\'API requise. Mesure l\'URL tout de suite, enregistre la mesure et la renvoie. Une fois toutes les 10 secondes au plus par URL (429 au-delà).' },
   { call: 'GET /api/credentials', role: 'Clé d\'API requise. Identifiants d\'authentification : nom, type (basic, bearer, header), en-tête, utilisateur, nombre d\'URL qui l\'utilisent. La valeur secrète n\'est jamais renvoyée.' },
   { call: 'POST /api/credentials', role: 'Clé d\'API requise. Crée un identifiant. Corps JSON : name, kind, secret, et username (basic) ou header_name (header). Demande SECRETS_KEY dans le .env.' },
-  { call: 'PATCH /api/credentials/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés ; un secret absent ou vide garde l\'ancien. Les URL qui l\'utilisent sont relancées.' },
+  { call: 'PATCH /api/credentials/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés. Un secret absent ou vide garde l\'ancien. Les URL qui l\'utilisent sont relancées.' },
   { call: 'DELETE /api/credentials/{id}', role: 'Clé d\'API requise. Supprime un identifiant (400 s\'il est encore utilisé).' },
   { call: 'POST /api/subscriptions', role: 'Abonne une adresse aux pannes d\'un domaine. Corps JSON : email et domain_id, ou email et all: true pour tous les domaines. Une adresse nouvelle reçoit un mail de confirmation (un au plus toutes les 10 minutes). Réponse : status pending, pending_recent, already ou subscribed.' },
   { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
   { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
   { call: 'DELETE /api/subscribers/{id}', role: 'Clé d\'API requise. Retire un abonné.' },
   { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
-  { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP ; vide : revient à DNS_SERVER du .env).' },
+  { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP, vide pour revenir à DNS_SERVER du .env).' },
   { call: 'PUT /api/settings/defaults', role: 'Clé d\'API requise. Enregistre les valeurs par défaut de l\'ajout d\'une URL (mêmes champs que la lecture). Un champ absent d\'un POST /api/monitors prend cette valeur. DELETE /api/settings/defaults revient aux valeurs d\'origine.' },
-  { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation, mode public ; false : liste des domaines, mode interne).' },
+  { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation en mode public, false : liste des domaines en mode interne).' },
 ]
 const FIELDS = [
   { name: 'status', role: 'up, degraded, down, nodata ou paused (voir États).' },
   { name: 'uptime_24h', role: 'Disponibilité sur 24 h, en %. null s\'il n\'y a aucune requête. Pour un domaine : disponibilité du site (page d\'accueil).' },
-  { name: 'uptime_source', role: 'Domaine seulement. home : uptime_24h vient de la page d\'accueil ; urls : aucune page d\'accueil définie, c\'est la moyenne des URL.' },
+  { name: 'uptime_source', role: 'Domaine seulement. home : uptime_24h vient de la page d\'accueil - urls : aucune page d\'accueil définie, c\'est la moyenne des URL.' },
   { name: 'uptime_urls_24h', role: 'Domaine seulement. Moyenne des disponibilités de toutes ses URL, en %.' },
   { name: 'p95_total_24h', role: 'p95 du temps total sur 24 h, en ms.' },
   { name: 'violations', role: 'Phases au-delà de leur seuil sur la dernière requête (dns, connect, tls, ttfb, download, total).' },
@@ -121,7 +121,7 @@ const FIELDS = [
 const PARAMS = [
   { name: 'range', where: 'Toutes les pages', values: '1h, 6h, 24h (défaut), 7d, 30d', role: 'Période affichée' },
   { name: 'vue', where: 'Domaines', values: 'liste (défaut), grille, ruche, favicons', role: 'Affichage des domaines' },
-  { name: 'tri', where: 'Domaines (liste)', values: 'domaine, en-ligne, historique, p95, dispo, panne, lente ; absent : par état', role: 'Colonne qui trie la liste' },
+  { name: 'tri', where: 'Domaines (liste)', values: 'domaine, en-ligne, historique, p95, dispo, panne, lente - absent : par état', role: 'Colonne qui trie la liste' },
   { name: 'ordre', where: 'Domaines (liste)', values: 'asc (défaut), desc', role: 'Sens du tri' },
   { name: 'page', where: 'Domaines (liste, grille)', values: 'numéro, 1 par défaut', role: 'Page affichée' },
   { name: 'par', where: 'Domaines (liste, grille)', values: '25 (défaut), 50, 100', role: 'Nombre de domaines par page (le dernier choix est mémorisé)' },
@@ -214,8 +214,8 @@ const PARAMS = [
                 <strong>Favicons.</strong> Tous les domaines sont réunis dans un grand rectangle : chaque domaine y est
                 représenté par l'icône de son site, sur une tuile claire estompée. Le contour est vert quand toutes les URL
                 sont en ligne, rouge (une URL au moins en panne) ou jaune (une URL au moins lente) avec une lueur en cas de
-                problème ; un domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à
-                gauche. Survoler une icône affiche le nom du domaine et les mêmes chiffres et historique que la ruche ; un clic ouvre sa
+                problème. Un domaine en pause est grisé. Comme dans la ruche, les domaines en difficulté sont en haut à
+                gauche. Survoler une icône affiche le nom du domaine et les mêmes chiffres et historique que la ruche. Un clic ouvre sa
                 page. Sans icône, la tuile affiche les deux premières lettres du nom.
               </p>
             </dd>
@@ -249,7 +249,7 @@ const PARAMS = [
           </p>
           <p>
             Les données se rafraîchissent toutes les 30 secondes. Cliquer sur « Mis à jour il y a… » suspend
-            l'actualisation ; cliquer de nouveau la relance.
+            l'actualisation. Cliquer de nouveau la relance.
           </p>
 
           <h3>Liens directs</h3>
@@ -319,7 +319,7 @@ const PARAMS = [
                 Ouverture de la connexion TCP (SYN / SYN-ACK). Reflète surtout la distance réseau jusqu'au serveur.
               </span>
               <span v-else-if="p.key === 'tls'">
-                Négociation du chiffrement HTTPS ; nulle pour une adresse en HTTP. Augmente avec la charge du serveur
+                Négociation du chiffrement HTTPS. Nulle pour une adresse en HTTP. Augmente avec la charge du serveur
                 ou une chaîne de certificats longue.
               </span>
               <span v-else-if="p.key === 'ttfb'">
@@ -353,8 +353,8 @@ const PARAMS = [
           <h2>Réussite ou échec</h2>
           <p>Une requête réussit si les trois conditions sont remplies :</p>
           <ul>
-            <li>la réponse arrive avant le délai maximum de l'URL (10 s par défaut) ;</li>
-            <li>le code HTTP est celui attendu : n'importe quel 2xx ou 3xx par défaut, ou un code précis si l'URL en impose un ;</li>
+            <li>la réponse arrive avant le délai maximum de l'URL (10 s par défaut).</li>
+            <li>le code HTTP est celui attendu : n'importe quel 2xx ou 3xx par défaut, ou un code précis si l'URL en impose un.</li>
             <li>le texte attendu, s'il est défini, figure dans la réponse.</li>
           </ul>
           <p>
@@ -392,7 +392,7 @@ const PARAMS = [
             <dt>Disponibilité</dt>
             <dd>
               Part des requêtes réussies. Pour un domaine, deux chiffres : la <strong>disponibilité du site</strong>, celle de sa page
-              d'accueil (l'URL marquée comme telle dans l'administration, une seule par domaine), répond à « le site est-il ouvert ? » ; la
+              d'accueil (l'URL marquée comme telle dans l'administration, une seule par domaine), répond à « le site est-il ouvert ? ». La
               <strong>disponibilité moyenne des URL</strong> montre l'état de l'ensemble. Une page secondaire en panne baisse
               la seconde, pas la première : elle apparaît dans les colonnes En panne et Lente. Sans page d'accueil définie,
               le site prend la moyenne des URL, et la page du domaine le précise. Chaque URL pèse autant, quelle que soit sa
@@ -465,7 +465,7 @@ const PARAMS = [
             </dd>
             <dt>Légende</dt>
             <dd>
-              Survoler un élément le met en avant. Cliquer n'affiche plus que lui ; cliquer sur d'autres les
+              Survoler un élément le met en avant. Cliquer n'affiche plus que lui. Cliquer sur d'autres les
               ajoute, cliquer de nouveau les retire. Le comportement est le même sur la page d'un domaine.
             </dd>
             <dt>Ligne orange</dt><dd>Seuil du temps total, s'il est défini.</dd>
@@ -497,7 +497,7 @@ const PARAMS = [
           <p>
             La cloche, en haut à droite, liste les derniers incidents. Un nouvel incident fait aussi apparaître une
             fenêtre pendant 8 secondes : rouge pour une panne, jaune pour une lenteur. Elle se met en pause tant que la
-            souris est dessus. Chaque notification se marque comme lue, une par une ou toutes ensemble ; cet état est
+            souris est dessus. Chaque notification se marque comme lue, une par une ou toutes ensemble. Cet état est
             gardé dans le navigateur utilisé, pas partagé entre les personnes ni entre les appareils.
             « Voir toutes les notifications » ouvre la page Incidents.
           </p>
@@ -541,7 +541,7 @@ const PARAMS = [
             aucun mail ne part, et les incidents ne sont pas gardés en attente.
           </p>
           <pre class="inline-code" tabindex="0"><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
-SMTP_PORT=465                      # 465 : SSL dès la connexion ; 587 : STARTTLS
+SMTP_PORT=465                      # 465 : SSL dès la connexion, 587 : STARTTLS
 SMTP_USER=notification@exemple.com
 SMTP_PASSWORD=mot-de-passe
 SMTP_FROM="ntwrkperf &lt;notification@exemple.com&gt;"   # défaut : SMTP_USER
@@ -583,16 +583,16 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
             <dt>Icône du domaine</dt>
             <dd>
               Le favicon est cherché sur le site dès l'ajout d'une URL : balises de la page d'accueil, manifeste de
-              l'application web, puis <code>/favicon.ico</code> et <code>/apple-touch-icon.png</code> ; un sous-domaine sans
+              l'application web, puis <code>/favicon.ico</code> et <code>/apple-touch-icon.png</code>. Un sous-domaine sans
               icône prend celle de son domaine parent. Parmi les images trouvées, la plus nette est gardée (le format vectoriel
               d'abord). Le favicon est cherché par le serveur, avec le même DNS que les requêtes : il fonctionne aussi pour les sites
-              internes. Une icône trouvée est relue chaque semaine ; un site sans icône est réessayé chaque jour.
+              internes. Une icône trouvée est relue chaque semaine. Un site sans icône est réessayé chaque jour.
               Dans le formulaire d'ajout, la recherche part toute seule dès que l'URL est saisie (après une courte pause
               de frappe) : l'icône apparaît dans le champ « Icône du domaine », une roue crantée tourne pendant la recherche, et
               si rien n'est trouvé le champ reste vide. Le bouton « Fetch favicon » relance la recherche, aussi dans la modification d'une URL.
               Ce champ permet aussi de donner l'icône soi-même :
               l'adresse d'une image (PNG, ICO, SVG, GIF, JPEG ou WebP de 512 Ko au plus). Une icône saisie n'est jamais
-              remplacée par la recherche automatique ; vider le champ revient à la recherche automatique. L'icône est
+              remplacée par la recherche automatique. Vider le champ revient à la recherche automatique. L'icône est
               commune à toutes les URL du domaine.
             </dd>
             <dt>Mettre en pause</dt>
@@ -629,7 +629,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             <dt>Connexion</dt>
             <dd>
               Mot de passe seul. Au bout de 5 erreurs, la connexion est bloquée un quart d'heure. La session dure 8 heures
-              et se ferme avec « Se déconnecter » ; changer <code>ADMIN_PASSWORD</code> ou <code>API_KEY</code> ferme toutes
+              et se ferme avec « Se déconnecter ». Changer <code>ADMIN_PASSWORD</code> ou <code>API_KEY</code> ferme toutes
               les sessions ouvertes. Sans <code>ADMIN_PATH</code> ou avec un mot de passe trop court, l'espace
               d'administration reste fermé.
             </dd>
@@ -684,7 +684,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
               retirer un abonné, envoyer un mail de test, changer un réglage) et lire les données privées (abonnés, état de
               l'envoi des mails, statistiques de l'administration) demandent la clé d'API (<code>API_KEY</code> du fichier
               <code>.env</code>) dans l'en-tête <code>X-API-Key</code>. L'abonnement aux alertes par mail reste ouvert : il est
-              confirmé par le lien du mail. Une clé fausse reçoit une erreur 401 ; après 10 erreurs en 15 minutes, 429.
+              confirmé par le lien du mail. Une clé fausse reçoit une erreur 401. Après 10 erreurs en 15 minutes, 429.
             </dd>
             <dt>Format</dt>
             <dd>
@@ -710,7 +710,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
           </div>
           <p class="after">
             « Hier » et « semaine » se calculent dans un fuseau horaire : ajoute <code>tz=Europe/Paris</code>
-            (nom IANA ; UTC par défaut). Sans cela, « hier » va de minuit à minuit UTC, soit 1 h ou 2 h de
+            (nom IANA, UTC par défaut). Sans cela, « hier » va de minuit à minuit UTC, soit 1 h ou 2 h de
             décalage avec l'heure française. Les bornes sont <code>from</code> incluse et <code>to</code> exclue.
           </p>
           <p class="after">
@@ -763,7 +763,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             </table>
           </div>
           <p class="after">
-            Seuls ces appels d'écriture sont acceptés à cette adresse ; les autres reçoivent une erreur 405. Sans clé,
+            Seuls ces appels d'écriture sont acceptés à cette adresse. Les autres reçoivent une erreur 405. Sans clé,
             un appel qui en demande une reçoit une erreur 401. Exemple, avec curl :
           </p>
           <pre class="inline-code" tabindex="0"><code>curl -X POST "{{ origin }}/api/monitors" \
@@ -803,11 +803,11 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             <code>DNS_SERVER</code> (fichier <code>.env</code>). Il vaut pour le checker comme pour le bouton « Tester » :
           </p>
           <ul>
-            <li><code>cloudflare</code> (1.1.1.1, par défaut) ou <code>google</code> (8.8.8.8) : DNS publics ;</li>
+            <li><code>cloudflare</code> (1.1.1.1, par défaut) ou <code>google</code> (8.8.8.8) : DNS publics.</li>
             <li>
               <code>systeme</code> : le DNS de la machine. C'est le choix à faire en entreprise : seul lui connaît les noms
               internes (<code>intranet.entreprise.local</code>…). En conteneur, il apparaît sous l'adresse
-              <code>127.0.0.11</code>, le résolveur de Docker, qui relaie vers celui de la machine ;
+              <code>127.0.0.11</code>, le résolveur de Docker, qui relaie vers celui de la machine.
             </li>
             <li>l'adresse IP d'un serveur DNS, avec ou sans port : <code>10.0.0.53</code>, <code>10.0.0.53:5353</code>.</li>
           </ul>

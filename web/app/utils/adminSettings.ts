@@ -84,7 +84,7 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Configuration', text: 'Le serveur d\'envoi se règle dans le fichier .env (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM). Le mot de passe n\'est jamais affiché ni stocké dans l\'interface.' },
     { term: 'Mail de test', text: 'Envoie un vrai mail avec la configuration actuelle : c\'est la façon de vérifier que les alertes partiront.' },
     { term: 'Adresse du site', text: 'PUBLIC_URL sert aux liens des mails (confirmation, désabonnement). Sans elle, l\'abonnement n\'est pas proposé aux visiteurs.' },
-    { term: 'Fuseau horaire', text: 'Celui des heures écrites dans les mails ; il vient de la variable MAIL_TZ (Europe/Paris par défaut).' },
+    { term: 'Fuseau horaire', text: 'Celui des heures écrites dans les mails. Il vient de la variable MAIL_TZ (Europe/Paris par défaut).' },
   ],
   abonnes: [
     { term: 'Abonnement', text: 'Un visiteur s\'abonne aux pannes d\'un ou de plusieurs domaines, ou de tous. Il reçoit un mail de confirmation : sans clic sur le lien, il n\'est pas alerté.' },

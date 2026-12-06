@@ -19,8 +19,8 @@ const VUES = [
             <span>ntwrkperf</span>
           </NuxtLink>
           <p class="desc">
-            Surveillance HTTP, phase par phase : DNS, connexion, TLS, attente du serveur et téléchargement. Pour savoir
-            où un site perd son temps, et à quelle étape il bloque quand il ne répond plus.
+            Surveillance HTTP, phase par phase : DNS, connexion, TLS, attente du serveur et téléchargement. Identifiez
+            précisément l'origine des ralentissements et des erreurs de connexion.
           </p>
           <a :href="`mailto:${LEGAL.email}`" class="mail">{{ LEGAL.email }}</a>
         </div>
@@ -55,7 +55,7 @@ const VUES = [
       </div>
 
       <div class="bottom">
-        <p>© {{ year }} ntwrkperf · {{ LEGAL.publisher }}. Tous droits réservés sur le contenu du site ; le logiciel est libre (licence MIT).</p>
+        <p>© {{ year }} ntwrkperf. Tous droits réservés sur le contenu du site - le logiciel est libre (licence MIT).</p>
         <p>Fait avec <span class="heart">♥</span> par <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a></p>
       </div>
     </div>
