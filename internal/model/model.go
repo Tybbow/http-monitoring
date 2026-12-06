@@ -18,11 +18,30 @@ type Monitor struct {
 	Body            string            `json:"body"`
 	IntervalSeconds int               `json:"interval_seconds"`
 	TimeoutSeconds  int               `json:"timeout_seconds"`
-	ExpectedStatus  int               `json:"expected_status"`
+	ExpectedStatus  StatusSpec        `json:"expected_status"`
 	ExpectedBody    string            `json:"expected_body"`
 	MaxBodyBytes    int64             `json:"max_body_bytes"`
 	FollowRedirects bool              `json:"follow_redirects"`
 	Enabled         bool              `json:"enabled"`
+	// Requête : type du corps (json, form, text ; vide = aucun Content-Type ajouté), en-têtes d'un navigateur envoyés
+	// par défaut, IP imposée (comme curl --resolve : l'URL garde son nom pour le Host et le SNI), IPv4 ou IPv6 imposé,
+	// certificat non vérifié, identifiant (voir Credential).
+	BodyType       string `json:"body_type"`
+	BrowserHeaders bool   `json:"browser_headers"`
+	TargetIP       string `json:"target_ip"`
+	IPVersion      string `json:"ip_version"` // "", "4" ou "6"
+	InsecureTLS    bool   `json:"insecure_tls"`
+	CredentialID   *int64 `json:"credential_id"`
+	// Vérifications de la réponse, en plus du code et du texte attendus.
+	BodyNotContains string `json:"body_not_contains"` // ne doit pas apparaître dans le corps
+	BodyRegex       string `json:"body_regex"`        // expression régulière à retrouver dans le corps
+	JSONChecks      string `json:"json_checks"`       // une condition JSONPath par ligne : $.status == "ok"
+	ExpectedHeaders string `json:"expected_headers"`  // un en-tête de réponse par ligne : « Nom » ou « Nom: valeur »
+
+	// Identifiant résolu et déchiffré par le checker ou l'API juste avant la requête ; jamais sérialisé.
+	Auth    *Auth  `json:"-"`
+	AuthErr string `json:"-"` // identifiant illisible (clé SECRETS_KEY absente ou changée) : la requête n'est pas envoyée
+
 	// Page d'accueil du domaine : la disponibilité du site est celle de cette page. Une seule par domaine.
 	IsHome bool `json:"is_home"`
 

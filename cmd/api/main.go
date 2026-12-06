@@ -18,6 +18,7 @@ import (
 	"monitoring/internal/httpapi"
 	"monitoring/internal/mail"
 	"monitoring/internal/probe"
+	"monitoring/internal/secrets"
 )
 
 func main() {
@@ -57,9 +58,17 @@ func main() {
 	}
 	defer conn.Close()
 
+	box, err := secrets.New(os.Getenv("SECRETS_KEY"))
+	if err != nil {
+		slog.Error("configuration", "err", err)
+		os.Exit(1)
+	}
+	store := db.NewStore(conn)
+	store.Secrets = box
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           httpapi.New(db.NewStore(conn), apiKey, *cors, mailCfg).Handler(),
+		Handler:           httpapi.New(store, apiKey, *cors, mailCfg).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      90 * time.Second, // > durée max d'un /api/probe
 	}

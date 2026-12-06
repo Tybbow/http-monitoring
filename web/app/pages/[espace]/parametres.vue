@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Paramètres du site. Pour l'instant : ce que voient les visiteurs à l'accueil (présentation ou liste des domaines).
-// D'autres réglages viendront s'ajouter ici.
+// Paramètres : ce que voient les visiteurs à l'accueil (présentation ou liste des domaines) et les identifiants
+// d'authentification des URL.
 import type { SiteInfo } from '~/utils/types'
 
 const L = adminLabels.settings
@@ -69,6 +69,7 @@ const OPTIONS = [
         <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? L.saving : L.save }}</button>
       </div>
     </form>
+    <AdminCredentials class="block" />
   </div>
 </template>
 

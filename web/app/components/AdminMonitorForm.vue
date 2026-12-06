@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Formulaire d'une URL surveillée, pour l'ajout et pour la modification (reprend les champs de l'ancienne page d'ajout).
-// À la modification, l'adresse, la méthode et le code attendu restent ceux de l'URL : l'historique mesuré va avec eux.
-import type { Check, Monitor } from '~/utils/types'
+// À la modification, l'adresse, la méthode et les codes attendus restent ceux de l'URL : l'historique mesuré va avec eux.
+import type { Check, Credential, Monitor } from '~/utils/types'
+import type { HeaderRow } from '~/components/HeadersEditor.vue'
 
 const props = defineProps<{ monitor?: Monitor }>()
 const emit = defineEmits<{ saved: [Monitor] }>()
@@ -11,7 +12,7 @@ const { api } = useAdmin()
 const editing = computed(() => !!props.monitor)
 const m = props.monitor
 
-const METHODS = ['GET', 'POST']
+const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH']
 
 const form = reactive({
   url: m?.url ?? (typeof route.query.url === 'string' ? route.query.url : ''),
@@ -21,12 +22,43 @@ const form = reactive({
   method: m?.method ?? 'GET',
   interval_seconds: m?.interval_seconds ?? 300,
   timeout_seconds: m?.timeout_seconds ?? 10,
-  expected_status: (m?.expected_status || '') as string | number,
+  expected_status: m?.expected_status ?? '',
   expected_body: m?.expected_body ?? '',
+  body_not_contains: m?.body_not_contains ?? '',
+  body_regex: m?.body_regex ?? '',
+  json_checks: m?.json_checks ?? '',
+  expected_headers: m?.expected_headers ?? '',
+  // Requête
+  headers: Object.entries(m?.headers ?? {}).map(([name, value]): HeaderRow => ({ name, value })),
+  browser_headers: m?.browser_headers ?? true,
+  body: m?.body ?? '',
+  body_type: m?.body_type ?? '',
+  target_ip: m?.target_ip ?? '',
+  ip_version: m?.ip_version ?? '',
+  insecure_tls: m?.insecure_tls ?? false,
+  credential_id: m?.credential_id ?? null as number | null,
   // Décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie.
   follow_redirects: m?.follow_redirects ?? false,
   is_home: m?.is_home ?? false,
   alert: alertFormFrom(m),
+})
+
+const headersMap = () => Object.fromEntries(form.headers.filter(h => h.name.trim()).map(h => [h.name.trim(), h.value]))
+// Réglages de la requête et vérifications de la réponse, communs à l'ajout et à la modification.
+const requestPayload = () => ({
+  headers: headersMap(),
+  browser_headers: form.browser_headers,
+  body: hasBody.value ? form.body : '',
+  body_type: hasBody.value ? form.body_type : '',
+  target_ip: form.target_ip.trim(),
+  ip_version: form.ip_version,
+  insecure_tls: form.insecure_tls,
+  credential_id: form.credential_id,
+  expected_body: form.expected_body,
+  body_not_contains: form.body_not_contains,
+  body_regex: form.body_regex.trim(),
+  json_checks: form.json_checks.trim(),
+  expected_headers: form.expected_headers.trim(),
 })
 
 const createPayload = () => ({
@@ -36,15 +68,15 @@ const createPayload = () => ({
   method: form.method,
   interval_seconds: Number(form.interval_seconds),
   timeout_seconds: Number(form.timeout_seconds),
-  expected_status: form.expected_status === '' ? 0 : Number(form.expected_status),
-  expected_body: form.expected_body,
+  expected_status: form.expected_status.trim(),
   follow_redirects: form.follow_redirects,
   is_home: form.is_home,
+  ...requestPayload(),
   ...alertPayload(form.alert),
 })
 const editPayload = () => ({
   ...alertPayload(form.alert),
-  expected_body: form.expected_body,
+  ...requestPayload(),
   follow_redirects: form.follow_redirects,
   is_home: form.is_home,
   interval_seconds: Number(form.interval_seconds),
@@ -68,11 +100,22 @@ const urlError = computed(() => {
   }
 })
 
+// Un corps ne s'envoie qu'avec POST, PUT et PATCH.
+const hasBody = computed(() => ['POST', 'PUT', 'PATCH'].includes(form.method))
+
+// Identifiants enregistrés, à choisir dans la liste. Une liste qui ne se charge pas (clé absente…) laisse « Aucun ».
+const credentials = ref<Credential[]>([])
+onMounted(async () => {
+  try { credentials.value = await api<Credential[]>('credentials') } catch { /* liste vide */ }
+})
+
 // Réglages avancés repliés : le résumé dit ce qui s'appliquera si on ne les ouvre pas.
 const advanced = ref(false)
 const advancedSummary = computed(() => {
   const bits = [form.method, `délai ${form.timeout_seconds} s`, form.expected_status ? `code ${form.expected_status}` : 'code 2xx ou 3xx']
-  if (form.expected_body.trim()) bits.push('texte attendu')
+  if (form.expected_body.trim() || form.body_not_contains.trim() || form.body_regex.trim() || form.json_checks.trim() || form.expected_headers.trim()) bits.push('vérifications de la réponse')
+  if (form.target_ip.trim()) bits.push(`IP ${form.target_ip.trim()}`)
+  if (form.credential_id) bits.push('identifiant')
   if (form.follow_redirects) bits.push('redirections suivies')
   bits.push(form.alert.alert_enabled ? `incident après ${form.alert.failure_threshold} échecs de suite` : 'alertes désactivées')
   return bits.join(', ')
@@ -161,9 +204,8 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         </label>
         <label class="field">
           <span>{{ L.frequency }}</span>
-          <select v-model.number="form.interval_seconds" class="input">
-            <option v-for="i in intervalChoices(m?.interval_seconds)" :key="i.value" :value="i.value">{{ i.label }}</option>
-          </select>
+          <input v-model.number="form.interval_seconds" type="number" min="5" max="86400" step="1" inputmode="numeric" class="input" required>
+          <span class="help">{{ L.frequencyHelp }}</span>
         </label>
       </section>
 
@@ -185,17 +227,92 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
               <span>{{ L.timeout }}</span>
               <input v-model="form.timeout_seconds" type="number" min="1" max="300" class="input" required>
             </label>
+
+            <div class="field wide">
+              <span>{{ L.headers }}</span>
+              <HeadersEditor v-model="form.headers" />
+              <label class="check sub">
+                <input v-model="form.browser_headers" type="checkbox">
+                <span>{{ L.browserHeaders }}<span class="help">{{ L.browserHeadersHelp }}</span></span>
+              </label>
+            </div>
+
+            <template v-if="hasBody">
+              <label class="field">
+                <span>{{ L.bodyType }}</span>
+                <select v-model="form.body_type" class="input">
+                  <option value="">{{ L.bodyNone }}</option>
+                  <option v-for="(label, k) in L.bodyTypes" :key="k" :value="k">{{ label }}</option>
+                </select>
+              </label>
+              <label class="field wide">
+                <span>{{ L.body }}</span>
+                <textarea v-model="form.body" class="input mono" rows="5" spellcheck="false" autocomplete="off" />
+                <span class="help">{{ L.bodyHelp }}</span>
+              </label>
+            </template>
+
+            <label class="field wide">
+              <span>{{ L.credential }}</span>
+              <select v-model="form.credential_id" class="input">
+                <option :value="null">{{ L.credentialNone }}</option>
+                <option v-for="c in credentials" :key="c.id" :value="c.id">{{ c.name }} ({{ adminLabels.credentials.kindShort[c.kind] }})</option>
+              </select>
+              <span class="help">{{ L.credentialHelp }}</span>
+            </label>
+          </section>
+
+          <section class="grp">
+            <h2 class="section-title wide">{{ L.connection }}</h2>
+            <label class="field">
+              <span>{{ L.targetIp }}</span>
+              <input v-model="form.target_ip" type="text" class="input mono" :placeholder="L.targetIpPlaceholder" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field">
+              <span>{{ L.ipVersion }}</span>
+              <select v-model="form.ip_version" class="input">
+                <option value="">{{ L.ipAuto }}</option>
+                <option value="4">IPv4</option>
+                <option value="6">IPv6</option>
+              </select>
+            </label>
+            <p class="help wide">{{ L.targetIpHelp }}</p>
+            <label class="check wide home">
+              <input v-model="form.insecure_tls" type="checkbox">
+              <span>{{ L.insecureTls }}<span class="help">{{ L.insecureTlsHelp }}</span></span>
+            </label>
           </section>
 
           <section class="grp">
             <h2 class="section-title wide">{{ L.expected }}</h2>
             <label v-if="!editing" class="field">
               <span>{{ L.status }}</span>
-              <input v-model="form.expected_status" type="number" min="100" max="599" class="input" :placeholder="L.statusPlaceholder">
+              <input v-model="form.expected_status" type="text" class="input" :placeholder="L.statusPlaceholder" autocomplete="off" spellcheck="false">
             </label>
+            <p v-if="!editing" class="help wide">{{ L.statusHelp }}</p>
             <label class="field wide">
               <span>{{ L.text }}</span>
               <input v-model="form.expected_body" type="text" class="input" :placeholder="L.textPlaceholder">
+            </label>
+            <label class="field wide">
+              <span>{{ L.notText }}</span>
+              <input v-model="form.body_not_contains" type="text" class="input" :placeholder="L.textPlaceholder">
+              <span class="help">{{ L.notTextHelp }}</span>
+            </label>
+            <label class="field wide">
+              <span>{{ L.regex }}</span>
+              <input v-model="form.body_regex" type="text" class="input mono" :placeholder="L.textPlaceholder" autocomplete="off" spellcheck="false">
+              <span class="help">{{ L.regexHelp }}</span>
+            </label>
+            <label class="field wide">
+              <span>{{ L.jsonChecks }}</span>
+              <textarea v-model="form.json_checks" class="input mono" rows="3" spellcheck="false" autocomplete="off" />
+              <span class="help">{{ L.jsonChecksHelp }}</span>
+            </label>
+            <label class="field wide">
+              <span>{{ L.respHeaders }}</span>
+              <textarea v-model="form.expected_headers" class="input mono" rows="2" spellcheck="false" autocomplete="off" />
+              <span class="help">{{ L.respHeadersHelp }}</span>
             </label>
             <label class="check wide">
               <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
@@ -215,7 +332,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         <button type="submit" class="btn primary" :disabled="saving">
           {{ editing ? (saving ? L.saving : L.save) : (saving ? L.adding : L.add) }}
         </button>
-        <button v-if="!editing" type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? L.testing : L.test }}</button>
+        <button type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? L.testing : L.test }}</button>
       </div>
     </form>
 
@@ -246,6 +363,12 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
 .fixed { margin: 0; padding: 9px 12px; color: var(--ink); background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); overflow-wrap: anywhere; font-size: var(--step-0); }
 .check { display: flex; align-items: center; gap: 8px; }
+.check.sub { align-items: flex-start; margin-top: 8px; }
+.check.sub input { margin-top: 4px; }
+.help { display: block; margin: 0; font-size: var(--step--1); color: var(--ink-2); max-width: 70ch; }
+.grp > p.help { margin-top: -8px; }
+.mono { font-family: var(--font-mono); font-size: var(--step--1); }
+textarea.input { resize: vertical; min-height: 4.5em; }
 .home { align-items: flex-start; }
 .home input { margin-top: 4px; }
 .home .help { display: block; margin-top: 2px; font-size: var(--step--1); color: var(--ink-2); max-width: 70ch; }

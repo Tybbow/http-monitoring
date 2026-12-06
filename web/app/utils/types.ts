@@ -30,11 +30,23 @@ export interface Monitor {
   headers: Record<string, string>
   interval_seconds: number
   timeout_seconds: number
-  expected_status: number
+  expected_status: string // codes acceptés : '' (2xx ou 3xx), '503', '200,204', '2xx', '200-299'
   expected_body: string
   max_body_bytes: number
   follow_redirects: boolean
   enabled: boolean
+  // Requête et vérifications : visibles seulement dans l'administration (le site public ne les reçoit pas).
+  body?: string
+  body_type?: '' | 'json' | 'form' | 'text'
+  browser_headers?: boolean
+  target_ip?: string
+  ip_version?: '' | '4' | '6'
+  insecure_tls?: boolean
+  credential_id?: number | null
+  body_not_contains?: string
+  body_regex?: string
+  json_checks?: string
+  expected_headers?: string
   is_home: boolean // page d'accueil du domaine : sa disponibilité est celle du site (une seule par domaine)
   icon_url: string // icône du domaine : adresse de l'image ('' = aucune) ; en entrée, vide = recherche automatique
   icon_manual: boolean // saisie à la main : jamais remplacée par la recherche automatique
@@ -183,4 +195,16 @@ export interface AdminStats {
   database_bytes: number
   last_check_at: string | null
   fastest_interval_seconds: number | null // fréquence la plus rapide des URL actives
+}
+
+/** Identifiant (Basic, Bearer, en-tête) réutilisable par plusieurs URL ; la valeur secrète n'est jamais renvoyée. */
+export interface Credential {
+  id: number
+  name: string
+  kind: 'basic' | 'bearer' | 'header'
+  header_name: string
+  username: string
+  used_by: number
+  created_at: string
+  updated_at: string
 }

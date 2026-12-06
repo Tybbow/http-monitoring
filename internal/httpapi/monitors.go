@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,12 +19,14 @@ import (
 func defaultMonitor() model.Monitor {
 	return model.Monitor{
 		Method: "GET", IntervalSeconds: 300, TimeoutSeconds: 10, MaxBodyBytes: 10 << 20,
-		FollowRedirects: true, Enabled: true, AlertEnabled: true, FailureThreshold: 3,
+		FollowRedirects: true, Enabled: true, AlertEnabled: true, FailureThreshold: 3, BrowserHeaders: true,
 	}
 }
 
-// Une sonde synthétique ne fait que GET ou POST.
-var validMethods = map[string]bool{"GET": true, "POST": true}
+// Méthodes de lecture ou d'écriture de données de test ; pas de DELETE : une sonde ne doit rien supprimer.
+var validMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true}
+
+var validBodyTypes = map[string]bool{"": true, "json": true, "form": true, "text": true}
 
 func positive(name string, v *float64) error {
 	if v != nil && *v <= 0 {
@@ -57,19 +60,46 @@ func validateMonitor(m *model.Monitor) error {
 		return errors.New("url invalide (http:// ou https:// et un hôte requis)")
 	}
 	if !validMethods[m.Method] {
-		return errors.New("method invalide (GET ou POST)")
+		return errors.New("method invalide (GET, HEAD, POST, PUT ou PATCH)")
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		m.Name = m.URL
 	}
-	if m.IntervalSeconds < 5 {
-		return errors.New("interval_seconds doit être >= 5")
+	if m.IntervalSeconds < 5 || m.IntervalSeconds > 86400 {
+		return errors.New("interval_seconds doit être entre 5 et 86400 (un jour)")
 	}
 	if m.TimeoutSeconds < 1 || m.TimeoutSeconds > 300 {
 		return errors.New("timeout_seconds doit être entre 1 et 300")
 	}
-	if m.ExpectedStatus != 0 && (m.ExpectedStatus < 100 || m.ExpectedStatus > 599) {
-		return errors.New("expected_status doit valoir 0 (2xx/3xx) ou un code entre 100 et 599")
+	if !validBodyTypes[m.BodyType] {
+		return errors.New("body_type invalide (json, form, text ou vide)")
+	}
+	if m.BodyType == "json" && m.Body != "" && !json.Valid([]byte(m.Body)) {
+		return errors.New("le corps n'est pas du JSON valide")
+	}
+	if m.Body != "" && (m.Method == "GET" || m.Method == "HEAD") {
+		return errors.New("un corps ne s'envoie qu'avec POST, PUT ou PATCH")
+	}
+	m.TargetIP = strings.TrimSpace(m.TargetIP)
+	if m.TargetIP != "" {
+		ip := net.ParseIP(m.TargetIP)
+		if ip == nil {
+			return errors.New("target_ip doit être une adresse IP (192.0.2.10 ou 2001:db8::1)")
+		}
+		if (m.IPVersion == "4" && ip.To4() == nil) || (m.IPVersion == "6" && ip.To4() != nil) {
+			return errors.New("target_ip ne correspond pas à la version IP demandée")
+		}
+	}
+	if m.IPVersion != "" && m.IPVersion != "4" && m.IPVersion != "6" {
+		return errors.New("ip_version doit valoir 4, 6 ou rester vide")
+	}
+	for k := range m.Headers {
+		if !db.ValidHeaderName(k) {
+			return fmt.Errorf("nom d'en-tête invalide : « %s »", k)
+		}
+	}
+	if err := probe.ValidateRequest(m); err != nil {
+		return err
 	}
 	if m.MaxBodyBytes < 1 {
 		return errors.New("max_body_bytes doit être >= 1")
@@ -153,6 +183,22 @@ func (s *Server) rejectSecondHome(w http.ResponseWriter, r *http.Request, m *mod
 	return true
 }
 
+// rejectUnknownCredential répond 400 si l'identifiant choisi n'existe pas ; false = réponse envoyée.
+func (s *Server) rejectUnknownCredential(w http.ResponseWriter, r *http.Request, m *model.Monitor) bool {
+	if m.CredentialID == nil {
+		return true
+	}
+	ok, err := s.store.CredentialExists(r.Context(), *m.CredentialID)
+	if err != nil {
+		dbErr(w, err)
+		return false
+	}
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "credential_id : identifiant inconnu")
+	}
+	return ok
+}
+
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	m := defaultMonitor()
 	if !decodeBody(w, r, &m) {
@@ -163,7 +209,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) {
+	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) || !s.rejectUnknownCredential(w, r, &m) {
 		return
 	}
 	icon, ok := manualIcon(r.Context(), w, m.IconURL) // vérifiée avant de rien créer
@@ -220,7 +266,7 @@ func (s *Server) patchMonitor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) {
+	if !s.rejectDuplicate(w, r, &m) || !s.rejectSecondHome(w, r, &m) || !s.rejectUnknownCredential(w, r, &m) {
 		return
 	}
 	// Icône du domaine : champ absent = inchangée ; égal à l'adresse actuelle = inchangée ; vide = recherche automatique
@@ -299,7 +345,48 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "timeout_seconds limité à 60 pour un test")
 		return
 	}
+	s.store.ResolveAuth(r.Context(), &m)
 	writeJSON(w, http.StatusOK, probe.Run(r.Context(), m))
+}
+
+// pollGap : écart minimal entre deux « Interroger maintenant » de la même URL.
+const pollGap = 10 * time.Second
+
+// pollNow mesure l'URL tout de suite et enregistre la mesure comme une mesure normale. L'ouverture ou la fermeture
+// d'un incident reste décidée par le checker, à partir des mesures enregistrées.
+func (s *Server) pollNow(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	m, err := s.store.GetMonitor(r.Context(), id)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	s.pollMu.Lock()
+	if wait := pollGap - time.Since(s.lastPoll[id]); wait > 0 {
+		s.pollMu.Unlock()
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("Une mesure vient d'être faite : réessayez dans %d s.", int(wait.Seconds())+1))
+		return
+	}
+	if s.lastPoll == nil {
+		s.lastPoll = map[int64]time.Time{}
+	}
+	s.lastPoll[id] = time.Now()
+	s.pollMu.Unlock()
+
+	s.store.ResolveAuth(r.Context(), &m)
+	c := probe.Run(r.Context(), m)
+	if r.Context().Err() != nil { // navigateur parti : résultat à ne pas enregistrer
+		return
+	}
+	if err := s.store.InsertCheck(r.Context(), &c); err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }
 
 // ---------- checks & stats ----------

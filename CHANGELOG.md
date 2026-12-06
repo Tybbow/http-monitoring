@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0 (6 décembre 2026)
+
+À lire avant de mettre à jour : le code attendu (`expected_status`) devient un texte dans l'API (`"200,204"`, `"2xx"`, `"200-299"`, vide pour tout 2xx ou 3xx) ; un nombre est encore accepté en entrée, mais la réponse renvoie du texte. Nouvelle variable facultative `SECRETS_KEY` (voir plus bas).
+
+- Fréquence libre : un champ en secondes (5 au minimum, un jour au plus) à la place de la liste de choix.
+- « Interroger maintenant » (page de modification d'une URL, `POST /api/monitors/{id}/poll`) : mesure tout de suite, enregistre la mesure comme une mesure normale, une fois toutes les 10 secondes au plus par URL.
+- IP à contacter, version IP : la connexion part vers l'adresse imposée (comme `curl --resolve`) ; l'URL garde son nom pour l'en-tête `Host` et le certificat. Seul l'hôte de l'URL est redirigé (une redirection vers un autre site se résout normalement) et le proxy du système est ignoré. IPv4 ou IPv6 peuvent aussi être imposés sans fixer d'adresse.
+- En-têtes : éditeur dans le formulaire (ajouter, modifier, retirer). Les en-têtes d'un navigateur envoyés par défaut se désactivent ; un en-tête saisi remplace celui du même nom ; `Host` change l'en-tête `Host`.
+- Corps de requête pour `POST`, `PUT`, `PATCH` (méthodes `HEAD`, `PUT` et `PATCH` ajoutées) : JSON (vérifié à l'enregistrement), formulaire ou texte brut, avec le `Content-Type` correspondant.
+- Identifiants (Paramètres) : Basic, Bearer ou en-tête personnalisé, créés une fois et choisis dans chaque URL. Valeur chiffrée dans la base (AES-256-GCM, clé `SECRETS_KEY` du `.env`), jamais renvoyée par l'API ; modifier un identifiant relance les URL qui l'utilisent ; en supprimer un encore utilisé est refusé. Sans `SECRETS_KEY` valide, la requête d'une URL qui en dépend ne part pas (l'erreur le dit) plutôt que de partir sans authentification.
+- Certificat : case « Ignorer les erreurs de certificat » (serveur interne en certificat auto-signé).
+- Vérifications de la réponse : codes attendus en liste, classe ou plage, texte absent, expression régulière, conditions JSON (`$.status == "ok"`, `$.db.latency < 200`, `$.items[0].up == true`) et en-têtes de réponse attendus. Les messages d'erreur ne citent jamais la valeur reçue (ils s'affichent sur les pages publiques).
+- Le site public ne reçoit plus que le nom, l'adresse, la méthode, la fréquence et les vérifications simples d'une URL : en-têtes, corps, IP imposée, identifiant et vérifications avancées restent dans l'administration.
+
 ## 1.5.0 (3 décembre 2026)
 
 À lire avant de mettre à jour : `API_KEY`, `ADMIN_PATH` et `ADMIN_PASSWORD` sont obligatoires dans le `.env` et vides dans `.env.example` (Docker Compose refuse de démarrer tant que vous n'avez pas choisi des valeurs ; `API_KEY=changez-moi` n'est plus un exemple utilisable, la clé protégeant désormais les écritures), l'API n'écoute plus que sur la machine par défaut (`API_HOST`), et les scripts qui écrivent par le port de l'interface (ajouter, modifier, supprimer une URL…) doivent envoyer la clé d'API dans l'en-tête `X-API-Key`.

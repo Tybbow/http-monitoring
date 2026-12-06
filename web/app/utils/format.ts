@@ -117,16 +117,6 @@ export function plural(n: number, one: string, many: string): string {
   return `${n} ${n > 1 ? many : one}`
 }
 
-const INTERVALS = [
-  { value: 60, label: '1 minute' }, { value: 300, label: '5 minutes' }, { value: 900, label: '15 minutes' },
-  { value: 1800, label: '30 minutes' }, { value: 3600, label: '1 heure' },
-]
-/** Fréquences proposées ; une valeur posée par l'API (au moins 5 s) hors de la liste est ajoutée pour ne pas être perdue. */
-export function intervalChoices(current?: number) {
-  if (!current || INTERVALS.some(i => i.value === current)) return INTERVALS
-  return [...INTERVALS, { value: current, label: `${current} s` }].sort((a, b) => a.value - b.value)
-}
-
 /** Largeur de l'infobulle d'un domaine (Ruche, Favicons), connue d'avance pour la garder dans le cadre. */
 export const TIP_WIDTH = 250
 

@@ -90,6 +90,13 @@ func (s *Scheduler) sync(ctx context.Context) {
 }
 
 func (s *Scheduler) start(parent context.Context, m model.Monitor) {
+	// L'identifiant est lu une fois, au démarrage du job : le modifier relance les URL concernées (updated_at).
+	rctx, rcancel := context.WithTimeout(parent, 5*time.Second)
+	s.store.ResolveAuth(rctx, &m)
+	rcancel()
+	if m.AuthErr != "" {
+		slog.Error("identifiant illisible", "monitor", m.Name, "err", m.AuthErr)
+	}
 	ctx, cancel := context.WithCancel(parent)
 	s.running[m.ID] = &job{monitor: m, cancel: cancel}
 	s.wg.Add(1)

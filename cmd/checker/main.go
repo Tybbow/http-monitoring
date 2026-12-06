@@ -19,6 +19,7 @@ import (
 	"monitoring/internal/mail"
 	"monitoring/internal/model"
 	"monitoring/internal/probe"
+	"monitoring/internal/secrets"
 )
 
 func main() {
@@ -62,7 +63,12 @@ func main() {
 	}
 
 	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSServer, "système"))
+	box, err := secrets.New(os.Getenv("SECRETS_KEY"))
+	if err != nil {
+		fatal(err)
+	}
 	store := db.NewStore(conn)
+	store.Secrets = box
 	icons, notices := make(chan struct{}), make(chan struct{})
 	go func() { iconLoop(ctx, store); close(icons) }()
 	go func() { notifyLoop(ctx, store, mailCfg); close(notices) }()
@@ -75,7 +81,7 @@ func main() {
 func runOnce(ctx context.Context, url string) {
 	m := model.Monitor{
 		Name: url, URL: url, Method: "GET",
-		IntervalSeconds: 60, TimeoutSeconds: 10, FollowRedirects: true,
+		IntervalSeconds: 60, TimeoutSeconds: 10, FollowRedirects: true, BrowserHeaders: true,
 	}
 	c := probe.Run(ctx, m)
 	fmt.Printf("URL        %s\n%s", url, c.Report())

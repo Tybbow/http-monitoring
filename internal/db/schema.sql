@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS monitors (
     body             TEXT    NOT NULL DEFAULT '',
     interval_seconds INTEGER NOT NULL DEFAULT 300 CHECK (interval_seconds >= 5),
     timeout_seconds  INTEGER NOT NULL DEFAULT 10 CHECK (timeout_seconds > 0),
-    expected_status  INTEGER NOT NULL DEFAULT 0,      -- 0 = tout 2xx/3xx accepté
+    expected_status  TEXT    NOT NULL DEFAULT '',     -- codes acceptés : 200,204 / 2xx / 200-299 ('' = tout 2xx/3xx)
     expected_body    TEXT    NOT NULL DEFAULT '',     -- texte à retrouver dans la réponse ('' = pas de test)
     max_body_bytes   BIGINT  NOT NULL DEFAULT 10485760,
     follow_redirects BOOLEAN NOT NULL DEFAULT true,
@@ -120,6 +120,19 @@ CREATE TABLE IF NOT EXISTS app_settings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Identifiants (Basic, Bearer, en-tête) réutilisables par plusieurs URL. La valeur secrète est chiffrée par l'application
+-- (AES-256-GCM, clé SECRETS_KEY) : la base seule ne la livre pas.
+CREATE TABLE IF NOT EXISTS credentials (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        TEXT        NOT NULL UNIQUE,
+    kind        TEXT        NOT NULL CHECK (kind IN ('basic', 'bearer', 'header')),
+    header_name TEXT        NOT NULL DEFAULT '',   -- kind = header
+    username    TEXT        NOT NULL DEFAULT '',   -- kind = basic
+    secret      BYTEA       NOT NULL,              -- mot de passe, jeton ou valeur de l'en-tête, chiffré
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Page d'accueil d'un domaine : la page dont la disponibilité représente celle du site. Une seule par domaine.
 -- À la création de la colonne (une fois), les pages déjà nommées « Accueil » sont reprises ; à défaut, la page à la
 -- racine du site. Le verrou évite que l'API et le checker, démarrés ensemble, fassent ce travail deux fois.
@@ -136,6 +149,31 @@ BEGIN
     END IF;
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_monitors_one_home ON monitors(domain_id) WHERE is_home;
+
+-- Réglages de la requête et vérifications de la réponse (version 1.6).
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS body_type         TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS browser_headers   BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS target_ip         TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS ip_version        TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS insecure_tls      BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS credential_id     BIGINT  REFERENCES credentials(id) ON DELETE RESTRICT;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS body_not_contains TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS body_regex        TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS json_checks       TEXT    NOT NULL DEFAULT '';
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS expected_headers  TEXT    NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_monitors_credential ON monitors(credential_id) WHERE credential_id IS NOT NULL;
+
+-- Le code attendu devient une liste (200,204 ou 2xx) : l'ancien nombre est repris tel quel, 0 devient vide.
+DO $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(7305002);
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'monitors' AND column_name = 'expected_status' AND data_type = 'integer') THEN
+        ALTER TABLE monitors ALTER COLUMN expected_status DROP DEFAULT;
+        ALTER TABLE monitors ALTER COLUMN expected_status TYPE TEXT USING CASE WHEN expected_status = 0 THEN '' ELSE expected_status::text END;
+        ALTER TABLE monitors ALTER COLUMN expected_status SET DEFAULT '';
+    END IF;
+END $$;
 
 -- Mise à niveau d'une base créée avec une version précédente du schéma.
 ALTER TABLE monitors ALTER COLUMN interval_seconds SET DEFAULT 300;

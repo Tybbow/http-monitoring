@@ -14,7 +14,7 @@ import (
 )
 
 func monitor(url string) model.Monitor {
-	return model.Monitor{URL: url, Method: "GET", TimeoutSeconds: 5, FollowRedirects: true}
+	return model.Monitor{URL: url, Method: "GET", TimeoutSeconds: 5, FollowRedirects: true, BrowserHeaders: true}
 }
 
 func TestRunMeasuresDownload(t *testing.T) {
@@ -80,7 +80,7 @@ func TestRunUnexpectedStatus(t *testing.T) {
 		t.Fatalf("attendu échec 503, got %+v", c)
 	}
 	m := monitor(srv.URL)
-	m.ExpectedStatus = 503
+	m.ExpectedStatus = "503"
 	if c := Run(context.Background(), m); !c.Success {
 		t.Fatalf("503 attendu devrait réussir: %+v", c)
 	}

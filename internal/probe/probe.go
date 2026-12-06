@@ -2,11 +2,9 @@
 package probe
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -46,6 +44,11 @@ var browserHeaders = map[string]string{
 // BrowserHeaders retourne une copie des en-têtes d'un navigateur envoyés par défaut ; la recherche des icônes s'en sert
 // aussi : un site qui refuse (403) les requêtes sans eux refuserait aussi son icône.
 func BrowserHeaders() map[string]string { return maps.Clone(browserHeaders) }
+
+// bodyContentType : Content-Type ajouté selon le type du corps, sauf si l'URL en définit un.
+var bodyContentType = map[string]string{
+	"json": "application/json", "form": "application/x-www-form-urlencoded", "text": "text/plain; charset=utf-8",
+}
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
@@ -157,11 +160,34 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		chk.Error = err.Error()
 		return chk
 	}
-	for k, v := range browserHeaders {
-		req.Header.Set(k, v)
+	if m.BrowserHeaders {
+		for k, v := range browserHeaders {
+			req.Header.Set(k, v)
+		}
 	}
 	for k, v := range m.Headers {
+		if strings.EqualFold(k, "Host") { // Go lit le Host dans la requête, pas dans les en-têtes
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
+	}
+	if ct := bodyContentType[m.BodyType]; ct != "" && m.Body != "" && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", ct)
+	}
+	if m.AuthErr != "" { // identifiant illisible : on n'envoie rien plutôt que d'envoyer sans authentification
+		chk.Error = m.AuthErr
+		return chk
+	}
+	if a := m.Auth; a != nil {
+		switch a.Kind {
+		case "basic":
+			req.SetBasicAuth(a.Username, a.Secret)
+		case "bearer":
+			req.Header.Set("Authorization", "Bearer "+a.Secret)
+		case "header":
+			req.Header.Set(a.HeaderName, a.Secret)
+		}
 	}
 
 	// Résolveur Go : sa fonction Dial reçoit l'adresse du serveur DNS réellement interrogé.
@@ -182,11 +208,30 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, Resolver: resolver}
 
+	// IP imposée : la connexion part vers cette adresse, mais l'URL garde son nom (Host et SNI), comme curl --resolve.
+	// Seul l'hôte de l'URL est redirigé : une redirection vers un autre site se résout normalement.
+	urlHost := strings.ToLower(req.URL.Hostname())
+	network := map[string]string{"4": "tcp4", "6": "tcp6"}[m.IPVersion]
+	dial := func(ctx context.Context, nw, addr string) (net.Conn, error) {
+		if network != "" {
+			nw = network
+		}
+		if host, port, err := net.SplitHostPort(addr); err == nil && m.TargetIP != "" && strings.ToLower(host) == urlHost {
+			addr = net.JoinHostPort(m.TargetIP, port)
+		}
+		return dialer.DialContext(ctx, nw, addr)
+	}
+	proxy := http.ProxyFromEnvironment
+	if m.TargetIP != "" {
+		proxy = nil // l'IP imposée est celle du serveur, pas celle d'un proxy
+	}
+
 	client := &http.Client{
 		// Pas de keep-alive : chaque check mesure une connexion complète (DNS+TCP+TLS).
 		Transport: &http.Transport{
-			Proxy:             http.ProxyFromEnvironment,
-			DialContext:       dialer.DialContext,
+			Proxy:             proxy,
+			DialContext:       dial,
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: m.InsecureTLS},
 			DisableKeepAlives: true,
 			// Un transport personnalisé désactive HTTP/2 par défaut ; les navigateurs l'utilisent, et certains sites
 			// (Instagram) répondent 429 en HTTP/1.1.
@@ -243,15 +288,20 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 		maxBody = 10 << 20
 	}
 	var (
-		n       int64
-		copyErr error
-		matched = true
+		n         int64
+		copyErr   error
+		data      []byte
+		truncated bool
 	)
-	if m.ExpectedBody != "" {
-		// Le texte n'est cherché que dans les maxBody premiers octets.
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-		n, copyErr = int64(len(data)), err
-		matched = bytes.Contains(data, []byte(m.ExpectedBody))
+	if needsBody(m) {
+		// Les vérifications ne portent que sur les maxBody premiers octets.
+		data, copyErr = io.ReadAll(io.LimitReader(resp.Body, maxBody))
+		n = int64(len(data))
+		if copyErr == nil && n == maxBody {
+			var one [1]byte
+			k, _ := resp.Body.Read(one[:])
+			truncated = k > 0
+		}
 	} else {
 		n, copyErr = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
 	}
@@ -267,28 +317,14 @@ func Run(ctx context.Context, m model.Monitor) model.Check {
 	mu.Unlock()
 	fill()
 
-	switch {
-	case copyErr != nil:
+	if copyErr != nil {
 		chk.Error = "lecture du body: " + cleanErr(copyErr)
-	case !statusOK(m.ExpectedStatus, resp.StatusCode):
-		if m.ExpectedStatus != 0 {
-			chk.Error = fmt.Sprintf("statut %d (attendu %d)", resp.StatusCode, m.ExpectedStatus)
-		} else {
-			chk.Error = fmt.Sprintf("statut %d", resp.StatusCode)
-		}
-	case !matched:
-		chk.Error = fmt.Sprintf("texte attendu introuvable dans la réponse: %q", m.ExpectedBody)
-	default:
+		return chk
+	}
+	if chk.Error = checkResponse(m, resp.StatusCode, resp.Header, data, truncated); chk.Error == "" {
 		chk.Success = true
 	}
 	return chk
-}
-
-func statusOK(expected, got int) bool {
-	if expected != 0 {
-		return got == expected
-	}
-	return got >= 200 && got < 400
 }
 
 func cleanErr(err error) string {

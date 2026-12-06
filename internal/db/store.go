@@ -10,9 +10,13 @@ import (
 	"time"
 
 	"monitoring/internal/model"
+	"monitoring/internal/secrets"
 )
 
-type Store struct{ DB *sql.DB }
+type Store struct {
+	DB      *sql.DB
+	Secrets *secrets.Box // chiffre les identifiants ; nil = SECRETS_KEY absente
+}
 
 func NewStore(d *sql.DB) *Store { return &Store{DB: d} }
 
@@ -20,7 +24,9 @@ const monitorCols = `m.id, m.domain_id, d.name, m.name, m.url, m.method, m.heade
 	m.interval_seconds, m.timeout_seconds, m.expected_status, m.expected_body, m.max_body_bytes,
 	m.follow_redirects, m.enabled, m.alert_enabled, m.failure_threshold,
 	m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms,
-	m.created_at, m.updated_at, m.is_home`
+	m.created_at, m.updated_at, m.is_home,
+	m.body_type, m.browser_headers, m.target_ip, m.ip_version, m.insecure_tls, m.credential_id,
+	m.body_not_contains, m.body_regex, m.json_checks, m.expected_headers`
 
 const monitorFrom = ` FROM monitors m JOIN domains d ON d.id = m.domain_id`
 
@@ -33,7 +39,9 @@ func scanMonitor(sc interface{ Scan(...any) error }) (model.Monitor, error) {
 		&m.IntervalSeconds, &m.TimeoutSeconds, &m.ExpectedStatus, &m.ExpectedBody, &m.MaxBodyBytes,
 		&m.FollowRedirects, &m.Enabled, &m.AlertEnabled, &m.FailureThreshold,
 		&m.MaxDNSMs, &m.MaxConnectMs, &m.MaxTLSMs, &m.MaxTTFBMs, &m.MaxDownloadMs, &m.MaxTotalMs,
-		&m.CreatedAt, &m.UpdatedAt, &m.IsHome)
+		&m.CreatedAt, &m.UpdatedAt, &m.IsHome,
+		&m.BodyType, &m.BrowserHeaders, &m.TargetIP, &m.IPVersion, &m.InsecureTLS, &m.CredentialID,
+		&m.BodyNotContains, &m.BodyRegex, &m.JSONChecks, &m.ExpectedHeaders)
 	if err != nil {
 		return m, err
 	}
@@ -177,13 +185,18 @@ func (s *Store) CreateMonitor(ctx context.Context, m *model.Monitor) error {
 	err = tx.QueryRowContext(ctx, `INSERT INTO monitors
 		(domain_id,name,url,method,headers,body,interval_seconds,timeout_seconds,expected_status,expected_body,
 		 max_body_bytes,follow_redirects,enabled,alert_enabled,failure_threshold,
-		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms,is_home)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms,is_home,
+		 body_type,browser_headers,target_ip,ip_version,insecure_tls,credential_id,
+		 body_not_contains,body_regex,json_checks,expected_headers)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
+		       $23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
 		RETURNING id, created_at, updated_at`,
 		m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds, m.TimeoutSeconds,
 		m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes, m.FollowRedirects, m.Enabled,
 		m.AlertEnabled, m.FailureThreshold,
-		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
+		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome,
+		m.BodyType, m.BrowserHeaders, m.TargetIP, m.IPVersion, m.InsecureTLS, m.CredentialID,
+		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		return err
 	}

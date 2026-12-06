@@ -1,0 +1,49 @@
+package httpapi
+
+import (
+	"strings"
+	"testing"
+
+	"monitoring/internal/model"
+)
+
+func TestValidateMonitorRequestFields(t *testing.T) {
+	ok := func() model.Monitor {
+		m := defaultMonitor()
+		m.URL = "https://exemple.fr/api"
+		return m
+	}
+	good := ok()
+	good.Method, good.Body, good.BodyType = "POST", `{"a":1}`, "json"
+	good.TargetIP, good.IPVersion = "192.0.2.10", "4"
+	good.Headers = map[string]string{"X-Test": "1", "Host": "vhost.exemple"}
+	good.ExpectedStatus, good.JSONChecks = "200,204", `$.status == "ok"`
+	if err := validateMonitor(&good); err != nil {
+		t.Fatalf("réglages valides refusés : %v", err)
+	}
+
+	bad := map[string]func(*model.Monitor){
+		"corps avec GET":          func(m *model.Monitor) { m.Body = "x" },
+		"json invalide":           func(m *model.Monitor) { m.Method, m.Body, m.BodyType = "POST", "{pas du json", "json" },
+		"format inconnu":          func(m *model.Monitor) { m.BodyType = "xml" },
+		"ip invalide":             func(m *model.Monitor) { m.TargetIP = "pas-une-ip" },
+		"ip v6 avec version 4":    func(m *model.Monitor) { m.TargetIP, m.IPVersion = "2001:db8::1", "4" },
+		"version ip inconnue":     func(m *model.Monitor) { m.IPVersion = "5" },
+		"en-tête invalide":        func(m *model.Monitor) { m.Headers = map[string]string{"mauvais nom": "x"} },
+		"méthode DELETE":          func(m *model.Monitor) { m.Method = "DELETE" },
+		"code attendu invalide":   func(m *model.Monitor) { m.ExpectedStatus = "abc" },
+		"fréquence trop courte":   func(m *model.Monitor) { m.IntervalSeconds = 4 },
+		"fréquence trop longue":   func(m *model.Monitor) { m.IntervalSeconds = 86401 },
+		"regex invalide":          func(m *model.Monitor) { m.BodyRegex = "([" },
+		"condition json invalide": func(m *model.Monitor) { m.JSONChecks = "a.b" },
+	}
+	for name, edit := range bad {
+		m := ok()
+		edit(&m)
+		if err := validateMonitor(&m); err == nil {
+			t.Errorf("%s : devrait être refusé", name)
+		} else if strings.TrimSpace(err.Error()) == "" {
+			t.Errorf("%s : message vide", name)
+		}
+	}
+}

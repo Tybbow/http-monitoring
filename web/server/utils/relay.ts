@@ -18,12 +18,12 @@ const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'cont
 
 const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/\d+|domains\/\d+\/(series|icon)|monitors|monitors\/\d+|monitors\/\d+\/(checks|export|stats|series|errors|alert)|incidents|subscription)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
-const ADMIN_READS = /^(subscribers|settings\/mail|admin\/stats)$/
+const ADMIN_READS = /^(subscribers|settings\/mail|admin\/stats|credentials)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
-  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|settings\/mail\/test)$/ },
-  PATCH: { admin: /^monitors\/\d+$/ },
+  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|credentials|monitors\/\d+\/poll|settings\/mail\/test)$/ },
+  PATCH: { admin: /^(monitors|credentials)\/\d+$/ },
   PUT: { admin: /^settings\/site$/ },
-  DELETE: { admin: /^(monitors|subscribers)\/\d+$/ },
+  DELETE: { admin: /^(monitors|subscribers|credentials)\/\d+$/ },
 }
 
 /** Cet appel existe-t-il pour ce niveau d'accès ? */
@@ -48,9 +48,12 @@ function publicError(method: string, status: number, message: string | undefined
   return unavailable() // 401/403 (configuration) et 5xx : rien sur la cause
 }
 
-// Les en-têtes et le corps d'une requête de test (jetons d'accès éventuels) ne sortent que par l'administration.
+// Tout ce qui touche à la façon d'interroger un serveur (en-têtes, corps, IP imposée, identifiant, vérifications) ne
+// sort que par l'administration : jetons d'accès éventuels, adresses internes, noms d'identifiants.
+const PRIVATE_FIELDS = ['headers', 'body', 'body_type', 'target_ip', 'ip_version', 'insecure_tls', 'credential_id',
+  'body_not_contains', 'body_regex', 'json_checks', 'expected_headers']
 function hideSecrets(path: string, data: any) {
-  const strip = (m: any) => { if (m && typeof m === 'object') { delete m.headers; delete m.body } }
+  const strip = (m: any) => { if (m && typeof m === 'object') for (const k of PRIVATE_FIELDS) delete m[k] }
   if (path === 'monitors' && Array.isArray(data)) data.forEach(strip)
   else if (/^monitors\/\d+$/.test(path)) strip(data)
   else if (/^domains\/\d+$/.test(path) && Array.isArray(data?.urls)) data.urls.forEach(strip)

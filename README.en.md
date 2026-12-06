@@ -29,8 +29,8 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 
 ## Features
 
-- HTTP and HTTPS probes using `GET` or `POST`, with custom headers and body.
-- Success checked on three criteria: maximum delay, expected HTTP status (any 2xx/3xx by default, or a specific code) and expected text in the response. Expected text lets you monitor a database, for example, through a page that connects to it and replies "OK".
+- HTTP and HTTPS probes (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`): editable headers, JSON, form or text body, forced IP (like `curl --resolve`, with the right `Host` and certificate name), forced IPv4 or IPv6, ignorable certificate errors for an internal server, authentication through encrypted credentials (Basic, Bearer, header).
+- Success checked on: maximum delay, expected HTTP codes (any 2xx/3xx by default, or a list, a class or a range: `200,204`, `2xx`, `200-299`), expected or forbidden text, regular expression, JSON conditions (`$.status == "ok"`) and expected response headers. Expected text lets you monitor a database, for example, through a page that connects to it and replies "OK".
 - Requests look like a browser (Chrome, HTTP/2) to avoid 403 or 429 rejections from some sites.
 - Choice of DNS server: Cloudflare, Google, the host's own resolver (for internal company names) or an IP address.
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
@@ -81,6 +81,7 @@ Settings live in the `.env` file:
 | `WEB_HOST` | `0.0.0.0` | Interface listen address. `127.0.0.1` behind an HTTPS server on the same machine. |
 | `API_PORT` | `8080` | API port. |
 | `API_HOST` | `127.0.0.1` | API listen address: this machine only by default. |
+| `SECRETS_KEY` | *(empty)* | Encrypts the credentials (passwords, tokens) saved in the administration area: at least 16 characters (`openssl rand -base64 32`). Optional until you save a credential; back it up with the `.env` (without it, saved credentials are unreadable). |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). |
 | `POSTGRES_PASSWORD` | `monitoring` | Database password. |
 | `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
@@ -123,7 +124,7 @@ The administration area is at `/<ADMIN_PATH>`. That address is linked from no pa
 - **Dashboard**: domains, active or paused URLs, requests, open incidents, subscribers, database size.
 - **Monitored URLs**: add, edit, pause, delete. Public pages have no write button at all.
 - **Email alerts**: sending status, test email, subscribers.
-- **Settings**: the site's home page (see below).
+- **Settings**: the site's home page (see below) and the **credentials** (Basic, Bearer or custom header) you pick in each URL's form. Values are encrypted in the database (AES-256-GCM, `SECRETS_KEY`) and never shown again; changing a value updates every URL that uses it.
 
 Sign-in uses `ADMIN_PASSWORD` alone. After 5 wrong attempts it is blocked for a quarter of an hour. The session lasts 8 hours (`HttpOnly`, `SameSite=Strict` cookie, limited to the administration area); changing `ADMIN_PASSWORD` or `API_KEY` closes every session. Writes are only accepted from the site's own pages (an `Origin` check on top of the cookie).
 
@@ -135,7 +136,7 @@ curl -X POST http://localhost:3000/api/monitors \
   -d '{"url": "https://example.com/", "name": "Home"}'
 ```
 
-Reading public data needs no key. Subscriber addresses, the mail configuration and the custom headers of URLs are only returned with the key.
+Reading public data needs no key. Subscriber addresses, the mail configuration and the request settings of URLs (headers, body, forced IP, credential, response checks) are only returned with the key.
 
 ## Public or internal
 

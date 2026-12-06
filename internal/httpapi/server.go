@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"monitoring/internal/db"
@@ -25,6 +26,9 @@ type Server struct {
 	corsOrigin string
 	mail       mail.Config
 	budget     mailBudget
+
+	pollMu   sync.Mutex
+	lastPoll map[int64]time.Time // dernier « Interroger maintenant » de chaque URL
 }
 
 func New(store *db.Store, apiKey, corsOrigin string, mailCfg mail.Config) *Server {
@@ -56,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)
 	mux.HandleFunc("PATCH /api/monitors/{id}", s.patchMonitor)
 	mux.HandleFunc("DELETE /api/monitors/{id}", s.deleteMonitor)
+	mux.HandleFunc("POST /api/monitors/{id}/poll", s.pollNow)
 	mux.HandleFunc("GET /api/monitors/{id}/checks", s.listChecks)
 	mux.HandleFunc("GET /api/monitors/{id}/export", s.exportChecks)
 	mux.HandleFunc("GET /api/monitors/{id}/stats", s.monitorStats)
@@ -74,6 +79,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/subscribers/{id}", s.deleteSubscriber)
 	mux.HandleFunc("GET /api/settings/mail", s.mailSettings)
 	mux.HandleFunc("POST /api/settings/mail/test", s.testMail)
+
+	mux.HandleFunc("GET /api/credentials", s.listCredentials)
+	mux.HandleFunc("POST /api/credentials", s.createCredential)
+	mux.HandleFunc("PATCH /api/credentials/{id}", s.patchCredential)
+	mux.HandleFunc("DELETE /api/credentials/{id}", s.deleteCredential)
 
 	mux.HandleFunc("GET /api/site", s.siteInfo)
 	mux.HandleFunc("PUT /api/settings/site", s.putSite)

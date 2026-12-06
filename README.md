@@ -27,8 +27,8 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 
 ## Fonctionnalités
 
-- Sondes HTTP et HTTPS en `GET` ou `POST`, avec en-têtes et corps personnalisés.
-- Réussite vérifiée sur trois critères : délai maximum, code HTTP attendu (2xx/3xx par défaut, ou un code précis) et texte attendu dans la réponse. Le texte attendu permet par exemple de surveiller une base de données à travers une page qui s'y connecte et répond « OK ».
+- Sondes HTTP et HTTPS (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`) : en-têtes modifiables, corps JSON, formulaire ou texte, IP imposée (comme `curl --resolve`, avec le bon `Host` et le bon certificat), IPv4 ou IPv6 imposé, certificat ignoré pour un serveur interne, authentification par identifiant chiffré (Basic, Bearer, en-tête).
+- Réussite vérifiée : délai maximum, codes HTTP attendus (2xx/3xx par défaut, ou une liste, une classe, une plage : `200,204`, `2xx`, `200-299`), texte attendu ou interdit, expression régulière, conditions JSON (`$.status == "ok"`) et en-têtes de réponse attendus. Le texte attendu permet par exemple de surveiller une base de données à travers une page qui s'y connecte et répond « OK ».
 - Requêtes présentées comme un navigateur (Chrome, HTTP/2) pour éviter les refus 403 ou 429 de certains sites.
 - Serveur DNS au choix : Cloudflare, Google, celui de la machine (pour les noms internes d'une entreprise) ou une adresse IP.
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
@@ -36,7 +36,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Seuils de lenteur par phase, incidents ouverts et fermés automatiquement.
 - Alertes de panne par mail : chacun s'abonne aux domaines qui le concernent (avec confirmation par mail), un seul mail par domaine pour plusieurs URL tombées ensemble, l'étape où la requête bloque indiquée dans le mail, et un avertissement quand une grande partie des domaines tombe d'un coup (problème probable côté surveillance).
 - Expiration du certificat signalée en orange à moins de 30 jours, en rouge à moins de 7.
-- Bouton « Tester » pour essayer une URL avant de l'enregistrer.
+- Bouton « Tester » pour essayer une URL avant de l'enregistrer, et « Interroger maintenant » pour mesurer une URL tout de suite (la mesure est enregistrée). Fréquence libre, en secondes (5 au minimum).
 - Export des mesures et API JSON pour vos propres scripts (lecture libre, écriture avec la clé d'API).
 - Espace d'administration : tableau de bord, gestion des URL, alertes par mail, réglages du site. Session de 8 heures, essais de mot de passe limités.
 - Page de présentation pour un site public, avec ses balises de référencement (titre, description, Open Graph, données structurées, `sitemap.xml`).
@@ -79,6 +79,7 @@ Les réglages se font dans le fichier `.env` :
 | `WEB_HOST` | `0.0.0.0` | Adresse d'écoute de l'interface. `127.0.0.1` derrière un serveur HTTPS placé sur la même machine. |
 | `API_PORT` | `8080` | Port de l'API. |
 | `API_HOST` | `127.0.0.1` | Adresse d'écoute de l'API : la machine seulement par défaut. |
+| `SECRETS_KEY` | *(vide)* | Chiffre les identifiants (mots de passe, jetons) enregistrés dans l'administration : 16 caractères au moins (`openssl rand -base64 32`). Facultative tant que vous n'enregistrez aucun identifiant ; à sauvegarder avec le `.env` (sans elle, les identifiants sont illisibles). |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` ou une adresse IP (`10.0.0.53`). |
 | `POSTGRES_PASSWORD` | `monitoring` | Mot de passe de la base. |
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
@@ -121,7 +122,7 @@ L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est 
 - **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base.
 - **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Les pages publiques n'ont aucun bouton d'écriture.
 - **Alertes par mail** : état de l'envoi, mail de test, abonnés.
-- **Paramètres** : la page d'accueil du site (voir ci-dessous).
+- **Paramètres** : la page d'accueil du site (voir ci-dessous) et les **identifiants** (Basic, Bearer ou en-tête personnalisé), à choisir dans le formulaire de chaque URL. Les valeurs sont chiffrées dans la base (AES-256-GCM, clé `SECRETS_KEY`) et ne s'affichent plus jamais ; changer une valeur met à jour toutes les URL qui l'utilisent.
 
 La connexion se fait avec `ADMIN_PASSWORD` seul. Après 5 erreurs, elle est bloquée un quart d'heure. La session dure 8 heures (cookie `HttpOnly`, `SameSite=Strict`, limité à l'espace d'administration) ; changer `ADMIN_PASSWORD` ou `API_KEY` ferme toutes les sessions. Les écritures ne sont acceptées que depuis les pages du site (contrôle `Origin` en plus du cookie).
 
@@ -133,7 +134,7 @@ curl -X POST http://localhost:3000/api/monitors \
   -d '{"url": "https://exemple.fr/", "name": "Accueil"}'
 ```
 
-La lecture des données publiques ne demande aucune clé. Les adresses des abonnés, la configuration du mail et les en-têtes personnalisés des URL ne sont renvoyés qu'avec la clé.
+La lecture des données publiques ne demande aucune clé. Les adresses des abonnés, la configuration du mail et les réglages de requête des URL (en-têtes, corps, IP imposée, identifiant, vérifications de la réponse) ne sont renvoyés qu'avec la clé.
 
 ## Public ou interne
 

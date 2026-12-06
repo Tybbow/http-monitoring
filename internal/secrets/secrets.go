@@ -1,0 +1,67 @@
+// Package secrets chiffre les valeurs secrètes (mots de passe, jetons) avant leur écriture en base : AES-256-GCM, avec
+// une clé tirée de SECRETS_KEY. Sans la clé, la base seule ne livre aucun secret.
+package secrets
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+)
+
+const MinKeyLength = 16
+
+// ErrNoKey : SECRETS_KEY n'est pas définie ; les identifiants ne peuvent ni s'enregistrer ni se lire.
+var ErrNoKey = errors.New("SECRETS_KEY n'est pas définie : les identifiants sont indisponibles")
+
+// Box chiffre et déchiffre. Une Box nulle (clé absente) refuse tout.
+type Box struct{ aead cipher.AEAD }
+
+// New dérive la clé AES-256 de la valeur de SECRETS_KEY. Clé vide : (nil, nil) ; trop courte : erreur.
+func New(key string) (*Box, error) {
+	if key == "" {
+		return nil, nil
+	}
+	if len(key) < MinKeyLength {
+		return nil, errors.New("SECRETS_KEY doit faire au moins 16 caractères")
+	}
+	sum := sha256.Sum256([]byte("ntwrkperf-secrets|" + key))
+	block, err := aes.NewCipher(sum[:])
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Box{aead: aead}, nil
+}
+
+// Seal retourne nonce + texte chiffré.
+func (b *Box) Seal(plain []byte) ([]byte, error) {
+	if b == nil {
+		return nil, ErrNoKey
+	}
+	nonce := make([]byte, b.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return b.aead.Seal(nonce, nonce, plain, nil), nil
+}
+
+// Open déchiffre ; une valeur modifiée ou chiffrée avec une autre clé est refusée.
+func (b *Box) Open(data []byte) ([]byte, error) {
+	if b == nil {
+		return nil, ErrNoKey
+	}
+	n := b.aead.NonceSize()
+	if len(data) < n {
+		return nil, errors.New("valeur chiffrée illisible")
+	}
+	plain, err := b.aead.Open(nil, data[:n], data[n:], nil)
+	if err != nil {
+		return nil, errors.New("valeur chiffrée illisible : SECRETS_KEY a-t-elle changé ?")
+	}
+	return plain, nil
+}
