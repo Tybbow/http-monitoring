@@ -56,14 +56,14 @@ const VUES = [
 
       <div class="bottom">
         <p>© {{ year }} ntwrkperf. Tous droits réservés sur le contenu du site - le logiciel est libre (licence MIT).</p>
-        <p>Fait avec <span class="heart">♥</span> par <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a></p>
+        <p>Fait avec <span class="heart">♥</span> par <a href="https://www.tybbow.com" target="_blank" rel="noopener">Tybbow</a></p>
       </div>
     </div>
   </footer>
 
   <footer v-else class="simple">
     Fait avec <span class="heart">♥</span> par
-    <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a>
+    <a href="https://www.tybbow.com" target="_blank" rel="noopener">Tybbow</a>
     · <NuxtLink to="/a-propos">À propos</NuxtLink>
   </footer>
 </template>

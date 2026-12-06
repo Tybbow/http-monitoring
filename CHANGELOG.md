@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Pied de page : « Fait avec ♥ par Tybbow » mène à https://www.tybbow.com (et non plus au profil GitHub), en mode interne comme en mode public.
+
 ## 1.6.2 (6 décembre 2026)
 
 - Pied de page : simple en mode interne (une ligne), complet en mode public. Le pied de page complet reprend le logo et une description du site, puis trois colonnes : « Explorer » (Liste, Grille, Ruche, Favicons), « Ressources » (incidents, documentation, alertes par mail, à propos, code source) et « Légal ».
