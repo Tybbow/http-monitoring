@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.6.3 (6 décembre 2026)
 
 - Page d'une URL : le bouton « Tous » du filtre par code HTTP reste à une place fixe quand on choisit une classe (2xx à 5xx) : les codes précis s'ajoutent à sa droite, et la légende reste à droite de la même ligne.
 - Pied de page : « Fait avec ♥ par Tybbow » mène à https://www.tybbow.com (et non plus au profil GitHub), en mode interne comme en mode public.
