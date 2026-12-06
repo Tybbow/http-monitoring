@@ -35,7 +35,7 @@ const FAQ = [
   },
   {
     q: `Puis-je l'installer sur mon propre serveur${NBSP}?`,
-    a: 'Oui. ntwrkperf est un logiciel libre (licence MIT) qui se lance avec Docker Compose. Il peut servir d\'outil interne dans une entreprise, sans page de présentation. Tout est expliqué dans la documentation.',
+    a: 'Oui. Le code source de ntwrkperf est disponible (licence PolyForm Internal Use) : une entreprise peut l\'installer pour ses besoins internes, avec Docker Compose, sans page de présentation. Tout est expliqué dans la documentation.',
   },
 ]
 
@@ -74,7 +74,7 @@ useHead(() => ({
         { '@type': 'WebSite', name: 'ntwrkperf', inLanguage: 'fr', ...(origin.value ? { url: origin.value } : {}) },
         {
           '@type': 'SoftwareApplication', name: 'ntwrkperf', applicationCategory: 'DeveloperApplication',
-          operatingSystem: 'Web, Docker', description: DESCRIPTION, license: 'https://opensource.org/licenses/MIT',
+          operatingSystem: 'Web, Docker', description: DESCRIPTION, license: 'https://polyformproject.org/licenses/internal-use/1.0.0',
           ...(origin.value ? { url: origin.value } : {}),
         },
         {

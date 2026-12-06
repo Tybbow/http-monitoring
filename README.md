@@ -237,4 +237,4 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 
 ## Licence
 
-[MIT](LICENSE)
+[PolyForm Internal Use 1.0.0](LICENSE). Le code source est consultable, et une entreprise peut l'installer et le modifier pour ses besoins internes. Il ne peut être ni redistribué, ni revendu, ni proposé comme service à des tiers. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT.

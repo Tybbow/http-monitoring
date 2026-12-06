@@ -239,4 +239,4 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 
 ## License
 
-[MIT](LICENSE)
+[PolyForm Internal Use 1.0.0](LICENSE). The source code can be read, and a company may install and modify it for its internal business needs. It may not be redistributed, resold or offered to third parties as a service. Versions published up to and including 1.6.3 remain under the MIT license.

@@ -38,8 +38,9 @@ useSeoPage({
     <section>
       <h2 class="section-title">4. Propriété intellectuelle</h2>
       <p>
-        Le logiciel ntwrkperf est un logiciel libre, publié sous licence MIT : son code source est consultable et
-        réutilisable selon les termes de cette licence sur <a :href="LEGAL.repo" target="_blank" rel="noopener">le dépôt GitHub du projet</a>.
+        Le logiciel ntwrkperf est publié sous licence PolyForm Internal Use 1.0.0 : son code source est consultable sur
+        <a :href="LEGAL.repo" target="_blank" rel="noopener">le dépôt GitHub du projet</a> et utilisable pour les besoins
+        internes d'une entreprise, selon les termes de cette licence.
         Les textes, le logo et la présentation de ce site restent la propriété de leur auteur. Toute reproduction en
         dehors de ce que la licence permet demande son accord.
       </p>
