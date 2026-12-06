@@ -148,7 +148,7 @@ Identifiers (`id`, `domain_id`, `monitor_id`…) are 10-character strings (`JQnO
 The **Page d'accueil** (home page) setting in the administration's Settings chooses what visitors see:
 
 - **Internal** (default): `/` is the domain list, with no presentation page. The site asks search engines not to index it.
-- **Public**: `/` is a presentation page, with its search-engine tags and a `sitemap.xml` (the presentation, the list, the documentation, the incidents and each domain's page, not the URL pages); the domain list moves to `/domaines`.
+- **Public**: `/` is a presentation page, with its search-engine tags and a `sitemap.xml` (the presentation, the list, the documentation, the incidents and each domain's page, not the URL pages); the domain list moves to `/domaines`. The footer is the full one (description, views, resources) and links to the legal pages (legal notice, privacy, terms of use) written in French for a French site. Their content (publisher, contact, host) is in `web/app/utils/legal.ts`: replace it with your own and have the texts reviewed for your situation. In internal mode the footer stays a single line.
 
 ## Going online
 

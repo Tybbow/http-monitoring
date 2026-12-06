@@ -1,5 +1,10 @@
 # Changelog
 
+## Non publié
+
+- Pied de page : simple en mode interne (une ligne), complet en mode public. Le pied de page complet reprend le logo et une description du site, puis trois colonnes : « Explorer » (Liste, Grille, Ruche, Favicons), « Ressources » (incidents, documentation, alertes par mail, à propos, code source) et « Légal ».
+- Pages légales, obligatoires pour un site public en France : « Mentions légales » (éditeur, directeur de la publication, hébergeur), « Confidentialité » (données traitées, durées, cookies, droits RGPD) et « CGU ». Les informations de l'éditeur sont dans `web/app/utils/legal.ts` : remplacez-les par les vôtres si vous installez ntwrkperf pour votre propre site public. Ces textes sont un point de départ, à faire relire pour votre situation.
+
 ## 1.6.1 (6 décembre 2026)
 
 À lire avant de mettre à jour : les identifiants de l'API (`id`, `domain_id`, `monitor_id`, `credential_id`…) ne sont plus des nombres mais des textes de 10 caractères (`JQnOb8zykC`). Les anciennes adresses (`/monitors/12`) et les scripts qui utilisent des nombres répondent 404 : relisez les identifiants avec `GET /api/monitors` ou `GET /api/domains`. Les données ne changent pas.

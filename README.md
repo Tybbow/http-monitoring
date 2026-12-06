@@ -146,7 +146,7 @@ Les identifiants (`id`, `domain_id`, `monitor_id`…) sont des textes de 10 cara
 Le réglage **Page d'accueil** des Paramètres de l'administration choisit ce que voient les visiteurs :
 
 - **Interne** (par défaut) : `/` est la liste des domaines, sans page de présentation. Le site demande aux moteurs de recherche de ne pas l'indexer.
-- **Public** : `/` est une page de présentation, avec ses balises de référencement et un `sitemap.xml` (la présentation, la liste, la documentation, les incidents et la page de chaque domaine, pas celles des URL) ; la liste des domaines passe à `/domaines`.
+- **Public** : `/` est une page de présentation, avec ses balises de référencement et un `sitemap.xml` (la présentation, la liste, la documentation, les incidents et la page de chaque domaine, pas celles des URL) ; la liste des domaines passe à `/domaines`. Le pied de page est complet (description, vues, ressources) et mène aux pages légales : mentions légales, confidentialité et CGU. Leur contenu (éditeur, contact, hébergeur) est dans `web/app/utils/legal.ts` : remplacez-le par le vôtre, et faites relire les textes pour votre situation. En mode interne, le pied de page reste d'une ligne.
 
 ## Mettre en ligne
 

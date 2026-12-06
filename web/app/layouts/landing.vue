@@ -33,24 +33,7 @@ const LINKS = [
 
     <main id="contenu"><slot /></main>
 
-    <footer class="foot">
-      <div class="wrap row">
-        <p class="who">
-          <PhaseMark /> <strong>ntwrkperf</strong>
-          <span class="muted">Surveillance HTTP, phase par phase.</span>
-        </p>
-        <nav class="links" aria-label="Liens du pied de page">
-          <NuxtLink :to="home">Tableau de bord</NuxtLink>
-          <NuxtLink to="/incidents">Incidents</NuxtLink>
-          <NuxtLink to="/documentation">Documentation</NuxtLink>
-          <NuxtLink to="/a-propos">À propos</NuxtLink>
-          <a href="https://github.com/Tybbow/http-monitoring" target="_blank" rel="noopener">Code source</a>
-        </nav>
-        <p class="made">
-          Fait avec <span class="heart">♥</span> par <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a> · licence MIT
-        </p>
-      </div>
-    </footer>
+    <SiteFooter />
   </div>
 </template>
 
@@ -71,14 +54,4 @@ const LINKS = [
 @media (max-width: 1100px) { .nav { display: none; } }
 @media (max-width: 560px) { .doc, .tools .btn { display: none; } .inner { gap: 12px; } }
 
-.foot { border-top: 1px solid var(--line); margin-top: 0; padding: 36px 0 40px; color: var(--ink-3); font-size: var(--step--1); }
-.row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 16px 40px; }
-.who { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.who strong { font-family: var(--font-mono); color: var(--ink); }
-.links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
-.links a, .made a { color: var(--ink-2); }
-.links a:hover, .made a:hover { color: var(--ink); }
-.made { margin: 0; }
-.heart { color: var(--down); }
-@media (max-width: 900px) { .row { grid-template-columns: 1fr; } }
 </style>
