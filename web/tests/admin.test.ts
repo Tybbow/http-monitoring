@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  adminProblem, deriveSecret, FailureLimiter, MIN_PASSWORD, safeEqual, Sessions, SESSION_SECONDS,
+  adminProblem, clientAddress, deriveSecret, FailureLimiter, isPrivateAddress, MIN_PASSWORD, safeEqual, Sessions, SESSION_SECONDS,
 } from '../server/utils/adminCore.ts'
 
 const PASSWORD = 'un-mot-de-passe-solide'
@@ -94,4 +94,28 @@ test('limiteur : la mémoire reste bornée', () => {
   for (let i = 0; i < 1000; i++) l.fail(`ip-${i}`, 1000 + i)
   // @ts-expect-error accès au détail interne, pour vérifier la borne
   assert.ok(l.hits.size <= 100)
+})
+
+test('adresse du visiteur : X-Forwarded-For ignoré sans serveur devant', () => {
+  // Visiteur d'Internet connecté directement : il ne choisit pas son adresse en ajoutant l'en-tête.
+  assert.equal(clientAddress('203.0.113.7', '198.51.100.1'), '203.0.113.7')
+  assert.equal(clientAddress('::ffff:203.0.113.7', '198.51.100.1'), '::ffff:203.0.113.7')
+  assert.equal(clientAddress('2001:db8::7', '198.51.100.1'), '2001:db8::7')
+  assert.equal(clientAddress('203.0.113.7', undefined), '203.0.113.7')
+})
+
+test('adresse du visiteur : derrière nginx ou Docker, la dernière valeur de X-Forwarded-For', () => {
+  // nginx ($proxy_add_x_forwarded_for) garde ce que le visiteur a envoyé et ajoute la vraie adresse à la fin.
+  assert.equal(clientAddress('127.0.0.1', '1.2.3.4, 203.0.113.7'), '203.0.113.7')
+  assert.equal(clientAddress('::ffff:172.18.0.1', '203.0.113.7'), '203.0.113.7')
+  assert.equal(clientAddress('::1', ' 203.0.113.7 '), '203.0.113.7')
+  assert.equal(clientAddress('10.0.0.2', ''), '10.0.0.2')
+  assert.equal(clientAddress('192.168.1.10', ' , '), '192.168.1.10')
+})
+
+test('adresses privées', () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1'])
+    assert.equal(isPrivateAddress(ip), true, ip)
+  for (const ip of ['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '2001:db8::1', '::ffff:8.8.8.8', 'inconnue', ''])
+    assert.equal(isPrivateAddress(ip), false, ip)
 })

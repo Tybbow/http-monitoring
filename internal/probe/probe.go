@@ -261,9 +261,15 @@ func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
 	if !m.FollowRedirects {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	} else {
-		client.CheckRedirect = func(_ *http.Request, via []*http.Request) error {
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("trop de redirections")
+			}
+			// Go retire déjà Authorization (basic, bearer) quand la redirection mène à un autre site ; l'en-tête d'un
+			// identifiant de type « header » doit suivre la même règle, sinon le site surveillé pourrait l'envoyer à
+			// n'importe qui. Il revient si la redirection repasse par le site d'origine.
+			if a := m.Auth; a != nil && a.Kind == "header" && !sameSite(req.URL.Hostname(), via[0].URL.Hostname()) {
+				req.Header.Del(a.HeaderName)
 			}
 			return nil
 		}
@@ -348,6 +354,12 @@ func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
 		chk.Success = true
 	}
 	return chk
+}
+
+// sameSite : dest est l'hôte d'origine ou l'un de ses sous-domaines (la règle de Go pour Authorization).
+func sameSite(dest, origin string) bool {
+	dest, origin = strings.ToLower(dest), strings.ToLower(origin)
+	return dest == origin || strings.HasSuffix(dest, "."+origin)
 }
 
 func cleanErr(err error) string {

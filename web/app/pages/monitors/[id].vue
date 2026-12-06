@@ -230,10 +230,6 @@ watch([statusParam, range, id, () => rawOn.value], loadFiltered, { immediate: tr
 const EXPORTS = [{ value: 1, label: '1 h' }, { value: 6, label: '6 h' }, { value: 24, label: '24 h' }]
 const exportHours = ref(1)
 const exporting = ref(false)
-const csvCell = (v: unknown) => {
-  const t = String(v ?? '')
-  return /[",\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t
-}
 async function exportCsv() {
   exporting.value = true
   try {

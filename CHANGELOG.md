@@ -1,5 +1,18 @@
 # Changelog
 
+## Non publié
+
+Audit de sécurité et de qualité. Corrections :
+
+- Identifiants de connexion de type « en-tête » : ils ne suivent plus une redirection vers un autre site. Un site surveillé (ou une redirection ouverte chez lui) pouvait jusqu'ici faire envoyer la valeur à un tiers. Basic et Bearer étaient déjà protégés par Go.
+- Limite d'essais du mot de passe de l'administration : l'adresse du visiteur ne se lit plus dans la première valeur de `X-Forwarded-For`, que le visiteur choisit lui-même. L'en-tête n'est cru que s'il vient d'un serveur placé devant (adresse locale ou privée), et seule sa dernière valeur compte.
+- Messages d'erreur publics (dernière erreur, incidents, mails) : ils ne recopient plus les valeurs des vérifications réservées à l'administration (texte interdit, expression régulière, valeur d'en-tête attendue).
+- Identifiants publics : le nom du fichier exporté et les messages « déjà surveillée » / « déjà une page d'accueil » montraient le numéro interne de la base ; ils montrent l'identifiant à 10 caractères.
+- Export CSV (API et bouton de l'interface) : un texte qui commence comme une formule de tableur (`=`, `+`, `-`, `@`) est préfixé d'une apostrophe.
+- Export : deux à la fois au plus (sinon 429), pour qu'une suite d'exports de 90 jours n'occupe pas toutes les connexions à la base.
+- `max_body_bytes` plafonné à 100 Mo : avec des vérifications du corps, la réponse est lue en mémoire jusqu'à cette taille.
+- En-tête `Content-Security-Policy` minimal sur toutes les pages : aucun cadre, aucun plugin, ni `<base>` ni formulaire vers un autre site.
+
 ## 1.6.3 (6 décembre 2026)
 
 - Page d'une URL : le bouton « Tous » du filtre par code HTTP reste à une place fixe quand on choisit une classe (2xx à 5xx) : les codes précis s'ajoutent à sa droite, et la légende reste à droite de la même ligne.

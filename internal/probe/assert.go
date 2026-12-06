@@ -234,6 +234,9 @@ func checkResponse(m model.Monitor, status int, h http.Header, data []byte, trun
 		}
 		return fmt.Sprintf("statut %d", status)
 	}
+	// Les messages ci-dessous sont publics (dernière erreur, incidents, mails d'alerte) : ils ne recopient jamais les
+	// valeurs des vérifications, que l'API ne montre qu'à l'administration (body_not_contains, body_regex,
+	// expected_headers). Le texte attendu (expected_body), lui, est public.
 	hc, _ := parseHeaderChecks(m.ExpectedHeaders) // déjà validé à l'enregistrement
 	for _, c := range hc {
 		vals := h.Values(c.name)
@@ -241,18 +244,18 @@ func checkResponse(m model.Monitor, status int, h http.Header, data []byte, trun
 			return fmt.Sprintf("en-tête attendu absent : %s", c.name)
 		}
 		if c.value != "" && !strings.Contains(strings.ToLower(strings.Join(vals, ", ")), strings.ToLower(c.value)) {
-			return fmt.Sprintf("en-tête %s : « %s » attendu, valeur différente", c.name, c.value)
+			return fmt.Sprintf("en-tête %s : valeur différente de celle attendue", c.name)
 		}
 	}
 	if m.ExpectedBody != "" && !bytes.Contains(data, []byte(m.ExpectedBody)) {
 		return fmt.Sprintf("texte attendu introuvable dans la réponse: %q", m.ExpectedBody)
 	}
 	if m.BodyNotContains != "" && bytes.Contains(data, []byte(m.BodyNotContains)) {
-		return fmt.Sprintf("texte interdit présent dans la réponse: %q", m.BodyNotContains)
+		return "texte interdit présent dans la réponse"
 	}
 	if m.BodyRegex != "" {
 		if re, err := regexp.Compile(m.BodyRegex); err == nil && !re.Match(data) {
-			return fmt.Sprintf("expression régulière sans correspondance dans la réponse: %s", m.BodyRegex)
+			return "expression régulière sans correspondance dans la réponse"
 		}
 	}
 	if jc, _ := parseJSONChecks(m.JSONChecks); len(jc) > 0 {

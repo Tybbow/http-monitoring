@@ -33,7 +33,7 @@ export async function adminConfig(event: H3Event): Promise<AdminConfig | null> {
   return { path, password, secret: await derived.key }
 }
 
-export const clientIp = (event: H3Event) => getRequestIP(event, { xForwardedFor: true }) || 'inconnue'
+export const clientIp = (event: H3Event) => clientAddress(getRequestIP(event), getHeader(event, 'x-forwarded-for')) || 'inconnue'
 
 function wait(event: H3Event, byIp: FailureLimiter, all: FailureLimiter): number {
   return Math.max(byIp.wait(clientIp(event)), all.wait('all'))

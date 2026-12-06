@@ -72,7 +72,7 @@ const READS = [
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
-  { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json).' },
+  { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json). Deux exports à la fois au plus : au-delà, 429 (réessayer quelques secondes après).' },
   { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max.' },
   { path: '/api/monitors/{id}/series', params: 'range, tz, points, status', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max. status limite aux requêtes d\'un code ou d\'une classe (status=2xx,404 ; 0xx : sans réponse).' },
   { path: '/api/monitors/{id}/codes', params: 'range, tz', role: 'Les codes HTTP reçus sur la période, avec le nombre de requêtes de chacun (code 0 : aucune réponse).' },

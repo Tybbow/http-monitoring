@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"monitoring/internal/model"
@@ -18,9 +19,29 @@ var exportHeader = []string{"heure_utc", "succes", "code", "erreur", "dns_ms", "
 func exportRow(c model.Check) []string {
 	f := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 	return []string{c.CheckedAt.UTC().Format(time.RFC3339Nano), strconv.FormatBool(c.Success), strconv.Itoa(c.StatusCode),
-		c.Error, f(c.DNSMs), f(c.ConnectMs), f(c.TLSMs), f(c.TTFBMs), f(c.DownloadMs), f(c.TotalMs),
-		strconv.FormatInt(c.SizeBytes, 10), c.IP, c.DNSServer}
+		csvText(c.Error), f(c.DNSMs), f(c.ConnectMs), f(c.TLSMs), f(c.TTFBMs), f(c.DownloadMs), f(c.TotalMs),
+		strconv.FormatInt(c.SizeBytes, 10), csvText(c.IP), csvText(c.DNSServer)}
 }
+
+// csvText neutralise un texte qu'un tableur prendrait pour une formule (=, +, -, @, tabulation, retour chariot au début) :
+// un message d'erreur peut reprendre ce que le serveur surveillé a répondu, et le CSV est public.
+func csvText(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
+
+// exportName : nom du fichier téléchargé. L'identifiant est celui que montre l'API, jamais le numéro interne.
+func exportName(id model.ID, from time.Time, format string) string {
+	return fmt.Sprintf("requetes-%s-%s.%s", id, from.Format("2006-01-02"), format)
+}
+
+// Un export parcourt toutes les mesures de la période (jusqu'à 90 jours) et il est public : quelques-uns à la fois
+// suffisent, au-delà la réponse est 429 plutôt que d'occuper toutes les connexions à la base.
+const maxExports = 2
+
+var exportSlots = make(chan struct{}, maxExports)
 
 // GET /api/monitors/{id}/export?range=yesterday&tz=Europe/Paris&format=csv
 //
@@ -31,6 +52,15 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	select {
+	case exportSlots <- struct{}{}:
+		defer func() { <-exportSlots }()
+	default:
+		w.Header().Set("Retry-After", "10")
+		writeErr(w, http.StatusTooManyRequests, "Des exports sont déjà en cours : réessayez dans un instant.")
+		return
+	}
+
 	format := "csv" // liste blanche : csv (défaut) ou json
 	if r.URL.Query().Get("format") == "json" {
 		format = "json"
@@ -41,8 +71,7 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := fmt.Sprintf("requetes-%d-%s.%s", id, from.Format("2006-01-02"), format)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+exportName(id, from, format)+`"`)
 
 	var each func(model.Check) error
 	var finish func()

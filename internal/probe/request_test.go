@@ -121,6 +121,55 @@ func TestRunAuth(t *testing.T) {
 	}
 }
 
+// Un identifiant ne suit pas une redirection vers un autre hôte : le site surveillé (ou une redirection ouverte chez lui)
+// ne doit pas pouvoir l'envoyer à un tiers. Il reste envoyé sur le même hôte. Go le fait déjà pour Authorization (basic,
+// bearer) ; l'en-tête personnalisé (type « header ») doit suivre la même règle.
+func TestRunAuthNotSentToOtherHost(t *testing.T) {
+	var leaked []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, h := range []string{"X-Api-Key", "Authorization"} {
+			if v := r.Header.Get(h); v != "" {
+				leaked = append(leaked, h+"="+v)
+			}
+		}
+	}))
+	defer other.Close()
+	_, otherPort, _ := net.SplitHostPort(other.Listener.Addr().String())
+	var sameHost string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ailleurs": // même serveur de test, mais sous un autre nom : un autre hôte
+			http.Redirect(w, r, "http://localhost:"+otherPort+"/", http.StatusFound)
+		case "/ici":
+			http.Redirect(w, r, "/arrivee", http.StatusFound)
+		case "/arrivee":
+			sameHost = r.Header.Get("X-Api-Key")
+		}
+	}))
+	defer srv.Close()
+
+	for _, a := range []*model.Auth{
+		{Kind: "header", HeaderName: "X-Api-Key", Secret: "k"},
+		{Kind: "bearer", Secret: "tok"},
+		{Kind: "basic", Username: "robot", Secret: "s3cret"},
+	} {
+		m := monitor(srv.URL + "/ailleurs")
+		m.Auth = a
+		if c := Run(context.Background(), m); !c.Success {
+			t.Fatalf("%s : %+v", a.Kind, c)
+		}
+	}
+	if len(leaked) > 0 {
+		t.Errorf("identifiant envoyé à un autre hôte après redirection : %v", leaked)
+	}
+
+	m := monitor(srv.URL + "/ici")
+	m.Auth = &model.Auth{Kind: "header", HeaderName: "X-Api-Key", Secret: "k"}
+	if c := Run(context.Background(), m); !c.Success || sameHost != "k" {
+		t.Errorf("redirection sur le même hôte : l'identifiant doit suivre (reçu %q, %+v)", sameHost, c)
+	}
+}
+
 func TestRunInsecureTLS(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer srv.Close()
@@ -173,6 +222,22 @@ func TestRunAssertions(t *testing.T) {
 	ok("json absent", func(m *model.Monitor) { m.JSONChecks = "$.nope" }, false)
 	ok("json existe", func(m *model.Monitor) { m.JSONChecks = "$.db.latency" }, true)
 	ok("json clé entre crochets", func(m *model.Monitor) { m.JSONChecks = `$["db"]["latency"] >= 42` }, true)
+
+	// L'erreur est publique : elle ne recopie pas les valeurs des vérifications, que l'API réserve à l'administration.
+	for name, edit := range map[string]func(*model.Monitor){
+		"texte interdit": func(m *model.Monitor) { m.BodyNotContains = `"latency"` },
+		"regex":          func(m *model.Monitor) { m.BodyRegex = `jeton-secret-[0-9]+` },
+		"en-tête":        func(m *model.Monitor) { m.ExpectedHeaders = "X-Env: valeur-privee" },
+	} {
+		m := monitor(jsrv.URL)
+		edit(&m)
+		c := Run(context.Background(), m)
+		for _, private := range []string{"latency", "jeton-secret", "valeur-privee"} {
+			if c.Success || strings.Contains(c.Error, private) {
+				t.Errorf("%s : l'erreur publique recopie une valeur privée : %q", name, c.Error)
+			}
+		}
+	}
 
 	// Réponse sans JSON.
 	m := monitor(srv.URL)

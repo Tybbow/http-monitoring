@@ -132,3 +132,29 @@ export class FailureLimiter {
 
   reset(key: string) { this.hits.delete(key) }
 }
+
+// ---- adresse du visiteur ----
+
+/** Adresse locale ou privée (IPv4, IPv6, IPv4 notée en IPv6) : celle d'un serveur placé devant, jamais d'un visiteur d'Internet. */
+export function isPrivateAddress(ip: string): boolean {
+  const a = ip.trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '')
+  const v4 = a.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/)
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])]
+    return x === 127 || x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168)
+  }
+  return a === '::1' || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a)
+}
+
+/**
+ * Adresse du visiteur, pour la limite d'essais. X-Forwarded-For n'est cru que s'il vient d'un serveur placé devant
+ * l'interface (adresse locale ou privée : nginx sur la machine, réseau Docker) ; et seule sa dernière valeur compte, celle
+ * que ce serveur a ajoutée : les précédentes viennent du visiteur, qui peut les inventer pour changer d'adresse à chaque
+ * essai. Sans serveur devant, l'en-tête est ignoré.
+ */
+export function clientAddress(peer: string | undefined, forwardedFor: string | undefined): string {
+  const direct = (peer ?? '').trim()
+  if (!forwardedFor || !direct || !isPrivateAddress(direct)) return direct
+  const last = forwardedFor.split(',').map(s => s.trim()).filter(Boolean).pop()
+  return last || direct
+}

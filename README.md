@@ -171,7 +171,7 @@ server {
 }
 ```
 
-Les trois `proxy_set_header` comptent : `X-Forwarded-Proto` rend le cookie de session `Secure`, `X-Forwarded-For` donne la vraie adresse du visiteur à la limite d'essais de mot de passe, et `Host` permet le contrôle de l'origine des écritures. Avec Caddy, `encode zstd gzip` et `reverse_proxy 127.0.0.1:3000` suffisent.
+Les trois `proxy_set_header` comptent : `X-Forwarded-Proto` rend le cookie de session `Secure`, `X-Forwarded-For` donne la vraie adresse du visiteur à la limite d'essais de mot de passe (seule sa dernière valeur compte, et seulement quand la connexion vient d'une adresse locale ou privée : un visiteur qui écrit lui-même cet en-tête ne change pas d'adresse), et `Host` permet le contrôle de l'origine des écritures. Avec Caddy, `encode zstd gzip` et `reverse_proxy 127.0.0.1:3000` suffisent.
 
 Dans `.env` : `WEB_HOST=127.0.0.1` (l'interface n'écoute plus que la machine), `PUBLIC_URL=https://monitoring.exemple.com`, et un `ADMIN_PASSWORD` long. L'API écoute déjà sur la machine seulement (`API_HOST`), et la base aussi.
 

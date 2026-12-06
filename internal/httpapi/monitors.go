@@ -26,6 +26,9 @@ func defaultMonitor() model.Monitor {
 // Méthodes de lecture ou d'écriture de données de test ; pas de DELETE : une sonde ne doit rien supprimer.
 var validMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true}
 
+// maxBodyLimit : taille maximale lue d'une réponse (max_body_bytes).
+const maxBodyLimit = 100 << 20
+
 var validBodyTypes = map[string]bool{"": true, "json": true, "form": true, "text": true}
 
 func positive(name string, v *float64) error {
@@ -99,8 +102,9 @@ func validateMonitor(m *model.Monitor) error {
 	if err := probe.ValidateRequest(m); err != nil {
 		return err
 	}
-	if m.MaxBodyBytes < 1 {
-		return errors.New("max_body_bytes doit être >= 1")
+	// Plafond : avec des vérifications du corps, la réponse est lue en mémoire jusqu'à cette taille.
+	if m.MaxBodyBytes < 1 || m.MaxBodyBytes > maxBodyLimit {
+		return fmt.Errorf("max_body_bytes doit être entre 1 et %d (100 Mo)", maxBodyLimit)
 	}
 	a := model.AlertSettings{FailureThreshold: m.FailureThreshold, MaxDNSMs: m.MaxDNSMs, MaxConnectMs: m.MaxConnectMs,
 		MaxTLSMs: m.MaxTLSMs, MaxTTFBMs: m.MaxTTFBMs, MaxDownloadMs: m.MaxDownloadMs, MaxTotalMs: m.MaxTotalMs}
@@ -175,7 +179,7 @@ func (s *Server) rejectDuplicate(w http.ResponseWriter, r *http.Request, m *mode
 		return false
 	}
 	if found {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("Cette URL est déjà surveillée : « %s » (n° %d)", name, id))
+		writeErr(w, http.StatusConflict, fmt.Sprintf("Cette URL est déjà surveillée : « %s » (n° %s)", name, id))
 		return false
 	}
 	return true
@@ -192,7 +196,7 @@ func (s *Server) rejectSecondHome(w http.ResponseWriter, r *http.Request, m *mod
 		return false
 	}
 	if found {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("Ce domaine a déjà une page d'accueil : « %s » (n° %d). Retirez-lui d'abord ce statut.", name, id))
+		writeErr(w, http.StatusConflict, fmt.Sprintf("Ce domaine a déjà une page d'accueil : « %s » (n° %s). Retirez-lui d'abord ce statut.", name, id))
 		return false
 	}
 	return true

@@ -44,6 +44,8 @@ function publicError(method: string, status: number, message: string | undefined
   // 502 sur une écriture : un mail qui n'a pas pu partir ; le message le dit sans rien révéler du serveur.
   // 429 : un des plafonds de l'API (mails par heure…).
   if (method !== 'GET' && (status === 502 || status === 429) && message) return createError({ statusCode: status, statusMessage: message })
+  // 429 sur une lecture : les exports simultanés sont plafonnés.
+  if (status === 429) return createError({ statusCode: 429, statusMessage: 'Trop de requêtes : réessayez dans un instant.' })
   if (status >= 400 && status < 500 && status !== 401 && status !== 403) return createError({ statusCode: 400, statusMessage: 'Requête invalide' })
   return unavailable() // 401/403 (configuration) et 5xx : rien sur la cause
 }

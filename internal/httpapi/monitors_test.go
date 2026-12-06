@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"monitoring/internal/model"
 )
@@ -37,6 +40,8 @@ func TestValidateMonitorRequestFields(t *testing.T) {
 		"fréquence trop longue":   func(m *model.Monitor) { m.IntervalSeconds = 86401 },
 		"regex invalide":          func(m *model.Monitor) { m.BodyRegex = "([" },
 		"condition json invalide": func(m *model.Monitor) { m.JSONChecks = "a.b" },
+		"corps lu trop grand":     func(m *model.Monitor) { m.MaxBodyBytes = maxBodyLimit + 1 },
+		"corps lu nul":            func(m *model.Monitor) { m.MaxBodyBytes = 0 },
 	}
 	for name, edit := range bad {
 		m := ok()
@@ -100,5 +105,61 @@ func TestParseStatusFilter(t *testing.T) {
 		if _, err := parseStatusFilter(bad); err == nil {
 			t.Errorf("%q accepté", bad)
 		}
+	}
+}
+
+// Le CSV exporté est public et s'ouvre dans un tableur : un texte qui commence comme une formule y reste du texte.
+func TestCSVTextNeutralizesFormulas(t *testing.T) {
+	for in, want := range map[string]string{
+		"=HYPERLINK(\"http://x\")": "'=HYPERLINK(\"http://x\")",
+		"+33":                      "'+33",
+		"-1":                       "'-1",
+		"@SUM(A1)":                 "'@SUM(A1)",
+		"\tx":                      "'\tx",
+		"timeout":                  "timeout",
+		"":                         "",
+		"192.0.2.10":               "192.0.2.10",
+	} {
+		if got := csvText(in); got != want {
+			t.Errorf("csvText(%q) = %q, attendu %q", in, got, want)
+		}
+	}
+	row := exportRow(model.Check{Error: "=1+1", IP: "@x", DNSServer: "1.1.1.1"})
+	if row[3] != "'=1+1" || row[11] != "'@x" || row[12] != "1.1.1.1" {
+		t.Errorf("ligne exportée : %q", row)
+	}
+}
+
+// Le nom du fichier exporté porte l'identifiant public (10 caractères), jamais le numéro interne de la base.
+func TestExportNameUsesPublicID(t *testing.T) {
+	if err := model.UseIDKey([]byte("une-clé-de-test-assez-longue")); err != nil {
+		t.Fatal(err)
+	}
+	id := model.ID(4242)
+	name := exportName(id, time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), "csv")
+	if name != "requetes-"+id.String()+"-2026-12-06.csv" || strings.Contains(name, strconv.Itoa(int(id))) {
+		t.Errorf("nom du fichier : %q", name)
+	}
+}
+
+// Exports simultanés plafonnés : au-delà, 429 tout de suite, sans toucher à la base.
+func TestExportLimit(t *testing.T) {
+	if err := model.UseIDKey([]byte("une-clé-de-test-assez-longue")); err != nil {
+		t.Fatal(err)
+	}
+	for range maxExports {
+		exportSlots <- struct{}{}
+	}
+	defer func() {
+		for range maxExports {
+			<-exportSlots
+		}
+	}()
+	r := httptest.NewRequest("GET", "/api/monitors/x/export", nil)
+	r.SetPathValue("id", model.ID(1).String())
+	w := httptest.NewRecorder()
+	(&Server{}).exportChecks(w, r) // sans base : la réponse doit partir avant toute lecture
+	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Errorf("exports pleins : code %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
 	}
 }
