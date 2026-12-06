@@ -44,10 +44,10 @@ const REPO = 'https://github.com/Tybbow/http-monitoring'
     <section>
       <h2 class="section-title">Qui fait ntwrkperf</h2>
       <p>
-        ntwrkperf est développé par
-        <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a>. Son code source est public, sous licence
-        PolyForm Internal Use : une entreprise peut l'installer sur son propre serveur pour ses besoins internes. Il ne peut pas
-        être revendu ni proposé comme service à des tiers.
+        ntwrkperf est un logiciel libre, sous licence AGPL 3.0, développé par
+        <a href="https://github.com/Tybbow" target="_blank" rel="noopener">Tybbow</a>. Son code source est public : chacun peut
+        l'installer sur son propre serveur, par exemple comme outil interne d'une entreprise. Une version modifiée, distribuée
+        ou proposée en ligne, doit publier son code sous la même licence.
       </p>
     </section>
 

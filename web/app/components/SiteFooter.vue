@@ -55,7 +55,7 @@ const VUES = [
       </div>
 
       <div class="bottom">
-        <p>© {{ year }} ntwrkperf. Tous droits réservés sur le contenu du site - code source sous licence PolyForm Internal Use.</p>
+        <p>© {{ year }} ntwrkperf. Tous droits réservés sur le contenu du site - code source sous licence AGPL 3.0.</p>
         <p>Fait avec <span class="heart">♥</span> par <a href="https://www.tybbow.com" target="_blank" rel="noopener">Tybbow</a></p>
       </div>
     </div>

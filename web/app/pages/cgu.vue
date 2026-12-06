@@ -61,7 +61,7 @@ useSeoPage({
     <section>
       <h2 class="section-title">6. Propriété intellectuelle</h2>
       <p>
-        Le code du logiciel est publié sous licence PolyForm Internal Use 1.0.0 (<a :href="LEGAL.repo" target="_blank" rel="noopener">code source</a>) : il peut servir aux besoins internes d'une entreprise, sans redistribution ni revente.
+        Le code du logiciel est publié sous licence GNU AGPL 3.0 (<a :href="LEGAL.repo" target="_blank" rel="noopener">code source</a>) : une version modifiée, distribuée ou proposée en ligne, doit publier son code source sous la même licence.
         Les textes, le logo et la présentation de ce site restent la propriété de leur auteur. Les noms et marques des sites
         surveillés appartiennent à leurs titulaires.
       </p>

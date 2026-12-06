@@ -239,4 +239,8 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 
 ## License
 
-[PolyForm Internal Use 1.0.0](LICENSE). The source code can be read, and a company may install and modify it for its internal business needs. It may not be redistributed, resold or offered to third parties as a service. Versions published up to and including 1.6.3 remain under the MIT license.
+Copyright (C) 2026 Tybbow. Released under the [GNU AGPL 3.0](LICENSE).
+
+You may use ntwrkperf, install it at home or in a company, modify it and redistribute it. If you distribute a modified version, or offer it to other people as an online service, you must publish its complete source code under the same license and state what you changed. Versions published up to and including 1.6.3 remain under the MIT license.
+
+The name "ntwrkperf" and its logo are not covered by the license: a modified version must use another name.

@@ -2,7 +2,7 @@
 
 ## Non publié
 
-- Licence : le code passe de MIT à PolyForm Internal Use 1.0.0. Une entreprise peut toujours l'installer et le modifier pour ses besoins internes ; il ne peut plus être redistribué, revendu ni proposé comme service à des tiers. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT. Le pied de page, les CGU, les mentions légales, À propos, la présentation et les README suivent.
+- Licence : le code passe de MIT à GNU AGPL 3.0. Utiliser, installer, modifier et redistribuer restent permis. Une version modifiée, distribuée ou proposée comme service en ligne, doit publier son code source sous la même licence. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT. Le nom « ntwrkperf » et le logo ne font pas partie de la licence. Le pied de page, les CGU, les mentions légales, À propos, la présentation et les README suivent.
 Audit de sécurité et de qualité. Corrections :
 
 - Identifiants de connexion de type « en-tête » : ils ne suivent plus une redirection vers un autre site. Un site surveillé (ou une redirection ouverte chez lui) pouvait jusqu'ici faire envoyer la valeur à un tiers. Basic et Bearer étaient déjà protégés par Go.

@@ -237,4 +237,8 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 
 ## Licence
 
-[PolyForm Internal Use 1.0.0](LICENSE). Le code source est consultable, et une entreprise peut l'installer et le modifier pour ses besoins internes. Il ne peut être ni redistribué, ni revendu, ni proposé comme service à des tiers. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT.
+Copyright (C) 2026 Tybbow. Publié sous licence [GNU AGPL 3.0](LICENSE).
+
+Vous pouvez utiliser ntwrkperf, l'installer chez vous ou dans une entreprise, le modifier et le redistribuer. Si vous distribuez une version modifiée, ou si vous la proposez comme service en ligne à d'autres personnes, vous devez publier son code source complet sous la même licence, en indiquant ce que vous avez modifié. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT.
+
+Le nom « ntwrkperf » et son logo ne font pas partie de la licence : une version modifiée doit porter un autre nom.
