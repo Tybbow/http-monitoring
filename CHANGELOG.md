@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (7 décembre 2026)
+
+- Dépôt GitHub renommé : `Tybbow/http-monitoring` devient `Tybbow/ntwrkperf`. Les anciennes adresses redirigent vers la nouvelle. Les liens du site (présentation, À propos, pages légales, notes de version de l'administration) et les commandes d'installation des README suivent.
+- Nouveau guide d'installation `INSTALL.md`, en français et en anglais : un fichier `.env` généré en une commande avec des valeurs aléatoires, le démarrage, la première URL, la mise en ligne avec nginx (certificat Let's Encrypt avec certbot ou certificat de l'organisme), les alertes par mail, la mise à jour et la sauvegarde. Les README y renvoient.
+
 ## 1.7.0 (6 décembre 2026)
 
 Licence : le code de ntwrkperf passe de MIT à GNU AGPL 3.0. Utiliser, installer, modifier et redistribuer restent permis. Une version modifiée, distribuée ou proposée comme service en ligne, doit publier son code source sous la même licence. Les versions publiées jusqu'à la 1.6.3 incluse restent sous licence MIT. Le nom « ntwrkperf » et le logo ne font pas partie de la licence. Le pied de page, les CGU, les mentions légales, À propos, la présentation et les README suivent.
