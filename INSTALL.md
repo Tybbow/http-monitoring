@@ -50,13 +50,18 @@ C'est tout pour un usage interne.
 
 ### 5. Mettre en ligne (facultatif)
 
-Sur Internet, placez un serveur HTTPS devant le site, pour que le mot de passe ne circule jamais en clair. Avec nginx :
+Sur Internet, placez un serveur HTTPS devant le site, pour que le mot de passe ne circule jamais en clair. L'exemple utilise nginx sur Debian ou Ubuntu, avec le nom `monitoring.exemple.com` à remplacer par le vôtre.
+
+**nginx.** Installez-le, puis créez le fichier `/etc/nginx/sites-available/ntwrkperf` :
+
+```sh
+sudo apt install nginx
+```
 
 ```nginx
 server {
-    listen 443 ssl;
+    listen 80;
     server_name monitoring.exemple.com;
-    # certificat : sudo certbot --nginx -d monitoring.exemple.com
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -67,7 +72,46 @@ server {
 }
 ```
 
-Ajoutez ensuite ces deux lignes dans `.env`, puis relancez avec `docker compose up -d` :
+Activez-le et vérifiez la configuration :
+
+```sh
+sudo ln -s /etc/nginx/sites-available/ntwrkperf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+**Certificat Let's Encrypt (gratuit).** Le nom doit déjà pointer vers le serveur, et les ports 80 et 443 doivent être ouverts. Certbot obtient le certificat, ajoute le HTTPS au fichier ci-dessus et redirige le HTTP vers le HTTPS :
+
+```sh
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d monitoring.exemple.com --redirect
+sudo certbot renew --dry-run   # vérifie le renouvellement automatique (tous les 90 jours)
+```
+
+**Certificat de votre organisme.** Si le certificat vient de votre organisme (autorité interne, certificat acheté), remplacez le contenu du fichier par ceci, avec les chemins de vos fichiers, puis rechargez nginx :
+
+```nginx
+server {
+    listen 80;
+    server_name monitoring.exemple.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name monitoring.exemple.com;
+    ssl_certificate     /etc/ssl/ntwrkperf/fullchain.pem;   # certificat suivi des certificats intermédiaires
+    ssl_certificate_key /etc/ssl/ntwrkperf/privkey.pem;     # clé privée
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+**Puis**, dans les deux cas, ajoutez ces deux lignes dans `.env` et relancez avec `docker compose up -d` :
 
 ```sh
 WEB_HOST=127.0.0.1
@@ -156,13 +200,18 @@ That's all for internal use.
 
 ### 5. Go online (optional)
 
-On the Internet, put an HTTPS server in front of the site so the password never travels in clear text. With nginx:
+On the Internet, put an HTTPS server in front of the site so the password never travels in clear text. The example uses nginx on Debian or Ubuntu, with `monitoring.example.com` to replace with your own name.
+
+**nginx.** Install it, then create the file `/etc/nginx/sites-available/ntwrkperf`:
+
+```sh
+sudo apt install nginx
+```
 
 ```nginx
 server {
-    listen 443 ssl;
+    listen 80;
     server_name monitoring.example.com;
-    # certificate: sudo certbot --nginx -d monitoring.example.com
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -173,7 +222,46 @@ server {
 }
 ```
 
-Then add these two lines to `.env` and restart with `docker compose up -d`:
+Enable it and check the configuration:
+
+```sh
+sudo ln -s /etc/nginx/sites-available/ntwrkperf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+**Let's Encrypt certificate (free).** The name must already point to the server, and ports 80 and 443 must be open. Certbot gets the certificate, adds HTTPS to the file above and redirects HTTP to HTTPS:
+
+```sh
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d monitoring.example.com --redirect
+sudo certbot renew --dry-run   # checks automatic renewal (every 90 days)
+```
+
+**Your organization's certificate.** If the certificate comes from your organization (internal authority, purchased certificate), replace the file's content with this, using the paths of your files, then reload nginx:
+
+```nginx
+server {
+    listen 80;
+    server_name monitoring.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name monitoring.example.com;
+    ssl_certificate     /etc/ssl/ntwrkperf/fullchain.pem;   # certificate followed by intermediate certificates
+    ssl_certificate_key /etc/ssl/ntwrkperf/privkey.pem;     # private key
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+**Then**, in both cases, add these two lines to `.env` and restart with `docker compose up -d`:
 
 ```sh
 WEB_HOST=127.0.0.1
