@@ -201,6 +201,14 @@ const thresholds = computed(() => {
   if (!x) return []
   return [...PHASES.map(p => ({ label: p.label, v: p.limit(x) })), { label: 'Temps total', v: x.max_total_ms }].filter(t => t.v != null)
 })
+// D'où vient l'adresse : le DNS n'a été interrogé que si un serveur DNS est noté dans la mesure. Sans lui, l'adresse est
+// celle imposée à l'URL (IP à contacter) ou écrite dans l'URL elle-même.
+const ipOrigin = computed(() => {
+  const c = m.value?.last_check
+  if (!c?.ip) return ''
+  if (c.dns_server) return 'résolue par le DNS'
+  return m.value?.target_ip && m.value.target_ip === c.ip ? 'imposée, sans DNS' : 'sans résolution DNS'
+})
 const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.value))
 
 // Prochain poll : le checker relance l'URL à intervalle fixe, donc dernière requête + fréquence.
@@ -316,7 +324,7 @@ const nextPoll = computed(() => {
               <template v-else>aucun</template>
             </dd>
             <dt>Serveur DNS</dt><dd>{{ dnsLabel(m.last_check?.dns_server) }}</dd>
-            <dt>Adresse IP</dt><dd>{{ m.last_check?.ip || '—' }}<span v-if="m.last_check?.ip" class="muted"> (résolue par le DNS)</span></dd>
+            <dt>Adresse IP</dt><dd>{{ m.last_check?.ip || '—' }}<span v-if="ipOrigin" class="muted"> ({{ ipOrigin }})</span></dd>
             <dt>Certificat</dt>
             <dd :class="certDays != null && certDays < 30 ? (certDays < 7 ? 'down-t' : 'deg-t') : ''">
               <template v-if="m.last_check?.tls_expiry">expire le <LocalTime :iso="m.last_check.tls_expiry" mode="date" /> ({{ certDays }} j)</template>

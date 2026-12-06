@@ -34,6 +34,9 @@ func TestRunTargetIPKeepsHost(t *testing.T) {
 	if c.DNSMs != 0 {
 		t.Errorf("aucune résolution DNS attendue, dns_ms = %v", c.DNSMs)
 	}
+	if c.DNSServer != "" {
+		t.Errorf("aucun serveur DNS attendu avec une IP imposée (l'interface s'en sert pour dire d'où vient l'adresse), obtenu %q", c.DNSServer)
+	}
 }
 
 func TestRunIPVersion(t *testing.T) {

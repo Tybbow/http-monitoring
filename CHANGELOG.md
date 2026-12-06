@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Page d'une URL, « Adresse IP » : l'origine de l'adresse est exacte. « résolue par le DNS » seulement si le DNS a été interrogé ; « imposée, sans DNS » avec une IP à contacter ; « sans résolution DNS » quand l'adresse est écrite dans l'URL.
 - Une même URL peut être surveillée sur plusieurs IP : le refus des doublons (409) tient maintenant compte de l'IP imposée et de la version IP. Sans nom saisi, le nom de l'URL reprend l'IP imposée (`https://exemple.fr/ (192.0.2.10)`) et la suit si elle change ; un nom saisi à la main n'est jamais modifié.
 - Formulaire d'une URL : « Requête » toujours affichée, puis trois panneaux repliés (« Connexion », « Réponse attendue », « Alertes ») au lieu d'un seul bloc « Réglages avancés ». Chaque panneau résume ce qui s'appliquera, et s'ouvre seul si un de ses champs est refusé.
 

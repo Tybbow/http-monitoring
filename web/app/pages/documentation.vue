@@ -336,7 +336,7 @@ const PARAMS = [
           <dl class="defs">
             <dt>Code HTTP</dt><dd>Code de la réponse (200, 301, 404, 503…).</dd>
             <dt>Taille</dt><dd>Octets reçus, lus jusqu'à 10 Mo au maximum.</dd>
-            <dt>Adresse IP</dt><dd>Adresse du serveur contacté, résolue par le DNS (dernier saut en cas de redirection).</dd>
+            <dt>Adresse IP</dt><dd>Adresse du serveur contacté (dernier saut en cas de redirection). Elle est suivie de « résolue par le DNS », ou de « imposée, sans DNS » quand l'URL a une IP à contacter, ou « sans résolution DNS » quand l'adresse est écrite dans l'URL.</dd>
             <dt>Serveur DNS</dt><dd>Serveur qui a répondu à la résolution.</dd>
             <dt>Certificat</dt><dd>Date d'expiration du certificat HTTPS. Affichée en orange à moins de 30 jours, en rouge à moins de 7.</dd>
           </dl>
