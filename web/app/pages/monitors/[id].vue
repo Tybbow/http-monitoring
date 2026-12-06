@@ -223,6 +223,9 @@ const chartBuckets = computed<Bucket[]>(() => rawOn.value
   })
   : (statusParam.value ? filtered.value : series.value)?.buckets ?? series.value?.buckets ?? [])
 
+// Un clic sur un code relit le graphique tout de suite (sans attendre l'actualisation de 30 s).
+watch([statusParam, range, id, () => rawOn.value], loadFiltered, { immediate: true })
+
 // ---- export CSV ----
 const EXPORTS = [{ value: 1, label: '1 h' }, { value: 6, label: '6 h' }, { value: 24, label: '24 h' }]
 const exportHours = ref(1)

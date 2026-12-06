@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.6.1 (6 décembre 2026)
 
 À lire avant de mettre à jour : les identifiants de l'API (`id`, `domain_id`, `monitor_id`, `credential_id`…) ne sont plus des nombres mais des textes de 10 caractères (`JQnOb8zykC`). Les anciennes adresses (`/monitors/12`) et les scripts qui utilisent des nombres répondent 404 : relisez les identifiants avec `GET /api/monitors` ou `GET /api/domains`. Les données ne changent pas.
 
