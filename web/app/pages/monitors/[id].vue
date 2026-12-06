@@ -202,8 +202,16 @@ watch([rawOn, range, id], async ([on]) => {
   rawLoading.value = true
   try { await fetchRaw(true) } finally { rawLoading.value = false }
 }, { immediate: true }) // immédiat : une adresse ouverte avec ?data=raw charge tout de suite les données brutes
+// Point sans requête : l'intervalle reste dans la courbe (le graphique le trace à 0 quand un filtre est actif).
+const emptyBucket = (t: string): Bucket => ({
+  t, checks: 0, successes: 0, violations: 0, avg_dns_ms: null, avg_connect_ms: null, avg_tls_ms: null, avg_ttfb_ms: null,
+  avg_download_ms: null, avg_total_ms: null, p95_total_ms: null, trim_mean_total_ms: null, min_total_ms: null, max_total_ms: null,
+  avg_size_bytes: null,
+})
 const chartBuckets = computed<Bucket[]>(() => rawOn.value
-  ? rawChecks.value.filter(c => matchesStatus(c.status_code)).map(c => {
+  ? rawChecks.value.map(c => {
+    // Un code écarté par le filtre garde sa place dans le temps : le graphique ne relie pas ses voisins.
+    if (!matchesStatus(c.status_code)) return emptyBucket(c.checked_at)
     // Une requête sans réponse (délai dépassé…) garde les phases atteintes : on voit où elle a bloqué.
     const ok = c.success || c.total_ms > 0
     return {
@@ -214,8 +222,6 @@ const chartBuckets = computed<Bucket[]>(() => rawOn.value
     }
   })
   : (statusParam.value ? filtered.value : series.value)?.buckets ?? series.value?.buckets ?? [])
-
-watch([statusParam, range, id, () => rawOn.value], loadFiltered, { immediate: true })
 
 // ---- export CSV ----
 const EXPORTS = [{ value: 1, label: '1 h' }, { value: 6, label: '6 h' }, { value: 24, label: '24 h' }]
@@ -351,7 +357,8 @@ const nextPoll = computed(() => {
         </div>
         <LatencyChart v-if="series" :buckets="chartBuckets" :threshold="m.max_total_ms" :highlight="hl" :only="only"
                       :x-min="rawOn ? rawWindow?.min : undefined" :x-max="rawOn ? rawWindow?.max : undefined"
-                      :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras">
+                      :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras"
+                      :zero-empty="!!statusParam">
           <div class="strip-wrap">
             <HistoryStrip v-if="series" :buckets="series.buckets" :height="16" fit />
             <div class="strip-axis faint" v-if="series?.buckets.length">

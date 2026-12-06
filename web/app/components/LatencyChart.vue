@@ -13,6 +13,7 @@ const props = defineProps<{
   highlight?: string | null // nom de la série à mettre en surbrillance
   only?: string[] // si non vide : n'afficher que ces séries
   xMin?: number; xMax?: number // bornes de l'axe du temps (ms) : la période demandée, données ou pas
+  zeroEmpty?: boolean // filtre par code HTTP : un intervalle sans requête retenue tombe à 0 au lieu de relier ses voisins
 }>()
 const c = useChartColors()
 
@@ -81,7 +82,7 @@ const option = computed(() => {
       lineStyle: { width: 0 }, itemStyle: { color: col[`--phase-${p.key}`] },
       areaStyle: { color: col[`--phase-${p.key}`], opacity: dim(p.label) ? 0.15 : 1 },
       emphasis: { disabled: true },
-      data: withDots(props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : null] as [string, number | null])),
+      data: withDots(props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : props.zeroEmpty ? 0 : null] as [string, number | null])),
       z: 2 + i,
     }))
   }
@@ -90,7 +91,7 @@ const option = computed(() => {
       name, type: 'line', symbol: 'circle', symbolSize: 0, connectNulls: false, emphasis: { disabled: true },
       itemStyle: { color },
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
-      data: withDots(props.buckets.map(b => [b.t, value(b)] as [string, number | null])), z,
+      data: withDots(props.buckets.map(b => [b.t, props.zeroEmpty && !b.checks ? 0 : value(b)] as [string, number | null])), z,
     })
   if (props.min) line('Minimum', col['--ink-2'], 1.5, 'solid', b => b.min_total_ms, 8)
   if (props.max) line('Maximum', col['--ink'], 1.5, 'solid', b => b.max_total_ms, 8)
@@ -122,7 +123,7 @@ const option = computed(() => {
         const b = props.buckets[items[0]?.dataIndex]
         if (!b) return ''
         const head = `<strong>${fmtDateTime(b.t)}</strong>`
-        if (!b.checks) return `${head}<br>Aucun check`
+        if (!b.checks) return `${head}<br>${props.zeroEmpty ? 'Aucune requête avec ce code' : 'Aucun check'}`
         const rows = items.filter(i => i.value[1] != null).map(i =>
           `${i.marker} ${i.seriesName} <span style="float:right;margin-left:16px">${fmtMs(i.value[1])}</span>`)
         const fails = b.checks - b.successes
