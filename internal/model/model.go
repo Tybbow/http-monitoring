@@ -37,6 +37,8 @@ type Monitor struct {
 	BodyRegex       string `json:"body_regex"`        // expression régulière à retrouver dans le corps
 	JSONChecks      string `json:"json_checks"`       // une condition JSONPath par ligne : $.status == "ok"
 	ExpectedHeaders string `json:"expected_headers"`  // un en-tête de réponse par ligne : « Nom » ou « Nom: valeur »
+	// Garder la page de chaque requête, pas seulement celle des échecs (mode interne seulement : voir check_traces).
+	TraceAll bool `json:"trace_all"`
 
 	// Identifiant résolu et déchiffré par le checker ou l'API juste avant la requête ; jamais sérialisé.
 	Auth    *Auth  `json:"-"`
@@ -85,6 +87,7 @@ type Check struct {
 	TLSExpiry  *time.Time `json:"tls_expiry,omitempty"`
 	IP         string     `json:"ip,omitempty"`         // adresse du serveur contacté (résolue par le DNS)
 	DNSServer  string     `json:"dns_server,omitempty"` // serveur DNS interrogé pour la résolution
+	Trace      bool       `json:"trace,omitempty"`      // la page reçue est gardée (voir Store.GetTrace) ; rempli à la lecture d'une liste
 }
 
 // Report retourne un résumé lisible du check (utilisé par la CLI et les tests).
@@ -356,4 +359,20 @@ type MonitorDefaults struct {
 	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
 	MaxDownloadMs    *float64 `json:"max_download_ms"`
 	MaxTotalMs       *float64 `json:"max_total_ms"`
+}
+
+// Channel : une destination des alertes (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne
+// sortent jamais de la base : Hint ne dit que le nom du serveur.
+type Channel struct {
+	ID            ID          `json:"id"`
+	Name          string      `json:"name"`
+	Kind          string      `json:"kind"`
+	Enabled       bool        `json:"enabled"`
+	AllDomains    bool        `json:"all_domains"`
+	Domains       []DomainRef `json:"domains"` // les domaines suivis quand AllDomains est faux
+	Hint          string      `json:"hint"`
+	LastAttemptAt *time.Time  `json:"last_attempt_at"`
+	LastSentAt    *time.Time  `json:"last_sent_at"`
+	LastError     string      `json:"last_error"` // vide : le dernier envoi a réussi
+	CreatedAt     time.Time   `json:"created_at"`
 }

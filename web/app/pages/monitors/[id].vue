@@ -2,7 +2,7 @@
 import type { Bucket, Check, CodeCount, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
 
 const route = useRoute()
-const { home } = useSite()
+const { home, isPublic } = useSite()
 // Identifiant : 10 chiffres ou lettres ; tout autre texte donne une page introuvable.
 const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { range, label: rangeLabel } = useRange()
@@ -41,6 +41,17 @@ async function loadMore() {
   } finally {
     loadingMore.value = false
   }
+}
+
+// ---- page reçue ----
+// Le bouton « Page » ouvre la réponse gardée d'une requête. Seul le mode interne l'offre : en mode public, les pages
+// gardées ne se lisent qu'avec la clé d'API (elles peuvent contenir des données privées).
+const traceOf = ref<Check | null>(null)
+const hasTrace = computed(() => !isPublic.value && allChecks.value.some(c => c.trace))
+// L'adresse contactée a changé depuis la requête d'avant (le DNS a répondu autre chose) : à rapprocher des erreurs.
+const ipChanged = (i: number) => {
+  const here = allChecks.value[i]?.ip, before = allChecks.value[i + 1]?.ip
+  return !!here && !!before && here !== before
 }
 
 // ---- phrase d'état ----
@@ -457,22 +468,29 @@ const nextPoll = computed(() => {
               <tr>
                 <th>Heure</th><th class="r">Code</th>
                 <th v-for="p in PHASES" :key="p.key" class="r hide-sm">{{ p.label }}</th>
-                <th class="r">Total</th><th class="r hide-sm">Taille</th><th>Résultat</th>
+                <th class="r">Total</th><th class="r hide-sm">Taille</th><th class="hide-sm">Adresse IP</th><th>Résultat</th>
+                <th v-if="hasTrace"><span class="visually-hidden">Page reçue</span></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="c in allChecks" :key="c.id">
+              <tr v-for="(c, i) in allChecks" :key="c.id">
                 <td class="nowrap"><LocalTime :iso="c.checked_at" /></td>
                 <td class="r num" :class="{ 'down-t': !c.success }">{{ c.status_code || '—' }}</td>
                 <td v-for="p in PHASES" :key="p.key" class="r num hide-sm"
                     :class="{ 'deg-t': p.limit(m) != null && p.check(c) > p.limit(m)!, 'down-t': stalledPhase(c) === p.key }">{{ phaseText(c, p) }}</td>
                 <td class="r num">{{ fmtMs(c.total_ms) }}</td>
                 <td class="r num hide-sm">{{ fmtBytes(c.size_bytes) }}</td>
+                <td class="ip hide-sm" :class="{ changed: ipChanged(i) }"
+                    :title="ipChanged(i) ? `Adresse différente de la requête précédente (${allChecks[i + 1]!.ip})` : undefined">{{ c.ip || '—' }}</td>
                 <td :class="c.success ? 'muted' : 'down-t'">{{ c.success ? 'OK' : c.error }}</td>
+                <td v-if="hasTrace" class="r">
+                  <button v-if="c.trace" type="button" class="page-btn" :aria-label="`Voir la page reçue à ${fmtDateTime(c.checked_at)}`" @click="traceOf = c">Page</button>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
+        <TraceDialog v-if="traceOf" :monitor-id="m.id" :check="traceOf" @close="traceOf = null" />
         <button v-if="allChecks.length && !exhausted" type="button" class="more" :disabled="loadingMore" @click="loadMore">
           {{ loadingMore ? 'Chargement…' : 'Afficher les requêtes précédentes' }}
         </button>
@@ -537,6 +555,10 @@ const nextPoll = computed(() => {
 .table-scroll { overflow-x: auto; }
 .checks td, .checks th { font-size: var(--step--1); padding-top: 9px; padding-bottom: 9px; }
 .nowrap { white-space: nowrap; }
+.ip { font-family: var(--font-mono); white-space: nowrap; color: var(--ink-2); }
+.ip.changed { color: var(--degraded); font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
+.page-btn { font: inherit; font-size: var(--step--1); color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+.page-btn:hover { border-color: var(--ink-2); }
 .size { display: grid; grid-template-columns: 200px 1fr; gap: 0 32px; align-items: start; }
 .size-table th { padding: 14px 12px 14px 0; font-weight: 500; border-bottom: 1px solid var(--line-soft); }
 .size-table td { font-weight: 600; }

@@ -18,7 +18,22 @@ export interface Check {
   tls_expiry?: string
   ip?: string
   dns_server?: string
+  trace?: boolean // la page reçue est gardée : GET /api/monitors/<id>/checks/<id>/trace
 }
+
+/** Une page gardée (voir Check.trace). Le corps est en base64 : il peut ne pas être de l'UTF-8. */
+export interface TraceView {
+  proto: string
+  status_code: number
+  content_type: string
+  headers: { name: string; value: string }[]
+  truncated: boolean
+  size_bytes: number
+  body: string
+}
+
+/** GET /<admin>/_api/settings/traces */
+export interface TraceSettings { keep_hours: number; default_hours: number; max_hours: number; bytes: number; count: number }
 
 /** Réponse de « Tester sans enregistrer » : la mesure, et ce que la réponse contenait (administration seulement). */
 export interface ProbeResult extends Check {
@@ -52,6 +67,7 @@ export interface Monitor {
   body_regex?: string
   json_checks?: string
   expected_headers?: string
+  trace_all?: boolean // garder la page de chaque requête, pas seulement celle des échecs (mode interne)
   is_home: boolean // page d'accueil du domaine : sa disponibilité est celle du site (une seule par domaine)
   icon_url: string // icône du domaine : adresse de l'image ('' = aucune) ; en entrée, vide = recherche automatique
   icon_manual: boolean // saisie à la main : jamais remplacée par la recherche automatique
@@ -242,3 +258,19 @@ export interface DnsSettings {
 
 /** GET /<admin>/_api/admin/system */
 export interface SystemInfo { version: string; go_version: string; secrets_key: boolean; mail_configured: boolean }
+
+/** Canal d'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne sont jamais renvoyés : `hint` ne dit que le serveur. */
+export type ChannelKind = 'webhook' | 'slack' | 'discord' | 'teams' | 'telegram' | 'ntfy'
+export interface Channel {
+  id: string
+  name: string
+  kind: ChannelKind
+  enabled: boolean
+  all_domains: boolean
+  domains: { id: string; name: string }[]
+  hint: string
+  last_attempt_at: string | null
+  last_sent_at: string | null
+  last_error: string // vide : le dernier envoi a réussi
+  created_at: string
+}

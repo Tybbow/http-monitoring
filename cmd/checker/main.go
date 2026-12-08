@@ -73,14 +73,16 @@ func main() {
 		os.Exit(1)
 	}
 	store.Secrets = box
-	icons, notices := make(chan struct{}), make(chan struct{})
+	icons, notices, channels := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { iconLoop(ctx, store); close(icons) }()
 	go func() { notifyLoop(ctx, store, mailCfg); close(notices) }()
+	go func() { channelLoop(ctx, store, mailCfg); close(channels) }()
 	sched := NewScheduler(store, *syncEvery, *retention)
 	sched.DNSEnv = *dnsName
 	sched.Run(ctx)
 	<-icons
 	<-notices
+	<-channels
 	slog.Info("checker arrêté")
 }
 

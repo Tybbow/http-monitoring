@@ -227,3 +227,50 @@ ALTER TABLE incidents ADD COLUMN IF NOT EXISTS resolved_notified_at TIMESTAMPTZ 
 ALTER TABLE incidents ALTER COLUMN resolved_notified_at DROP DEFAULT;
 CREATE INDEX IF NOT EXISTS idx_incidents_to_notify ON incidents(id)
     WHERE opened_notified_at IS NULL OR (resolved_at IS NOT NULL AND resolved_notified_at IS NULL);
+
+-- Pages gardées (version 1.8) : ce que le serveur a répondu (en-têtes et corps, compressés en gzip), pour voir après coup
+-- une page d'erreur ou de maintenance. Une requête en échec garde sa page autant que la mesure. Les requêtes réussies ne
+-- gardent la leur que pour une URL qui le demande (trace_all) et plus brièvement (voir les réglages).
+CREATE TABLE IF NOT EXISTS check_traces (
+    check_id   BIGINT      PRIMARY KEY REFERENCES checks(id) ON DELETE CASCADE,
+    checked_at TIMESTAMPTZ NOT NULL,
+    success    BOOLEAN     NOT NULL,
+    size_bytes INTEGER     NOT NULL,           -- taille de la page avant compression, en octets
+    truncated  BOOLEAN     NOT NULL DEFAULT false,
+    data       BYTEA       NOT NULL
+);
+-- Déjà compressé en gzip : PostgreSQL n'a pas à le compresser une seconde fois.
+ALTER TABLE check_traces ALTER COLUMN data SET STORAGE EXTERNAL;
+CREATE INDEX IF NOT EXISTS idx_check_traces_time ON check_traces USING brin(checked_at);
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS trace_all BOOLEAN NOT NULL DEFAULT false;
+
+-- Canaux d'alerte (version 1.8) : webhook, Slack, Discord, Teams, Telegram, ntfy. L'adresse et les jetons sont chiffrés
+-- dans config (SECRETS_KEY) ; hint ne garde que le nom du serveur, pour reconnaître la destination dans la liste.
+CREATE TABLE IF NOT EXISTS channels (
+    id              BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name            TEXT        NOT NULL,
+    kind            TEXT        NOT NULL,
+    config          BYTEA       NOT NULL,
+    hint            TEXT        NOT NULL DEFAULT '',
+    enabled         BOOLEAN     NOT NULL DEFAULT true,
+    all_domains     BOOLEAN     NOT NULL DEFAULT true,
+    last_attempt_at TIMESTAMPTZ,
+    last_sent_at    TIMESTAMPTZ,
+    last_error      TEXT        NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS channels_name_key ON channels (lower(name));
+-- Domaines suivis par un canal qui n'a pas « tous les domaines ».
+CREATE TABLE IF NOT EXISTS channel_domains (
+    channel_id BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    domain_id  BIGINT NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+    PRIMARY KEY (channel_id, domain_id)
+);
+-- Ce que chaque canal a déjà reçu (event : open ou resolve) : un envoi qui échoue est retenté sans jamais doubler un message.
+CREATE TABLE IF NOT EXISTS channel_deliveries (
+    channel_id  BIGINT      NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    incident_id BIGINT      NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    event       TEXT        NOT NULL,
+    sent_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (channel_id, incident_id, event)
+);

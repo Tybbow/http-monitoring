@@ -115,6 +115,23 @@ Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien 
 
 Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
 
+## Connecteurs d'alerte
+
+Les pannes et les rétablissements partent aussi vers un service de messagerie, sans serveur de mail : **webhook** (un POST en JSON, avec signature HMAC facultative, pour un outil de supervision ou un script), **Slack**, **Discord**, **Microsoft Teams** (flux « Workflows »), **Telegram** et **ntfy**.
+
+Dans l'administration, **Paramètres > Notifications > Connecteurs** : on ajoute un connecteur, on choisit tous les domaines ou seulement certains, et le bouton **Tester** envoie un vrai message avant d'enregistrer. L'adresse du webhook et les jetons sont chiffrés dans la base avec `SECRETS_KEY` (la même que celle des identifiants : sans elle, un connecteur ne peut pas être enregistré) et ne s'affichent plus. Un message regroupe les URL d'un même domaine, comme le mail. Un envoi qui échoue est retenté (de 30 secondes à 15 minutes) pendant 24 heures, sans jamais arriver deux fois.
+
+Un webhook reçoit :
+
+```json
+{"source": "ntwrkperf", "status": "down", "title": "Panne : exemple.fr", "text": "…", "link": "https://…/monitors/…",
+ "mass": false, "sent_at": "2026-12-07T20:05:36Z",
+ "alerts": [{"event": "down", "domain": "exemple.fr", "monitor_id": "JQnOb8zykC", "name": "Accueil",
+             "url": "https://exemple.fr/", "cause": "timeout", "started_at": "…"}]}
+```
+
+`status` vaut `down`, `resolved` ou `test`. Avec une clé de signature, l'en-tête `X-Ntwrkperf-Signature: sha256=…` porte le HMAC-SHA256 du corps.
+
 ## Espace d'administration
 
 L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est liée depuis aucune page, ne figure pas dans `robots.txt`, et toute autre adresse reçoit une erreur 404 : c'est une première protection, qui double celle du mot de passe.
@@ -232,7 +249,7 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 ## Limites de cette version
 
 - **Un seul administrateur.** Un mot de passe unique ouvre l'administration : pas de comptes ni de rôles. La consultation est libre pour tous ceux qui atteignent le site ; sur Internet, placez-le derrière HTTPS (voir « Mettre en ligne »).
-- **Alertes par mail seulement** : pas encore de Slack, Discord ou webhook. Les lenteurs ne sont visibles que dans l'interface.
+- **Alertes de panne seulement** : par mail et vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy). Les lenteurs ne sont visibles que dans l'interface.
 - Sondes HTTP seulement : pas de ping, TCP ou base de données en direct.
 
 ## Licence

@@ -1,0 +1,319 @@
+// Package channel envoie les alertes vers des services de messagerie : un webhook générique (JSON), Slack, Discord,
+// Teams, Telegram et ntfy. Un canal est une destination : son adresse et ses jetons sont des secrets (voir db.Channel,
+// qui les chiffre), donc aucun message d'erreur ne les recopie.
+package channel
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Kinds : les types de canaux, dans l'ordre où l'interface les propose.
+var Kinds = []string{"webhook", "slack", "discord", "teams", "telegram", "ntfy"}
+
+// Config : les réglages d'un canal. Tout y est secret sauf ChatID : l'adresse d'un webhook Slack ou Discord est un
+// mot de passe (qui la connaît peut écrire dans le salon).
+type Config struct {
+	URL    string `json:"url,omitempty"`     // webhook, slack, discord, teams ; ntfy : adresse du sujet (https://ntfy.sh/mon-sujet)
+	Token  string `json:"token,omitempty"`   // telegram : jeton du bot ; ntfy : jeton d'accès (facultatif)
+	Secret string `json:"secret,omitempty"`  // webhook : clé de signature HMAC-SHA256 (facultative)
+	ChatID string `json:"chat_id,omitempty"` // telegram : identifiant de la conversation ou du canal
+}
+
+// Alert : une panne ou un rétablissement, tels que les reçoit un webhook.
+type Alert struct {
+	Event      string     `json:"event"` // down ou resolved
+	Domain     string     `json:"domain"`
+	MonitorID  string     `json:"monitor_id"`
+	Name       string     `json:"name"`
+	URL        string     `json:"url"`
+	Cause      string     `json:"cause,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	Link       string     `json:"link,omitempty"`
+}
+
+// Message : ce qui part vers un canal.
+type Message struct {
+	Status string // down, resolved ou test
+	Title  string
+	Text   string // texte brut, plusieurs lignes
+	Link   string // page à ouvrir (facultatif)
+	Mass   bool   // panne générale probable
+	Alerts []Alert
+	SentAt time.Time
+}
+
+// Clean vérifie une configuration complète et retire les champs qui ne servent pas à ce type. Les messages d'erreur sont
+// faits pour l'utilisateur. À la modification, on appelle d'abord Merge : un secret laissé vide est conservé.
+func (c *Config) Clean(kind string) error {
+	c.URL, c.Token = strings.TrimSpace(c.URL), strings.TrimSpace(c.Token)
+	c.Secret, c.ChatID = strings.TrimSpace(c.Secret), strings.TrimSpace(c.ChatID)
+	switch kind {
+	case "webhook", "slack", "discord", "teams", "ntfy":
+		if err := checkURL(c.URL); err != nil {
+			return err
+		}
+		if kind == "ntfy" {
+			if topic(c.URL) == "" {
+				return errors.New("l'adresse doit se terminer par le nom du sujet ntfy (https://ntfy.sh/mon-sujet)")
+			}
+			c.Secret, c.ChatID = "", ""
+			return nil
+		}
+		c.Token, c.ChatID = "", ""
+		if kind != "webhook" {
+			c.Secret = ""
+		}
+	case "telegram":
+		if c.Token == "" {
+			return errors.New("le jeton du bot est obligatoire (donné par @BotFather)")
+		}
+		if c.ChatID == "" {
+			return errors.New("l'identifiant de la conversation est obligatoire")
+		}
+		c.URL, c.Secret = "", ""
+	default:
+		return errors.New("type de canal inconnu")
+	}
+	if len(c.Token) > 300 || len(c.Secret) > 300 || len(c.ChatID) > 100 {
+		return errors.New("valeur trop longue")
+	}
+	return nil
+}
+
+func checkURL(raw string) error {
+	if raw == "" {
+		return errors.New("l'adresse est obligatoire")
+	}
+	if len(raw) > 2000 {
+		return errors.New("adresse trop longue")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return errors.New("l'adresse doit commencer par http:// ou https://")
+	}
+	return nil
+}
+
+// Merge reprend d'une configuration enregistrée les valeurs que la modification laisse vides : un secret absent est conservé.
+func (c Config) Merge(stored Config) Config {
+	if c.URL == "" {
+		c.URL = stored.URL
+	}
+	if c.Token == "" {
+		c.Token = stored.Token
+	}
+	if c.Secret == "" {
+		c.Secret = stored.Secret
+	}
+	if c.ChatID == "" {
+		c.ChatID = stored.ChatID
+	}
+	return c
+}
+
+// Hint : de quoi reconnaître la destination sans rien révéler : le nom du serveur, ou la conversation Telegram.
+func (c Config) Hint(kind string) string {
+	if kind == "telegram" {
+		return "conversation " + c.ChatID
+	}
+	if u, err := url.Parse(c.URL); err == nil {
+		return u.Hostname()
+	}
+	return ""
+}
+
+// topic : le dernier élément du chemin d'une adresse ntfy.
+func topic(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	p := strings.Trim(u.Path, "/")
+	return p[strings.LastIndex(p, "/")+1:]
+}
+
+// telegramAPI : le serveur de l'API des bots (changé par les tests seulement).
+var telegramAPI = "https://api.telegram.org"
+
+// client : délai court et aucune redirection suivie. Une destination qui redirige ailleurs est refusée plutôt que
+// suivie : le message (et ses jetons) ne part que vers l'adresse enregistrée.
+var client = &http.Client{
+	Timeout:       10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// Send envoie un message. L'erreur est lisible par l'utilisateur et ne contient ni l'adresse ni aucun jeton.
+func Send(ctx context.Context, kind string, cfg Config, msg Message) error {
+	if msg.SentAt.IsZero() {
+		msg.SentAt = time.Now().UTC()
+	}
+	var (
+		target  = cfg.URL
+		body    []byte
+		headers = map[string]string{"Content-Type": "application/json"}
+		err     error
+	)
+	switch kind {
+	case "webhook":
+		body, err = json.Marshal(map[string]any{
+			"source": "ntwrkperf", "status": msg.Status, "title": msg.Title, "text": msg.Text, "link": msg.Link,
+			"mass": msg.Mass, "sent_at": msg.SentAt.Format(time.RFC3339), "alerts": nonNil(msg.Alerts),
+		})
+		if cfg.Secret != "" {
+			mac := hmac.New(sha256.New, []byte(cfg.Secret))
+			mac.Write(body)
+			headers["X-Ntwrkperf-Signature"] = "sha256=" + hex.EncodeToString(mac.Sum(nil))
+		}
+	case "slack":
+		body, err = json.Marshal(map[string]string{"text": "*" + slackEscape(msg.Title) + "*\n" + slackEscape(msg.Text)})
+	case "discord":
+		// Aucune mention : un nom d'URL ne doit jamais pouvoir réveiller @everyone.
+		body, err = json.Marshal(map[string]any{
+			"content": cut("**"+msg.Title+"**\n"+msg.Text, 2000), "allowed_mentions": map[string]any{"parse": []string{}},
+		})
+	case "teams":
+		body, err = json.Marshal(map[string]any{"type": "message", "attachments": []any{map[string]any{
+			"contentType": "application/vnd.microsoft.card.adaptive",
+			"content": map[string]any{
+				"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
+				"body": []any{
+					map[string]any{"type": "TextBlock", "text": msg.Title, "weight": "Bolder", "size": "Medium", "wrap": true},
+					map[string]any{"type": "TextBlock", "text": msg.Text, "wrap": true},
+				},
+			},
+		}}})
+	case "telegram":
+		target = telegramAPI + "/bot" + cfg.Token + "/sendMessage"
+		body, err = json.Marshal(map[string]any{
+			"chat_id": cfg.ChatID, "text": cut(msg.Title+"\n\n"+msg.Text, 4096), "disable_web_page_preview": true,
+		})
+	case "ntfy":
+		// Publication en JSON : le titre accentué passe sans codage d'en-tête.
+		u, _ := url.Parse(cfg.URL)
+		t := topic(cfg.URL)
+		u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), t)
+		target = u.String()
+		prio, tag := 3, "white_check_mark"
+		switch msg.Status {
+		case "down":
+			prio, tag = 4, "rotating_light"
+		case "test":
+			tag = "bell"
+		}
+		note := map[string]any{"topic": t, "title": msg.Title, "message": msg.Text, "priority": prio, "tags": []string{tag}}
+		if msg.Link != "" {
+			note["click"] = msg.Link
+		}
+		body, err = json.Marshal(note)
+		if cfg.Token != "" {
+			headers["Authorization"] = "Bearer " + cfg.Token
+		}
+	default:
+		return errors.New("type de canal inconnu")
+	}
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("adresse invalide")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("User-Agent", "ntwrkperf")
+	resp, err := client.Do(req)
+	if err != nil {
+		return cleanErr(err)
+	}
+	defer resp.Body.Close()
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	return statusErr(kind, resp.StatusCode, reply)
+}
+
+// statusErr : le code reçu, sans le corps de la réponse (celui d'un service interne ne regarde pas l'utilisateur), sauf
+// pour Telegram dont la raison (« chat not found ») est la seule façon de comprendre un refus.
+func statusErr(kind string, code int, reply []byte) error {
+	switch {
+	case code >= 300 && code < 400:
+		return fmt.Errorf("réponse %d : la destination redirige, l'adresse enregistrée n'est pas la bonne", code)
+	case code == 401 || code == 403:
+		return fmt.Errorf("réponse %d : accès refusé (jeton ou clé incorrects)", code)
+	case code == 404:
+		return fmt.Errorf("réponse %d : destination introuvable (adresse ou jeton incorrects)", code)
+	}
+	if kind == "telegram" {
+		var t struct {
+			Description string `json:"description"`
+		}
+		if json.Unmarshal(reply, &t) == nil && t.Description != "" {
+			return fmt.Errorf("réponse %d : %s", code, cut(t.Description, 200))
+		}
+	}
+	return fmt.Errorf("réponse %d", code)
+}
+
+// cleanErr décrit une erreur réseau sans l'adresse visitée : Go la recopie dans ses erreurs, et l'adresse d'un
+// webhook ou le jeton d'un bot Telegram sont des secrets.
+func cleanErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var dns *net.DNSError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("délai dépassé : la destination ne répond pas")
+	case errors.As(err, &dns):
+		return errors.New("nom introuvable (DNS)")
+	}
+	return errors.New(err.Error())
+}
+
+func nonNil(a []Alert) []Alert {
+	if a == nil {
+		return []Alert{}
+	}
+	return a
+}
+
+// slackEscape : les trois caractères qui ont un sens pour Slack.
+func slackEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// cut coupe un texte à n caractères (et non n octets).
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// TestMessage : le message du bouton « Tester ».
+func TestMessage() Message {
+	return Message{
+		Status: "test", Title: "ntwrkperf : message de test",
+		Text: "Ce message vérifie que ce canal fonctionne. Les alertes de panne arriveront ici.",
+	}
+}

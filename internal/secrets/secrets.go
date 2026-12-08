@@ -12,8 +12,8 @@ import (
 
 const MinKeyLength = 16
 
-// ErrNoKey : SECRETS_KEY n'est pas définie ; les identifiants ne peuvent ni s'enregistrer ni se lire.
-var ErrNoKey = errors.New("SECRETS_KEY n'est pas définie : les identifiants sont indisponibles")
+// ErrNoKey : SECRETS_KEY n'est pas définie ; ni les identifiants ni les canaux d'alerte ne peuvent s'enregistrer ou se lire.
+var ErrNoKey = errors.New("SECRETS_KEY n'est pas définie dans le fichier .env : les identifiants et les canaux d'alerte ne peuvent pas être enregistrés")
 
 // Box chiffre et déchiffre. Une Box nulle (clé absente) refuse tout.
 type Box struct{ aead cipher.AEAD }

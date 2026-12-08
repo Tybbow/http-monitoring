@@ -15,6 +15,7 @@ export const settingsMenu: SettingsGroup[] = [
   {
     id: 'notifications', title: 'Notifications', icon: 'bell', items: [
       { slug: 'mail', label: 'Envoi des mails', summary: 'Serveur SMTP, mail de test' },
+      { slug: 'connecteurs', label: 'Connecteurs', summary: 'Webhook, Slack, Discord, Teams, Telegram, ntfy' },
       { slug: 'abonnes', label: 'Abonnés', summary: 'Adresses abonnées aux alertes' },
     ],
   },
@@ -27,6 +28,7 @@ export const settingsMenu: SettingsGroup[] = [
   {
     id: 'donnees', title: 'Données', icon: 'data', items: [
       { slug: 'base', label: 'Base de données', summary: 'Taille, mesures, conservation' },
+      { slug: 'pages', label: 'Pages gardées', summary: 'Réponses des serveurs, durée de conservation' },
     ],
   },
   {
@@ -86,6 +88,17 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Adresse du site', text: 'PUBLIC_URL sert aux liens des mails (confirmation, désabonnement). Sans elle, l\'abonnement n\'est pas proposé aux visiteurs.' },
     { term: 'Fuseau horaire', text: 'Celui des heures écrites dans les mails. Il vient de la variable MAIL_TZ (Europe/Paris par défaut).' },
   ],
+  connecteurs: [
+    { term: 'À quoi ça sert', text: 'Envoyer les alertes de panne et de rétablissement vers un service de messagerie, en plus des mails. Un message par passage et par connecteur, qui regroupe les URL d\'un même domaine.' },
+    { term: 'Webhook', text: 'Un POST en JSON (source, status, title, text, link, alerts) vers l\'adresse de votre choix : un serveur de supervision, un script, un outil d\'astreinte. Avec une clé de signature, l\'en-tête X-Ntwrkperf-Signature permet de vérifier l\'origine du message.' },
+    { term: 'Slack, Discord, Teams', text: 'L\'adresse d\'un webhook entrant (Slack, Discord) ou d\'un flux « Workflows » (Teams). Celui qui connaît cette adresse peut écrire dans le salon : elle est chiffrée ici et ne s\'affiche plus.' },
+    { term: 'Telegram', text: 'Le jeton du bot (@BotFather) et l\'identifiant de la conversation. Ajoutez le bot à la conversation, puis testez.' },
+    { term: 'ntfy', text: 'Notifications sur téléphone ou ordinateur. Indiquez l\'adresse du sujet. Une panne arrive avec une priorité élevée.' },
+    { term: 'Domaines', text: 'Un connecteur reçoit tous les domaines, ou seulement ceux que vous cochez. Il ne reçoit que les pannes arrivées après sa création.' },
+    { term: 'Tester', text: 'Envoie un vrai message de test avec ce qui est saisi, sans enregistrer. Sur un connecteur enregistré, laisser un champ secret vide utilise la valeur enregistrée.' },
+    { term: 'Si l\'envoi échoue', text: 'Le dernier résultat s\'affiche dans la liste. L\'envoi est retenté (30 s, 1 min, 2 min… jusqu\'à 15 min) pendant 24 heures, sans jamais envoyer deux fois le même message.' },
+    { term: 'Clé de chiffrement', text: 'Sans SECRETS_KEY dans le .env, un connecteur ne peut pas être enregistré. Si la clé change, les connecteurs existants deviennent illisibles : il faut les saisir de nouveau.' },
+  ],
   abonnes: [
     { term: 'Abonnement', text: 'Un visiteur s\'abonne aux pannes d\'un ou de plusieurs domaines, ou de tous. Il reçoit un mail de confirmation : sans clic sur le lien, il n\'est pas alerté.' },
     { term: 'En attente', text: 'L\'adresse n\'a pas encore confirmé. Elle ne reçoit aucune alerte.' },
@@ -108,6 +121,12 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Taille', text: 'Taille de la base PostgreSQL sur le disque, index compris.' },
     { term: 'Conservation', text: 'Les mesures de plus de 30 jours sont supprimées chaque heure. La durée et l\'agrégation (précision réduite pour l\'historique long) deviendront réglables ici dans une prochaine version.' },
     { term: 'Sauvegarde', text: 'pg_dump depuis le conteneur db (voir le README). Les domaines, URL et réglages tiennent dans quelques dizaines de ko.' },
+  ],
+  pages: [
+    { term: 'À quoi ça sert', text: 'Quand une requête échoue (503, texte attendu absent, maintenance…), la page reçue est gardée avec la mesure : on voit ce que le serveur a vraiment répondu. Elle est compressée (gzip) et coupée au-delà d\'un mégaoctet.' },
+    { term: 'Requêtes réussies', text: 'Leur page n\'est gardée que pour une URL dont la case « Garder la page de chaque requête » est cochée, et seulement en mode interne. Elle disparaît au bout de la durée réglée ici.' },
+    { term: 'Place', text: 'Une page compressée pèse quelques ko. Garder toutes les pages de beaucoup d\'URL rapides remplit le disque : gardez une durée courte et cochez la case des seules URL utiles.' },
+    { term: 'Qui peut les voir', text: 'En mode interne, tous ceux qui voient le site (le bouton « Page » du tableau des requêtes). En mode public, personne sur le site : seule la clé d\'API les lit. Les valeurs des cookies ne sont pas gardées.' },
   ],
   acces: [
     { term: 'Adresse secrète', text: 'ADMIN_PATH : toute autre adresse répond 404. Elle n\'apparaît dans aucune page publique ni dans robots.txt.' },

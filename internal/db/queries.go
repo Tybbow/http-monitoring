@@ -80,14 +80,14 @@ func (s *Store) UpdateMonitor(ctx context.Context, m *model.Monitor) error {
 		max_dns_ms=$17, max_connect_ms=$18, max_tls_ms=$19, max_ttfb_ms=$20,
 		max_download_ms=$21, max_total_ms=$22, is_home=$23,
 		body_type=$24, browser_headers=$25, target_ip=$26, ip_version=$27, insecure_tls=$28, credential_id=$29,
-		body_not_contains=$30, body_regex=$31, json_checks=$32, expected_headers=$33, updated_at=now()
+		body_not_contains=$30, body_regex=$31, json_checks=$32, expected_headers=$33, trace_all=$34, updated_at=now()
 		WHERE id=$1 RETURNING updated_at`,
 		m.ID, m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds,
 		m.TimeoutSeconds, m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes,
 		m.FollowRedirects, m.Enabled, m.AlertEnabled, m.FailureThreshold,
 		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome,
 		m.BodyType, m.BrowserHeaders, m.TargetIP, m.IPVersion, m.InsecureTLS, m.CredentialID,
-		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders).Scan(&m.UpdatedAt)
+		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders, m.TraceAll).Scan(&m.UpdatedAt)
 	if err != nil {
 		return err // sql.ErrNoRows si le monitor n'existe pas
 	}

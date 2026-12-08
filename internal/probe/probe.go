@@ -62,18 +62,27 @@ func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // Run exécute le check d'un monitor et retourne toujours un Check (jamais nil).
 // Les erreurs réseau sont consignées dans Check.Error.
-func Run(ctx context.Context, m model.Monitor) model.Check { return run(ctx, m, nil) }
+func Run(ctx context.Context, m model.Monitor) model.Check { return run(ctx, m, nil, nil) }
+
+// RunTrace fait comme Run et garde aussi la page reçue (en-têtes et début du corps) pour que le checker puisse la
+// ranger : voir Trace. La page reste vide quand le serveur n'a rien répondu (délai dépassé, connexion refusée…).
+func RunTrace(ctx context.Context, m model.Monitor) (model.Check, Trace) {
+	var t Trace
+	chk := run(ctx, m, nil, &t)
+	return chk, t
+}
 
 // Inspect fait comme Run et rapporte aussi ce que la réponse contient : ses en-têtes et le titre de la page. Réservé
 // au test d'une URL dans l'administration : ces détails ne sont ni enregistrés ni montrés au public.
 func Inspect(ctx context.Context, m model.Monitor) (model.Check, Response) {
 	r := Response{Headers: []Header{}}
-	chk := run(ctx, m, &r)
+	chk := run(ctx, m, &r, nil)
 	return chk, r
 }
 
-// run : voir Run. out, s'il n'est pas nil, reçoit le détail de la réponse (le corps est alors lu en entier).
-func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
+// run : voir Run. out, s'il n'est pas nil, reçoit le détail de la réponse (le corps est alors lu en entier) ; tr, s'il
+// n'est pas nil, reçoit la page à garder (le corps n'est gardé que jusqu'à traceCap : la mémoire reste bornée).
+func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.Check {
 	chk := model.Check{MonitorID: m.ID, CheckedAt: time.Now().UTC()}
 
 	ctx, cancel := context.WithTimeout(ctx, m.Timeout())
@@ -318,6 +327,7 @@ func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
 		data      []byte
 		truncated bool
 	)
+	var kept *capWriter
 	if needsBody(m) || out != nil {
 		// Les vérifications ne portent que sur les maxBody premiers octets.
 		data, copyErr = io.ReadAll(io.LimitReader(resp.Body, maxBody))
@@ -328,9 +338,25 @@ func run(ctx context.Context, m model.Monitor, out *Response) model.Check {
 			truncated = k > 0
 		}
 	} else {
-		n, copyErr = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		var w io.Writer = io.Discard
+		if tr != nil {
+			kept = &capWriter{limit: traceCap}
+			w = kept
+		}
+		n, copyErr = io.Copy(w, io.LimitReader(resp.Body, maxBody))
 	}
 	end := time.Now()
+	if tr != nil {
+		tr.Proto, tr.Status, tr.Headers = resp.Proto, resp.StatusCode, traceHeaders(resp.Header)
+		if kept != nil {
+			tr.Body, tr.Truncated = kept.buf, kept.n > int64(len(kept.buf))
+		} else {
+			tr.Body, tr.Truncated = data, truncated
+			if len(data) > traceCap {
+				tr.Body, tr.Truncated = data[:traceCap], true
+			}
+		}
+	}
 	if out != nil {
 		out.Proto, out.Headers = resp.Proto, headerList(resp.Header)
 		out.Title = pageTitle(data, resp.Header.Get("Content-Type"))

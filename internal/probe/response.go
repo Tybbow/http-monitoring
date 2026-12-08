@@ -38,6 +38,46 @@ func headerList(h http.Header) []Header {
 	return out
 }
 
+// traceCap : taille maximale d'une page gardée (avant compression). Au-delà, elle est coupée.
+const traceCap = 1 << 20
+
+// Trace : ce que le serveur a répondu, pour le garder (voir RunTrace).
+type Trace struct {
+	Proto     string
+	Status    int
+	Headers   []Header
+	Body      []byte // les traceCap premiers octets au plus
+	Truncated bool   // la page était plus longue
+}
+
+// capWriter garde les premiers octets écrits et compte tous les autres : une page se garde sans être lue en entier.
+type capWriter struct {
+	buf   []byte
+	limit int
+	n     int64 // octets reçus au total
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	w.n += int64(len(p))
+	if room := w.limit - len(w.buf); room > 0 {
+		w.buf = append(w.buf, p[:min(room, len(p))]...)
+	}
+	return len(p), nil
+}
+
+// traceHeaders : les en-têtes à garder. La valeur d'un cookie (identifiant de session du site surveillé) n'a rien à
+// faire dans la base : seul son nom est gardé.
+func traceHeaders(h http.Header) []Header {
+	out := headerList(h)
+	for i, x := range out {
+		if strings.EqualFold(x.Name, "Set-Cookie") {
+			name, _, _ := strings.Cut(x.Value, "=")
+			out[i].Value = name + "=(valeur non gardée)"
+		}
+	}
+	return out
+}
+
 var titleTag = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
 // pageTitle lit le titre d'une page HTML dans ses 256 premiers Ko ; vide pour tout autre type de contenu.

@@ -117,6 +117,23 @@ From then on, anyone can subscribe from a domain's page. The address receives no
 
 To keep emails out of spam folders, make sure the sender's domain publishes an SPF record and signs its mail with DKIM.
 
+## Alert connectors
+
+Outages and recoveries can also go to a messaging service, with no mail server: **webhook** (a JSON POST, with an optional HMAC signature, for a monitoring tool or a script), **Slack**, **Discord**, **Microsoft Teams** ("Workflows" flow), **Telegram** and **ntfy**.
+
+In the administration area, **Settings > Notifications > Connecteurs**: add a connector, choose all domains or only some, and the **Tester** (Test) button sends a real message before you save. The webhook address and tokens are encrypted in the database with `SECRETS_KEY` (the same key as the credentials: without it, a connector cannot be saved) and are never shown again. A message groups the URLs of one domain, like the email does. A failed delivery is retried (from 30 seconds up to 15 minutes) for 24 hours, and never arrives twice.
+
+A webhook receives:
+
+```json
+{"source": "ntwrkperf", "status": "down", "title": "Panne : exemple.fr", "text": "…", "link": "https://…/monitors/…",
+ "mass": false, "sent_at": "2026-12-07T20:05:36Z",
+ "alerts": [{"event": "down", "domain": "exemple.fr", "monitor_id": "JQnOb8zykC", "name": "Accueil",
+             "url": "https://exemple.fr/", "cause": "timeout", "started_at": "…"}]}
+```
+
+`status` is `down`, `resolved` or `test`. With a signing key, the `X-Ntwrkperf-Signature: sha256=…` header carries the HMAC-SHA256 of the body.
+
 ## Administration area
 
 The administration area is at `/<ADMIN_PATH>`. That address is linked from no page, is not in `robots.txt`, and any other address gets a 404: a first protection, on top of the password.
@@ -234,7 +251,7 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 ## Limitations of this version
 
 - **A single administrator.** One password opens the administration area: no accounts or roles. Anyone who can reach the site can look at it; on the Internet, put it behind HTTPS (see "Going online").
-- **Email alerts only**: no Slack, Discord or webhook yet. Slowness is only visible in the interface.
+- **Outage alerts only**: by email and to connectors (webhook, Slack, Discord, Teams, Telegram, ntfy). Slowness is only visible in the interface.
 - HTTP probes only: no ping, raw TCP or direct database checks.
 
 ## License

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monitoring/internal/db"
@@ -19,6 +20,9 @@ type Scheduler struct {
 	syncEvery time.Duration
 	retention time.Duration
 	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
+
+	// Mode du site (relu à chaque synchronisation) : seul le mode interne garde la page de chaque requête, voir check.
+	public atomic.Bool
 
 	wg      sync.WaitGroup
 	running map[model.ID]*job
@@ -79,6 +83,11 @@ func (s *Scheduler) syncDNS(ctx context.Context) {
 
 func (s *Scheduler) sync(ctx context.Context) {
 	s.syncDNS(ctx)
+	if p, err := s.store.Presentation(ctx); err != nil {
+		slog.Error("lecture du mode du site", "err", err)
+	} else {
+		s.public.Store(p)
+	}
 	monitors, err := s.store.ListEnabledMonitors(ctx)
 	if err != nil {
 		slog.Error("lecture des monitors", "err", err)
@@ -150,7 +159,7 @@ func (s *Scheduler) loop(ctx context.Context, m model.Monitor) {
 }
 
 func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
-	c := probe.Run(ctx, m)
+	c, page := probe.RunTrace(ctx, m)
 	if ctx.Err() != nil { // arrêt en cours : résultat non fiable
 		return
 	}
@@ -161,9 +170,26 @@ func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 		slog.Error("écriture du check", "monitor", m.Name, "err", err)
 		return
 	}
+	s.keepPage(wctx, m, c, page)
 	slog.Info("check", "monitor", m.Name, "ok", c.Success, "status", c.StatusCode,
 		"total_ms", round(c.TotalMs), "dl_ms", round(c.DownloadMs), "err", c.Error)
 	s.trackIncident(wctx, m, c)
+}
+
+// keepPage range la page reçue : toujours pour une requête en échec (on veut voir ce que le serveur a répondu), et pour
+// une requête réussie seulement si l'URL le demande et que le site est en mode interne. Pas de page (aucune réponse) :
+// rien à ranger, l'erreur de la mesure dit déjà ce qui s'est passé.
+func (s *Scheduler) keepPage(ctx context.Context, m model.Monitor, c model.Check, page probe.Trace) {
+	if page.Status == 0 || (c.Success && !(m.TraceAll && !s.public.Load())) {
+		return
+	}
+	data, raw, err := probe.EncodeTrace(page)
+	if err == nil {
+		err = s.store.InsertTrace(ctx, c, raw, page.Truncated, data)
+	}
+	if err != nil {
+		slog.Error("écriture de la page", "monitor", m.Name, "err", err)
+	}
 }
 
 func (s *Scheduler) purge(ctx context.Context) {
@@ -174,6 +200,16 @@ func (s *Scheduler) purge(ctx context.Context) {
 	}
 	if n > 0 {
 		slog.Info("purge des anciens checks", "supprimés", n)
+	}
+	hours, err := s.store.TraceKeepHours(ctx)
+	if err != nil {
+		slog.Error("durée des pages gardées", "err", err)
+		return
+	}
+	if n, err := s.store.PurgeTraces(ctx, time.Duration(hours)*time.Hour); err != nil {
+		slog.Error("purge des pages", "err", err)
+	} else if n > 0 {
+		slog.Info("purge des pages gardées", "supprimées", n)
 	}
 }
 

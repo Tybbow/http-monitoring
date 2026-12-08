@@ -9,6 +9,7 @@ const emit = defineEmits<{ saved: [Monitor] }>()
 const L = adminLabels.form
 const route = useRoute()
 const { api } = useAdmin()
+const { isPublic } = useSite()
 const editing = computed(() => !!props.monitor)
 const m = props.monitor
 
@@ -39,6 +40,7 @@ const form = reactive({
   credential_id: m?.credential_id ?? null as string | null,
   // Décoché par défaut : une redirection inattendue (page de connexion…) se voit au lieu d'être suivie.
   follow_redirects: m?.follow_redirects ?? false,
+  trace_all: m?.trace_all ?? false,
   is_home: m?.is_home ?? false,
   alert: alertFormFrom(m),
 })
@@ -53,6 +55,7 @@ const requestPayload = () => ({
   target_ip: form.target_ip.trim(),
   ip_version: form.ip_version,
   insecure_tls: form.insecure_tls,
+  trace_all: form.trace_all,
   credential_id: form.credential_id,
   expected_body: form.expected_body,
   body_not_contains: form.body_not_contains,
@@ -352,6 +355,10 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
               <label class="check wide">
                 <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
               </label>
+              <label class="check wide home">
+                <input v-model="form.trace_all" type="checkbox" :disabled="isPublic">
+                <span>{{ L.traceAll }}<span class="help">{{ isPublic ? L.traceAllPublic : L.traceAllHelp }}</span></span>
+              </label>
             </section>
           </div>
         </details>
@@ -384,19 +391,29 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         {{ result.success ? `Réponse ${result.status_code} en ${fmtMs(result.total_ms)}.` : result.error }}
       </p>
       <template v-if="result.status_code">
-        <table class="grid-table rt">
-          <caption class="rt-cap">{{ L.measure }}</caption>
-          <thead><tr><th scope="col">{{ L.step }}</th><th scope="col" class="r">{{ L.duration }}</th></tr></thead>
-          <tbody>
-            <tr v-for="r in rows" :key="r.key">
-              <th scope="row">{{ r.label }}</th><td class="num r" :class="{ slow: r.slow }">{{ fmtMs(r.value) }}</td>
-            </tr>
-            <tr class="total"><th scope="row">Total</th><td class="num r" :class="{ slow: totalSlow }">{{ fmtMs(result.total_ms) }}</td></tr>
-            <tr><th scope="row">Taille</th><td class="num r">{{ fmtBytes(result.size_bytes) }}</td></tr>
-            <tr v-if="result.ip"><th scope="row">Adresse IP</th><td class="r">{{ result.ip }}</td></tr>
-            <tr v-if="result.dns_server"><th scope="row">Serveur DNS</th><td class="r">{{ dnsLabel(result.dns_server) }}</td></tr>
-          </tbody>
-        </table>
+        <div class="table-scroll">
+          <table class="grid-table checks">
+            <caption class="rt-cap">{{ L.measure }}</caption>
+            <thead>
+              <tr>
+                <th class="r">{{ L.code }}</th>
+                <th v-for="r in rows" :key="r.key" class="r">{{ r.label }}</th>
+                <th class="r">{{ L.total }}</th><th class="r">{{ L.size }}</th><th>{{ L.ip }}</th><th>{{ L.dnsServer }}</th><th>{{ L.result }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="r num" :class="{ slow: !result.success }">{{ result.status_code }}</td>
+                <td v-for="r in rows" :key="r.key" class="r num" :class="{ slow: r.slow }">{{ fmtMs(r.value) }}</td>
+                <td class="r num" :class="{ slow: totalSlow }">{{ fmtMs(result.total_ms) }}</td>
+                <td class="r num">{{ fmtBytes(result.size_bytes) }}</td>
+                <td class="mono nowrap">{{ result.ip || '—' }}</td>
+                <td class="nowrap">{{ result.dns_server ? dnsLabel(result.dns_server) : '—' }}</td>
+                <td :class="result.success ? 'muted' : 'slow'">{{ result.success ? 'OK' : result.error }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
         <table class="grid-table rt">
           <caption class="rt-cap">Réponse</caption>
@@ -461,7 +478,10 @@ textarea.input { resize: vertical; min-height: 4.5em; }
 .panel-body { padding: 20px 18px 24px; border-top: 1px solid var(--line-soft); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .err { margin: 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
-.result { margin-top: 48px; max-width: 760px; }
+.result { margin-top: 48px; max-width: 960px; }
+.table-scroll { overflow-x: auto; margin-bottom: 32px; }
+.checks td, .checks th { font-size: var(--step--1); padding-top: 9px; padding-bottom: 9px; }
+.nowrap { white-space: nowrap; }
 .verdict { font-size: var(--step-1); font-weight: 600; margin: 8px 0 16px; overflow-wrap: anywhere; }
 .verdict.ok { color: var(--up); }
 .verdict.ko { color: var(--down); }

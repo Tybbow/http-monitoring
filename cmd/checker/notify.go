@@ -141,6 +141,30 @@ func forSubscriber(sub model.Subscriber, notices []db.Notice) []db.Notice {
 // composeAlert écrit le mail d'un abonné : pannes puis rétablissements, regroupés par domaine.
 func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.Notice, last map[model.ID][]model.Check,
 	mass bool, downDomains, active int) mail.Message {
+	var b strings.Builder
+	b.WriteString(alertBody(cfg, opens, resolves, last, mass, downDomains, active))
+	b.WriteString("-- \n")
+	if sub.AllDomains {
+		b.WriteString("Vous recevez ce mail car vous êtes abonné aux alertes de tous les domaines.\n")
+	} else {
+		names := make([]string, len(sub.Domains))
+		for i, d := range sub.Domains {
+			names[i] = d.Name
+		}
+		fmt.Fprintf(&b, "Vous recevez ce mail car vous êtes abonné aux alertes de : %s.\n", strings.Join(names, ", "))
+	}
+	msg := mail.Message{To: sub.Email, Subject: alertSubject(opens, resolves, mass, downDomains), Body: b.String()}
+	if cfg.PublicURL != "" {
+		msg.Unsubscribe = cfg.Link("/abonnement?jeton=" + sub.Token)
+		fmt.Fprintf(&b, "Gérer ou arrêter ces alertes : %s\n", msg.Unsubscribe)
+		msg.Body = b.String()
+	}
+	return msg
+}
+
+// alertBody : le texte d'une alerte, commun aux mails et aux canaux (Slack, Telegram…) : pannes puis rétablissements,
+// regroupés par domaine.
+func alertBody(cfg mail.Config, opens, resolves []db.Notice, last map[model.ID][]model.Check, mass bool, downDomains, active int) string {
 	now := time.Now().In(cfg.Location)
 	var b strings.Builder
 	if mass {
@@ -157,13 +181,7 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 			if cs := last[n.MonitorID]; len(cs) > 0 {
 				c = &cs[0]
 			}
-			cause := n.LastError
-			if c != nil {
-				if p := stalled(*c); p != "" {
-					cause += ", bloqué à l'étape " + p
-				}
-			}
-			if cause != "" {
+			if cause := causeOf(n, c); cause != "" {
 				fmt.Fprintf(&b, "  Cause : %s\n", cause)
 			}
 			if c != nil {
@@ -191,24 +209,18 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 		}
 		b.WriteString("\n")
 	}
+	return b.String()
+}
 
-	b.WriteString("-- \n")
-	if sub.AllDomains {
-		b.WriteString("Vous recevez ce mail car vous êtes abonné aux alertes de tous les domaines.\n")
-	} else {
-		names := make([]string, len(sub.Domains))
-		for i, d := range sub.Domains {
-			names[i] = d.Name
+// causeOf : la dernière erreur de l'incident, et l'étape où la requête s'est arrêtée quand elle est restée sans réponse.
+func causeOf(n db.Notice, c *model.Check) string {
+	cause := n.LastError
+	if c != nil {
+		if p := stalled(*c); p != "" {
+			cause += ", bloqué à l'étape " + p
 		}
-		fmt.Fprintf(&b, "Vous recevez ce mail car vous êtes abonné aux alertes de : %s.\n", strings.Join(names, ", "))
 	}
-	msg := mail.Message{To: sub.Email, Subject: alertSubject(opens, resolves, mass, downDomains), Body: b.String()}
-	if cfg.PublicURL != "" {
-		msg.Unsubscribe = cfg.Link("/abonnement?jeton=" + sub.Token)
-		fmt.Fprintf(&b, "Gérer ou arrêter ces alertes : %s\n", msg.Unsubscribe)
-		msg.Body = b.String()
-	}
-	return msg
+	return cause
 }
 
 func alertSubject(opens, resolves []db.Notice, mass bool, downDomains int) string {

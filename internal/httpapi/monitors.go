@@ -453,6 +453,18 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	ids := make([]model.ID, len(checks))
+	for i, c := range checks {
+		ids[i] = c.ID
+	}
+	kept, err := s.store.TracedChecks(r.Context(), ids)
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	for i := range checks {
+		checks[i].Trace = kept[checks[i].ID]
+	}
 	writeJSON(w, http.StatusOK, checks)
 }
 
