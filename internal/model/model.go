@@ -302,6 +302,9 @@ type Overview struct {
 	Counts        Counts   `json:"counts"`
 	OpenIncidents int      `json:"open_incidents"`
 	Uptime24h     *float64 `json:"uptime_24h"`
+	// Checker : l'état du service qui fait les mesures. Vide quand tout va bien, « stopped » quand il ne donne plus de
+	// battement depuis 3 minutes (les chiffres affichés ne sont plus à jour), « network » quand son réseau est interrompu.
+	Checker string `json:"checker"`
 }
 
 // SiteInfo : ce que la page d'accueil publique a besoin de savoir (lisible sans clé : aucun détail privé).

@@ -33,6 +33,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Serveur DNS au choix : Cloudflare, Google, celui de la machine (pour les noms internes d'une entreprise) ou une adresse IP.
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
 - Graphiques de latence par phase, historique sur 1 h, 6 h, 24 h, 7 jours ou 30 jours, en moyennes ou en données brutes (une requête, un point).
+- Export CSV ou JSON de chaque requête, ou des résumés par heure et par jour (`precision=hour` ou `day`) pour les périodes plus anciennes que les mesures brutes.
 - Conservation en trois niveaux, réglable : mesures brutes 40 jours (de quoi relever le mois précédent avec `range=last_month`), résumés par heure 6 mois, résumés par jour sans limite.
 - Seuils de lenteur par phase, incidents ouverts et fermés automatiquement. Une URL peut aussi alerter quand elle devient nettement plus lente que d'habitude : son temps habituel (médiane et écart des 7 derniers jours) se calcule tout seul, sans seuil à régler.
 - Maintenance : un mot à saisir dans « Réponse attendue » ; si la réponse le contient, l'URL est en maintenance (ni incident ni alerte, page gardée, mention dans l'interface).
@@ -83,7 +84,7 @@ Les réglages se font dans le fichier `.env` :
 | `API_HOST` | `127.0.0.1` | Adresse d'écoute de l'API : la machine seulement par défaut. |
 | `SECRETS_KEY` | *(vide)* | Chiffre les identifiants (mots de passe, jetons) enregistrés dans l'administration : 16 caractères au moins (`openssl rand -base64 32`). Facultative tant que vous n'enregistrez aucun identifiant ; à sauvegarder avec le `.env` (sans elle, les identifiants sont illisibles). |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` ou une adresse IP (`10.0.0.53`). Une liste séparée par des virgules ajoute jusqu'à deux serveurs de secours (`systeme,cloudflare`) : ils ne servent que si le principal ne répond pas, jamais pour un nom qui n'existe pas. Réglable aussi dans l'administration. |
-| `POSTGRES_PASSWORD` | `monitoring` | Mot de passe de la base. |
+| `POSTGRES_PASSWORD` | *(obligatoire)* | Mot de passe de la base, fixé au premier démarrage. Une base créée avant la 1.8.3 avec l'ancien mot de passe par défaut : `POSTGRES_PASSWORD=monitoring`. |
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
 | `CORS_ORIGIN` | `*` | Origine autorisée à appeler l'API directement. |
 | `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. Ces réglages `SMTP_*`, `PUBLIC_URL` et `MAIL_TZ` servent tant que rien n'est enregistré dans l'administration. |

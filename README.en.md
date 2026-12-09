@@ -35,6 +35,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Choice of DNS server: Cloudflare, Google, the host's own resolver (for internal company names) or an IP address.
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
 - Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days, averaged or as raw data (one request, one point).
+- CSV or JSON export of every request, or of hourly and daily summaries (`precision=hour` or `day`) for periods older than the raw measurements.
 - Three-level retention, adjustable: raw measurements for 40 days (enough to export the previous month with `range=last_month`), hourly summaries for 6 months, daily summaries without limit.
 - Per-phase slowness thresholds, incidents opened and closed automatically. A URL can also alert when it becomes clearly slower than usual: its usual time (median and spread over the last 7 days) is computed automatically, with no threshold to set.
 - Maintenance: a word to enter in "Expected response"; if the response contains it, the URL is in maintenance (no incident, no alert, page kept, shown in the interface).
@@ -85,7 +86,7 @@ Settings live in the `.env` file:
 | `API_HOST` | `127.0.0.1` | API listen address: this machine only by default. |
 | `SECRETS_KEY` | *(empty)* | Encrypts the credentials (passwords, tokens) saved in the administration area: at least 16 characters (`openssl rand -base64 32`). Optional until you save a credential; back it up with the `.env` (without it, saved credentials are unreadable). |
 | `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). A comma-separated list adds up to two fallback servers (`systeme,cloudflare`): they are only used when the primary does not answer, never for a name that does not exist. Also adjustable in the administration area. |
-| `POSTGRES_PASSWORD` | `monitoring` | Database password. |
+| `POSTGRES_PASSWORD` | *(required)* | Database password, set on the database's first start. A database created before 1.8.3 with the old default password: `POSTGRES_PASSWORD=monitoring`. |
 | `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
 | `CORS_ORIGIN` | `*` | Origin allowed to call the API directly. |
 | `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. These `SMTP_*`, `PUBLIC_URL` and `MAIL_TZ` settings apply as long as nothing is saved in the administration area. |

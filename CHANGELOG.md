@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.3 (9 décembre 2026)
+
+Attention à la mise à jour : `POSTGRES_PASSWORD` devient obligatoire dans `.env`. Docker Compose refuse de démarrer sans lui, avec un message qui le dit. Une base créée avec l'ancien mot de passe par défaut continue de fonctionner : ajoutez `POSTGRES_PASSWORD=monitoring` à `.env`, rien d'autre ne change. Le guide INSTALL.md explique comment en choisir un meilleur ensuite.
+
+- Page d'une URL : un petit « ? » à côté de la légende ouvre une fenêtre qui explique le graphique : les cinq phases, minimum, moyenne et maximum, p95 et moyenne tronquée, données brutes, filtre par code, légende, seuil, zoom vertical, barre d'historique et lecture au-delà des mesures brutes.
+- Export : `precision=hour` ou `precision=day` renvoie les résumés par heure ou par jour (requêtes, réussies, dépassements, moyennes par phase, p95, moyenne tronquée, minimum, maximum, taille), qui remontent bien après les mesures brutes. Un mois entier se relève donc à tout moment (`range=last_month&precision=day`), et pas seulement jusqu'au 9. Le bouton d'export de la page d'une URL propose 7 jours et 30 jours par heure, le mois précédent et 12 mois par jour.
+- Bandeau quand le service de mesure ne répond plus ou que son réseau est interrompu, en haut du site (pour tous les visiteurs, les chiffres n'étant plus à jour) et du tableau de bord de l'administration. `GET /api/overview` porte le champ `checker`.
+
 ## 1.8.2 (9 décembre 2026)
 
 Fiabilité de la surveillance :

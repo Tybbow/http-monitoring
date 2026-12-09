@@ -142,6 +142,8 @@ docker compose up -d --build
 
 Les données sont conservées. Les nouveautés de chaque version sont dans le [CHANGELOG](CHANGELOG.md).
 
+À partir de la 1.8.3, `POSTGRES_PASSWORD` est obligatoire dans `.env` : Docker Compose refuse de démarrer sans lui. Si votre base a été créée avec l'ancien mot de passe par défaut, ajoutez simplement `POSTGRES_PASSWORD=monitoring` à `.env` : rien d'autre ne change. Pour en choisir un meilleur ensuite : `docker compose exec db psql -U monitoring -c "ALTER USER monitoring PASSWORD 'nouveau'"`, puis le même dans `.env` et `docker compose up -d`.
+
 À la mise à jour vers la 1.8, la table des mesures est convertie en table partitionnée par jour. C'est automatique, en une seule transaction (en cas d'échec, rien ne change), et prend de quelques secondes à quelques minutes selon le volume : les nouvelles mesures attendent la fin. Prévoyez de la place libre pour le double de la table des mesures le temps de la copie, et faites une sauvegarde avant (section suivante).
 
 ### Sauvegarder
@@ -293,6 +295,8 @@ docker compose up -d --build
 ```
 
 Your data is kept. What's new in each version is in the [CHANGELOG](CHANGELOG.md).
+
+From 1.8.3, `POSTGRES_PASSWORD` is required in `.env`: Docker Compose refuses to start without it. If your database was created with the old default password, just add `POSTGRES_PASSWORD=monitoring` to `.env`: nothing else changes. To pick a better one afterwards: `docker compose exec db psql -U monitoring -c "ALTER USER monitoring PASSWORD 'new'"`, then the same in `.env` and `docker compose up -d`.
 
 When updating to 1.8, the measurements table is converted into a table partitioned by day. This is automatic and done in a single transaction (nothing changes if it fails). It takes from a few seconds to a few minutes depending on the volume, and new measurements wait until it ends. Leave free disk space for twice the size of the measurements table while it is copied, and take a backup first (next section).
 

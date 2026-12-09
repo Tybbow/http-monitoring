@@ -5,6 +5,7 @@
       <AppSidebar />
       <main class="main">
         <div class="wrap page">
+          <CheckerBanner />
           <slot />
         </div>
         <SiteFooter />

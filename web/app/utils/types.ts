@@ -123,6 +123,7 @@ export interface Overview {
   counts: Counts
   open_incidents: number
   uptime_24h: number | null
+  checker: '' | 'stopped' | 'network' // état du service de mesure : vide quand tout va bien
 }
 
 export interface Bucket {

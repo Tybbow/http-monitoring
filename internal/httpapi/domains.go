@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"monitoring/internal/model"
 )
@@ -26,8 +27,19 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	if hb, err := s.store.LastHeartbeat(r.Context()); err == nil && hb != nil {
+		switch {
+		case time.Since(hb.At) > checkerStale:
+			o.Checker = "stopped"
+		case hb.NetworkDownSince != nil:
+			o.Checker = "network"
+		}
+	}
 	writeJSON(w, http.StatusOK, o)
 }
+
+// checkerStale : sans battement depuis ce temps, le checker est considéré arrêté (la même durée que la surveillance de l'API).
+const checkerStale = 3 * time.Minute
 
 func (s *Server) listDomains(w http.ResponseWriter, r *http.Request) {
 	ds, _, err := s.domainSummaries(r.Context(), 0)

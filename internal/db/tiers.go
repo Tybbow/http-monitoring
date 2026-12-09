@@ -226,3 +226,30 @@ func (s *Store) addRollups(ctx context.Context, by GroupBy, ids []model.ID, from
 	}
 	return nil
 }
+
+// EachRollup parcourt les résumés d'une URL entre from et to, du plus ancien au plus récent : par heure, ou par jour si
+// daily. Chaque ligne est une tranche (voir model.Bucket) : les mesures de l'heure ou du jour qui est terminé.
+func (s *Store) EachRollup(ctx context.Context, monitorID model.ID, daily bool, from, to time.Time, fn func(model.Bucket) error) error {
+	table := hourlyTable
+	if daily {
+		table = dailyTable
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT t, checks, successes, violations, avg_dns_ms, avg_connect_ms, avg_tls_ms,
+			avg_ttfb_ms, avg_download_ms, avg_total_ms, p95_total_ms, trim_mean_ms, min_total_ms, max_total_ms, avg_size_bytes
+		FROM `+table+` WHERE monitor_id = $1 AND t >= $2 AND t < $3 ORDER BY t`, monitorID, from, to)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b model.Bucket
+		if err := rows.Scan(&b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgTLSMs, &b.AvgTTFBMs,
+			&b.AvgDownload, &b.AvgTotalMs, &b.P95TotalMs, &b.TrimMeanMs, &b.MinTotalMs, &b.MaxTotalMs, &b.AvgSize); err != nil {
+			return err
+		}
+		if err := fn(b); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

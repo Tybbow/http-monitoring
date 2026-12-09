@@ -73,7 +73,7 @@ const READS = [
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
-  { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json). Deux exports à la fois au plus : au-delà, 429 (réessayer quelques secondes après).' },
+  { path: '/api/monitors/{id}/export', params: 'range, tz, format, precision', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json). precision=hour ou day renvoie à la place les résumés par heure ou par jour (requetes, reussies, depassements, moyennes par phase, p95, moyenne tronquée, min, max, taille), qui remontent bien après les mesures brutes : c\'est ce qui permet de relever un mois entier (range=last_month&precision=day) même après le 9 du mois. Deux exports à la fois au plus : au-delà, 429 (réessayer quelques secondes après).' },
   { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max. Au-delà des mesures brutes, les moyennes viennent des résumés par heure et par jour, sans médiane ni p99.' },
   { path: '/api/monitors/{id}/series', params: 'range, tz, points, status', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max. status limite aux requêtes d\'un code ou d\'une classe (status=2xx,404 ; 0xx : sans réponse).' },
   { path: '/api/monitors/{id}/codes', params: 'range, tz', role: 'Les codes HTTP reçus sur la période, avec le nombre de requêtes de chacun (code 0 : aucune réponse).' },
@@ -825,8 +825,8 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
           <p>
             Sur une période plus longue que les mesures brutes, les stats et la série se lisent dans les résumés : la
             disponibilité, le minimum et le maximum restent exacts, les moyennes sont pondérées, mais il n'y a plus de médiane
-            ni de p99, ni de filtre par code HTTP. Le journal des requêtes, les erreurs, les codes reçus et l'export ne portent
-            que sur les mesures brutes.
+            ni de p99, ni de filtre par code HTTP. Le journal des requêtes, les erreurs et les codes reçus ne portent que sur les
+            mesures brutes, et l'export aussi sauf avec <code>precision=hour</code> ou <code>precision=day</code>.
           </p>
           <p>
             Le serveur DNS utilisé pour les résolutions se choisit au démarrage, avec la variable

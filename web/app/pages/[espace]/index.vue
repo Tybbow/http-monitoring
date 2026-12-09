@@ -52,6 +52,7 @@ const lastLate = computed(() => {
       </div>
     </header>
 
+    <CheckerBanner :link="`${root}/parametres/systeme/version`" />
     <p v-if="error" class="err" role="alert">{{ adminLabels.common.error }}</p>
     <LoadingSpinner v-else-if="!stats" />
     <template v-else>

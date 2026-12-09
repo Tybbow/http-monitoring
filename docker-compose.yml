@@ -19,7 +19,7 @@ services:
     entrypoint: ["/tune.sh"]
     environment:
       POSTGRES_USER: monitoring
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitoring}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans le fichier .env (voir INSTALL.md). Une base déjà créée avec le mot de passe par défaut, mettre POSTGRES_PASSWORD=monitoring}
       POSTGRES_DB: monitoring
     ports:
       - "127.0.0.1:5432:5432"   # local uniquement (développement) ; retirer en production
@@ -39,7 +39,7 @@ services:
     environment:
       <<: *mail
       API_KEY: ${API_KEY:?Définir API_KEY (fichier .env ou variable d'environnement)}
-      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
+      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans le fichier .env}@db:5432/monitoring?sslmode=disable
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       DNS_SERVER: ${DNS_SERVER:-cloudflare}   # le même que le checker, pour le bouton « Tester »
       SECRETS_KEY: ${SECRETS_KEY:-}           # chiffre les identifiants (le même que le checker)
@@ -55,7 +55,7 @@ services:
       db: { condition: service_healthy }
     environment:
       <<: *mail
-      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:-monitoring}@db:5432/monitoring?sslmode=disable
+      DATABASE_URL: postgres://monitoring:${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans le fichier .env}@db:5432/monitoring?sslmode=disable
       # Serveur DNS des requêtes : cloudflare (1.1.1.1, défaut si absent ou vide), google (8.8.8.8),
       # systeme (DNS de la machine : indispensable pour les noms internes d'une entreprise) ou une adresse IP (10.0.0.53).
       DNS_SERVER: ${DNS_SERVER:-cloudflare}

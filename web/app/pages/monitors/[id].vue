@@ -239,10 +239,28 @@ const chartBuckets = computed<Bucket[]>(() => rawOn.value
 watch([statusParam, range, id, () => rawOn.value], loadFiltered, { immediate: true })
 
 // ---- export CSV ----
-const EXPORTS = [{ value: 1, label: '1 h' }, { value: 6, label: '6 h' }, { value: 24, label: '24 h' }]
-const exportHours = ref(1)
+// 1 h à 24 h : chaque requête, assemblée ici. Au-delà : les résumés par heure ou par jour, que l'API envoie déjà prêts
+// (elle les garde bien après les mesures brutes).
+const EXPORTS = [
+  { key: '1', label: '1 h dernière, chaque requête', hours: 1 }, { key: '6', label: '6 h dernières, chaque requête', hours: 6 },
+  { key: '24', label: '24 h dernières, chaque requête', hours: 24 },
+  { key: '7d', label: '7 jours, par heure', range: '7d', precision: 'hour' }, { key: '30d', label: '30 jours, par heure', range: '30d', precision: 'hour' },
+  { key: 'last_month', label: 'Mois précédent, par jour', range: 'last_month', precision: 'day' },
+  { key: '365d', label: '12 mois, par jour', range: '365d', precision: 'day' },
+]
+const exportKey = ref('1')
+const exportChoice = computed(() => EXPORTS.find(e => e.key === exportKey.value) ?? EXPORTS[0]!)
+const exportHours = computed(() => exportChoice.value.hours ?? 1)
 const exporting = ref(false)
 async function exportCsv() {
+  const choice = exportChoice.value
+  if (choice.precision) { // résumés : l'API fait le fichier
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const a = document.createElement('a')
+    a.href = `/api/monitors/${id.value}/export?range=${choice.range}&precision=${choice.precision}&format=csv&tz=${encodeURIComponent(tz)}`
+    a.click()
+    return
+  }
   exporting.value = true
   try {
     const from = new Date(Date.now() - exportHours.value * 3600_000).toISOString()
@@ -370,8 +388,11 @@ const nextPoll = computed(() => {
                       :title="`${c.count} requête${c.count > 1 ? 's' : ''}`" @click="toggleCode(c.code)">{{ c.code }}</button>
             </div>
           </div>
-          <PhaseLegend :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras"
-                       :selected="only" @hover="hl = $event" @toggle="pick" />
+          <div class="legend-line">
+            <PhaseLegend :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras"
+                         :selected="only" @hover="hl = $event" @toggle="pick" />
+            <ChartHelp />
+          </div>
         </div>
         <LatencyChart v-if="series" :buckets="chartBuckets" :threshold="m.max_total_ms" :highlight="hl" :only="only"
                       :x-min="rawOn ? rawWindow?.min : undefined" :x-max="rawOn ? rawWindow?.max : undefined"
@@ -469,9 +490,9 @@ const nextPoll = computed(() => {
         <div class="block-head">
           <h2 class="section-title">Requêtes</h2>
           <div class="export">
-            <label for="export-range" class="muted">Exporter les</label>
-            <select id="export-range" v-model.number="exportHours">
-              <option v-for="e in EXPORTS" :key="e.value" :value="e.value">{{ e.label }} dernières</option>
+            <label for="export-range" class="muted">Exporter</label>
+            <select id="export-range" v-model="exportKey">
+              <option v-for="e in EXPORTS" :key="e.key" :value="e.key">{{ e.label }}</option>
             </select>
             <button type="button" :disabled="exporting" @click="exportCsv">{{ exporting ? 'Export en cours…' : 'Exporter en CSV' }}</button>
           </div>
@@ -533,6 +554,7 @@ const nextPoll = computed(() => {
 .block { margin-top: 48px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 4px; }
 .hint { margin: 4px 0 16px; font-size: var(--step--1); }
+.legend-line { display: flex; align-items: center; gap: 10px; }
 .chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 12px 0 12px; }
 .pickers { display: flex; gap: 6px; }
 .codes { display: flex; flex-wrap: wrap; gap: 6px; }

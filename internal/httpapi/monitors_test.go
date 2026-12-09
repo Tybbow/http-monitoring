@@ -136,7 +136,7 @@ func TestExportNameUsesPublicID(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := model.ID(4242)
-	name := exportName(id, time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), "csv")
+	name := exportName(id, time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), "csv", "")
 	if name != "requetes-"+id.String()+"-2026-12-06.csv" || strings.Contains(name, strconv.Itoa(int(id))) {
 		t.Errorf("nom du fichier : %q", name)
 	}

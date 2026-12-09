@@ -32,9 +32,31 @@ func csvText(s string) string {
 	return s
 }
 
+// Résumés par heure ou par jour (precision=hour ou day) : la même tranche que les graphiques, pour les périodes plus
+// anciennes que les mesures brutes.
+var exportSummaryHeader = []string{"heure_utc", "requetes", "reussies", "depassements", "dns_ms", "connexion_ms", "tls_ms", "ttfb_ms",
+	"download_ms", "total_ms", "p95_ms", "moyenne_tronquee_ms", "min_ms", "max_ms", "taille_octets"}
+
+func exportSummaryRow(b model.Bucket) []string {
+	f := func(v *float64) string {
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(*v, 'f', -1, 64)
+	}
+	n := strconv.Itoa
+	return []string{b.T.UTC().Format(time.RFC3339), n(b.Checks), n(b.Successes), n(b.Violations), f(b.AvgDNSMs), f(b.AvgConnect),
+		f(b.AvgTLSMs), f(b.AvgTTFBMs), f(b.AvgDownload), f(b.AvgTotalMs), f(b.P95TotalMs), f(b.TrimMeanMs), f(b.MinTotalMs),
+		f(b.MaxTotalMs), f(b.AvgSize)}
+}
+
 // exportName : nom du fichier téléchargé. L'identifiant est celui que montre l'API, jamais le numéro interne.
-func exportName(id model.ID, from time.Time, format string) string {
-	return fmt.Sprintf("requetes-%s-%s.%s", id, from.Format("2006-01-02"), format)
+func exportName(id model.ID, from time.Time, format, precision string) string {
+	kind := "requetes"
+	if precision != "" {
+		kind = "resumes-" + precision
+	}
+	return fmt.Sprintf("%s-%s-%s.%s", kind, id, from.Format("2006-01-02"), format)
 }
 
 // Un export parcourt toutes les mesures de la période (jusqu'à 365 jours) et il est public : quelques-uns à la fois
@@ -65,21 +87,36 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("format") == "json" {
 		format = "json"
 	}
+	// precision : les mesures brutes (défaut), ou les résumés par heure (hour) ou par jour (day), qui remontent plus loin.
+	precision := r.URL.Query().Get("precision")
+	switch precision {
+	case "", "raw":
+		precision = ""
+	case "hour", "day":
+	default:
+		writeErr(w, http.StatusBadRequest, "precision : raw (défaut), hour ou day")
+		return
+	}
 	from, to := period(r)
 	if _, err := s.store.GetMonitor(r.Context(), id); err != nil {
 		dbErr(w, err)
 		return
 	}
 
-	w.Header().Set("Content-Disposition", `attachment; filename="`+exportName(id, from, format)+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+exportName(id, from, format, precision)+`"`)
 
-	var each func(model.Check) error
+	// write écrit une ligne : le CSV prend ses cellules, le JSON l'objet.
+	header := exportHeader
+	if precision != "" {
+		header = exportSummaryHeader
+	}
+	var write func(cells []string, v any) error
 	var finish func()
 	if format == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		cw := csv.NewWriter(w)
-		_ = cw.Write(exportHeader)
-		each = func(c model.Check) error { return cw.Write(exportRow(c)) }
+		_ = cw.Write(header)
+		write = func(cells []string, _ any) error { return cw.Write(cells) }
 		finish = cw.Flush
 	} else {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -87,18 +124,24 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 		enc.SetEscapeHTML(false)
 		_, _ = w.Write([]byte("[\n"))
 		first := true
-		each = func(c model.Check) error {
+		write = func(_ []string, v any) error {
 			if !first {
 				if _, err := w.Write([]byte(",\n")); err != nil {
 					return err
 				}
 			}
 			first = false
-			return enc.Encode(c)
+			return enc.Encode(v)
 		}
 		finish = func() { _, _ = w.Write([]byte("]\n")) }
 	}
-	if err := s.store.EachCheck(r.Context(), id, from, to, each); err != nil {
+	var err error
+	if precision == "" {
+		err = s.store.EachCheck(r.Context(), id, from, to, func(c model.Check) error { return write(exportRow(c), c) })
+	} else {
+		err = s.store.EachRollup(r.Context(), id, precision == "day", from, to, func(b model.Bucket) error { return write(exportSummaryRow(b), b) })
+	}
+	if err != nil {
 		// Les en-têtes sont déjà partis : on ne peut plus changer le code de réponse.
 		slog.Error("export interrompu", "monitor", id, "err", err)
 		return
