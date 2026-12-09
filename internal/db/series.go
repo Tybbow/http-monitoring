@@ -15,7 +15,7 @@ func (s *Store) RecentChecks(ctx context.Context, ids []model.ID, n int) (map[mo
 		return out, nil
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.monitor_id, c.checked_at, c.success, c.status_code,
-		c.error, c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.tls_expiry, c.ip, c.dns_server
+		c.error, c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.tls_expiry, c.ip, c.dns_server, c.maintenance
 		FROM unnest($1::bigint[]) AS mid
 		CROSS JOIN LATERAL (SELECT * FROM checks WHERE monitor_id = mid ORDER BY checked_at DESC LIMIT $2) c
 		ORDER BY c.monitor_id, c.checked_at DESC`, ids, n)
@@ -122,6 +122,16 @@ func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, fro
 		}
 	}()
 
+	// Les mesures brutes ne couvrent peut-être pas toute la période : le début se lit dans les cumuls. Un filtre par code
+	// HTTP ne se lit que dans les mesures brutes (les cumuls n'en gardent pas le détail).
+	plan := tierPlan{hourly: from, raw: from}
+	if len(f.Classes)+len(f.Codes) == 0 {
+		var err error
+		if plan, err = s.planTiers(ctx, by, ids, from, to, step%time.Hour == 0, step%(24*time.Hour) == 0); err != nil {
+			return nil, err
+		}
+	}
+
 	key := string(by)
 	// x : checks de la période avec leur tranche ; y : rang des checks « mesurés » dans leur tranche
 	// (du plus rapide au plus lent), pour la moyenne tronquée (on écarte floor(5 %) des plus lents).
@@ -134,7 +144,7 @@ func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, fro
 				c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
 				m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms
 			FROM checks c JOIN monitors m ON m.id = c.monitor_id
-			WHERE `+key+` = ANY($1) AND c.checked_at >= $3 AND c.checked_at < $4
+			WHERE `+key+` = ANY($1) AND c.checked_at >= $7 AND c.checked_at < $4
 			  AND (cardinality($5::int[]) + cardinality($6::int[]) = 0 OR c.status_code / 100 = ANY($5::int[]) OR c.status_code = ANY($6::int[]))
 		), y AS (
 			SELECT x.*, row_number() OVER (PARTITION BY gid, t ORDER BY NOT measured, total_ms) AS rn,
@@ -152,7 +162,7 @@ func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, fro
 		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE measured),
 		AVG(total_ms) FILTER (WHERE measured AND rn <= n_ok - floor(n_ok * 0.05)),
 		MIN(total_ms) FILTER (WHERE measured), MAX(total_ms) FILTER (WHERE measured), AVG(size_bytes) FILTER (WHERE measured)
-		FROM y GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to, f.Classes, f.Codes)
+		FROM y GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to, f.Classes, f.Codes, plan.raw)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +185,14 @@ func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, fro
 			out[i].Buckets[pos] = b
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if err := s.addRollups(ctx, by, ids, from, step, plan, out, index); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func emptyBuckets(from, to time.Time, step time.Duration) []model.Bucket {

@@ -32,9 +32,10 @@ type Config struct {
 	ChatID string `json:"chat_id,omitempty"` // telegram : identifiant de la conversation ou du canal
 }
 
-// Alert : une panne ou un rétablissement, tels que les reçoit un webhook.
+// Alert : une panne, une lenteur, un certificat qui expire ou un retour à la normale, tels que les reçoit un webhook.
 type Alert struct {
-	Event      string     `json:"event"` // down ou resolved
+	// down, resolved (panne finie), slow, slow_resolved (lenteur finie) ou certificate
+	Event      string     `json:"event"`
 	Domain     string     `json:"domain"`
 	MonitorID  string     `json:"monitor_id"`
 	Name       string     `json:"name"`
@@ -42,12 +43,14 @@ type Alert struct {
 	Cause      string     `json:"cause,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"` // certificate : fin du certificat
+	Level      string     `json:"level,omitempty"`      // certificate : warn (orange) ou crit (rouge)
 	Link       string     `json:"link,omitempty"`
 }
 
 // Message : ce qui part vers un canal.
 type Message struct {
-	Status string // down, resolved ou test
+	Status string // down, slow, certificate, resolved ou test
 	Title  string
 	Text   string // texte brut, plusieurs lignes
 	Link   string // page à ouvrir (facultatif)
@@ -211,6 +214,8 @@ func Send(ctx context.Context, kind string, cfg Config, msg Message) error {
 		switch msg.Status {
 		case "down":
 			prio, tag = 4, "rotating_light"
+		case "slow", "certificate":
+			prio, tag = 3, "warning"
 		case "test":
 			tag = "bell"
 		}

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -60,20 +59,24 @@ func (b *mailBudget) take(test bool) error {
 }
 
 // mailReady : les abonnements ont besoin de l'envoi des mails et de l'adresse publique (liens des mails).
-func (s *Server) mailReady(w http.ResponseWriter) bool {
-	if !s.mail.Configured() || s.mail.PublicURL == "" {
-		writeErr(w, http.StatusBadRequest, "les alertes par mail ne sont pas configurées sur ce serveur (SMTP_HOST, PUBLIC_URL)")
-		return false
+func (s *Server) mailReady(w http.ResponseWriter, r *http.Request) (mail.Config, bool) {
+	cfg := s.mailCfg(r.Context())
+	if !cfg.Configured() || cfg.PublicURL == "" {
+		writeErr(w, http.StatusBadRequest, "les alertes par mail ne sont pas configurées sur ce serveur (réglages d'envoi et adresse de l'interface, dans l'administration)")
+		return cfg, false
 	}
-	return true
+	return cfg, true
 }
 
-func (s *Server) send(ctx context.Context, m mail.Message, test bool) error {
+func (s *Server) send(ctx context.Context, cfg mail.Config, m mail.Message, test bool) error {
 	if err := s.budget.take(test); err != nil {
 		return err
 	}
-	if err := s.mail.Send(ctx, m); err != nil {
+	if err := cfg.Send(ctx, m); err != nil {
 		slog.Error("envoi d'un mail", "à", m.To, "err", err)
+		if test { // l'administrateur règle l'envoi : il lui faut la vraie raison (identifiants refusés, port fermé…)
+			return err
+		}
 		return errors.New("le mail n'a pas pu partir, réessayez plus tard")
 	}
 	return nil
@@ -86,7 +89,11 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		DomainID model.ID `json:"domain_id"`
 		All      bool     `json:"all"`
 	}
-	if !decodeBody(w, r, &in) || !s.mailReady(w) {
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	cfg, ok := s.mailReady(w, r)
+	if !ok {
 		return
 	}
 	email, err := mail.NormalizeAddress(in.Email)
@@ -107,7 +114,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	if in.All {
 		what = "tous les domaines"
 	}
-	link := s.mail.Link("/abonnement?jeton=" + sub.Token)
+	link := cfg.Link("/abonnement?jeton=" + sub.Token)
 
 	switch {
 	case !sub.Confirmed:
@@ -119,7 +126,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		body := fmt.Sprintf("Bonjour,\n\nQuelqu'un a demandé que cette adresse reçoive un mail à chaque panne de %s.\n\n"+
 			"Pour la confirmer, ouvrez ce lien puis cliquez sur « Confirmer » :\n%s\n\n"+
 			"Sans confirmation, vous ne recevrez rien. Si vous n'êtes pas à l'origine de cette demande, ignorez ce mail.\n", what, link)
-		if err := s.send(r.Context(), mail.Message{To: email, Subject: "Confirmez vos alertes pour " + what, Body: body}, false); err != nil {
+		if err := s.send(r.Context(), cfg, mail.Message{To: email, Subject: "Confirmez vos alertes pour " + what, Body: body}, false); err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
@@ -131,7 +138,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		// Adresse déjà confirmée : l'abonnement est actif tout de suite ; un mail le signale (avec de quoi l'annuler).
 		body := fmt.Sprintf("Bonjour,\n\nVous recevrez désormais un mail quand une URL de %s tombe en panne, puis quand elle est rétablie.\n\n"+
 			"Gérer ou arrêter ces alertes :\n%s\n", what, link)
-		_ = s.send(r.Context(), mail.Message{To: email, Subject: "Alertes activées pour " + what, Body: body, Unsubscribe: link}, false)
+		_ = s.send(r.Context(), cfg, mail.Message{To: email, Subject: "Alertes activées pour " + what, Body: body, Unsubscribe: link}, false)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "subscribed", "email": email})
 	}
 }
@@ -202,52 +209,6 @@ func (s *Server) getSubscriptionByToken(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSON(w, http.StatusOK, sub)
-}
-
-// ---------- page Paramètres ----------
-
-// mailSettings : GET /api/settings/mail : l'état de l'envoi, sans le mot de passe.
-func (s *Server) mailSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"configured": s.mail.Configured(),
-		"host":       s.mail.Host,
-		"port":       s.mail.Port,
-		"from":       s.mail.From,
-		"from_name":  s.mail.FromName,
-		"user_set":   s.mail.User != "",
-		"public_url": s.mail.PublicURL,
-		"timezone":   s.mail.Location.String(),
-	})
-}
-
-// testMail : POST /api/settings/mail/test {to}.
-func (s *Server) testMail(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		To string `json:"to"`
-	}
-	if !decodeBody(w, r, &in) {
-		return
-	}
-	if !s.mail.Configured() {
-		writeErr(w, http.StatusBadRequest, "l'envoi des mails n'est pas configuré (SMTP_HOST dans le fichier .env)")
-		return
-	}
-	to, err := mail.NormalizeAddress(in.To)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	body := fmt.Sprintf("Ce mail confirme que l'envoi fonctionne.\n\nServeur : %s, port %d\nExpéditeur : %s\nEnvoyé le %s\n",
-		s.mail.Host, s.mail.Port, s.mail.From, time.Now().In(s.mail.Location).Format("02/01/2006 à 15:04:05"))
-	if err := s.send(r.Context(), mail.Message{To: to, Subject: "Mail de test du monitoring", Body: body}, true); err != nil {
-		status := http.StatusBadGateway
-		if strings.HasPrefix(err.Error(), "un mail de test") || strings.HasPrefix(err.Error(), "trop de mails") {
-			status = http.StatusBadRequest
-		}
-		writeErr(w, status, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "sent", "to": to})
 }
 
 func (s *Server) listSubscribers(w http.ResponseWriter, r *http.Request) {

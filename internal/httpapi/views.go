@@ -43,10 +43,24 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 	if err != nil {
 		return nil, err
 	}
+	var globals model.AlertGlobals
+	if detail {
+		if globals, err = s.store.AlertGlobals(ctx); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now()
 	out := make([]model.MonitorView, len(monitors))
 	for i, m := range monitors {
 		v := model.MonitorView{Monitor: m, Violations: []string{}}
+		if detail && m.AlertSlow {
+			if b, err := s.store.GetBaseline(ctx, m.ID); err != nil {
+				return nil, err
+			} else if b != nil {
+				b.SlowAfter = globals.SlowAfter(*b)
+				v.Baseline = b
+			}
+		}
 		if ic, ok := icons[m.DomainID]; ok {
 			v.IconURL, v.IconManual, v.IconV = ic.URL, ic.Manual, ic.Version
 		}
@@ -197,8 +211,9 @@ func minInterval(ms []model.Monitor) time.Duration {
 func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []model.ID, interval map[model.ID]time.Duration,
 	from, to time.Time, points int) ([]model.Series, error) {
 	groups := map[time.Duration][]model.ID{}
+	floor := s.minStep(ctx, from)
 	for _, id := range ids {
-		step := chooseStep(to.Sub(from), points, interval[id])
+		step := chooseStep(to.Sub(from), points, max(interval[id], floor))
 		groups[step] = append(groups[step], id)
 	}
 	byID := map[model.ID]model.Series{}
@@ -261,7 +276,7 @@ func (s *Server) monitorSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	series, err := s.store.SeriesWhere(r.Context(), db.ByMonitor, []model.ID{id}, from, to,
-		chooseStep(to.Sub(from), points, m.Interval()), filter)
+		chooseStep(to.Sub(from), points, max(m.Interval(), s.minStep(r.Context(), from))), filter)
 	if err != nil {
 		dbErr(w, err)
 		return

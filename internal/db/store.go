@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/url"
 	"strings"
-	"time"
 
 	"monitoring/internal/model"
 	"monitoring/internal/secrets"
@@ -26,7 +25,8 @@ const monitorCols = `m.id, m.domain_id, d.name, m.name, m.url, m.method, m.heade
 	m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms,
 	m.created_at, m.updated_at, m.is_home,
 	m.body_type, m.browser_headers, m.target_ip, m.ip_version, m.insecure_tls, m.credential_id,
-	m.body_not_contains, m.body_regex, m.json_checks, m.expected_headers, m.trace_all`
+	m.body_not_contains, m.body_regex, m.json_checks, m.expected_headers, m.trace_all,
+	m.alert_slow, m.maintenance_word`
 
 const monitorFrom = ` FROM monitors m JOIN domains d ON d.id = m.domain_id`
 
@@ -41,7 +41,8 @@ func scanMonitor(sc interface{ Scan(...any) error }) (model.Monitor, error) {
 		&m.MaxDNSMs, &m.MaxConnectMs, &m.MaxTLSMs, &m.MaxTTFBMs, &m.MaxDownloadMs, &m.MaxTotalMs,
 		&m.CreatedAt, &m.UpdatedAt, &m.IsHome,
 		&m.BodyType, &m.BrowserHeaders, &m.TargetIP, &m.IPVersion, &m.InsecureTLS, &m.CredentialID,
-		&m.BodyNotContains, &m.BodyRegex, &m.JSONChecks, &m.ExpectedHeaders, &m.TraceAll)
+		&m.BodyNotContains, &m.BodyRegex, &m.JSONChecks, &m.ExpectedHeaders, &m.TraceAll,
+		&m.AlertSlow, &m.MaintenanceWord)
 	if err != nil {
 		return m, err
 	}
@@ -189,36 +190,39 @@ func (s *Store) CreateMonitor(ctx context.Context, m *model.Monitor) error {
 		 max_body_bytes,follow_redirects,enabled,alert_enabled,failure_threshold,
 		 max_dns_ms,max_connect_ms,max_tls_ms,max_ttfb_ms,max_download_ms,max_total_ms,is_home,
 		 body_type,browser_headers,target_ip,ip_version,insecure_tls,credential_id,
-		 body_not_contains,body_regex,json_checks,expected_headers,trace_all)
+		 body_not_contains,body_regex,json_checks,expected_headers,trace_all,alert_slow,maintenance_word)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-		       $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
+		       $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
 		RETURNING id, created_at, updated_at`,
 		m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds, m.TimeoutSeconds,
 		m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes, m.FollowRedirects, m.Enabled,
 		m.AlertEnabled, m.FailureThreshold,
 		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome,
 		m.BodyType, m.BrowserHeaders, m.TargetIP, m.IPVersion, m.InsecureTLS, m.CredentialID,
-		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders, m.TraceAll).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
+		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders, m.TraceAll,
+		m.AlertSlow, m.MaintenanceWord).Scan(&m.ID, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// InsertCheck enregistre le résultat d'un check.
+// InsertCheck enregistre le résultat d'un check. Si son jour n'a pas encore de partition (jour passé, ou première mesure
+// du jour avant que la création par avance ne l'ait faite), elle est créée puis l'insertion est refaite.
 func (s *Store) InsertCheck(ctx context.Context, c *model.Check) error {
-	return s.DB.QueryRowContext(ctx, `INSERT INTO checks
-		(monitor_id,checked_at,success,status_code,error,dns_ms,connect_ms,tls_ms,ttfb_ms,download_ms,total_ms,size_bytes,tls_expiry,ip,dns_server)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-		c.MonitorID, c.CheckedAt, c.Success, c.StatusCode, c.Error,
-		c.DNSMs, c.ConnectMs, c.TLSMs, c.TTFBMs, c.DownloadMs, c.TotalMs, c.SizeBytes, c.TLSExpiry, c.IP, c.DNSServer).Scan(&c.ID)
+	err := s.insertCheck(ctx, c)
+	if noPartition(err) {
+		if err = s.EnsurePartition(ctx, c.CheckedAt); err == nil {
+			err = s.insertCheck(ctx, c)
+		}
+	}
+	return err
 }
 
-// PurgeChecks supprime les checks plus anciens que `olderThan`.
-func (s *Store) PurgeChecks(ctx context.Context, olderThan time.Duration) (int64, error) {
-	res, err := s.DB.ExecContext(ctx, `DELETE FROM checks WHERE checked_at < $1`, time.Now().Add(-olderThan))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+func (s *Store) insertCheck(ctx context.Context, c *model.Check) error {
+	return s.DB.QueryRowContext(ctx, `INSERT INTO checks
+		(monitor_id,checked_at,success,status_code,error,dns_ms,connect_ms,tls_ms,ttfb_ms,download_ms,total_ms,size_bytes,tls_expiry,ip,dns_server,maintenance)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+		c.MonitorID, c.CheckedAt, c.Success, c.StatusCode, c.Error,
+		c.DNSMs, c.ConnectMs, c.TLSMs, c.TTFBMs, c.DownloadMs, c.TotalMs, c.SizeBytes, c.TLSExpiry, c.IP, c.DNSServer, c.Maintenance).Scan(&c.ID)
 }

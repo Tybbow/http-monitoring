@@ -2,7 +2,7 @@
 import type { Bucket, Check, CodeCount, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
 
 const route = useRoute()
-const { home, isPublic } = useSite()
+const { home, isPublic, certWarnDays, certCritDays } = useSite()
 // Identifiant : 10 chiffres ou lettres ; tout autre texte donne une page introuvable.
 const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { range, label: rangeLabel } = useRange()
@@ -170,9 +170,11 @@ async function loadFiltered() {
   }
 }
 
-// ---- données brutes : une requête = un point, sans moyenne (1 h à 24 h) ----
-const RAW_MS: Record<string, number> = { '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000 }
-// Choix conservé dans l'URL (?data=raw) pour pouvoir partager le lien ; ignoré au-delà de 24 h.
+// ---- données brutes : une requête = un point, sans moyenne (1 h à 30 j) ----
+const RAW_MS: Record<string, number> = {
+  '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000, '30d': 30 * 86400_000,
+}
+// Choix conservé dans l'URL (?data=raw) pour pouvoir partager le lien.
 const router = useRouter()
 const raw = computed({
   get: () => route.query.data === 'raw',
@@ -284,6 +286,12 @@ const ipOrigin = computed(() => {
   return m.value?.target_ip && m.value.target_ip === c.ip ? 'imposée, sans DNS' : 'sans résolution DNS'
 })
 const certDays = computed(() => daysUntil(m.value?.last_check?.tls_expiry, now.value))
+const alertsText = computed(() => {
+  const x = m.value
+  if (!x || (!x.alert_enabled && !x.alert_slow)) return 'désactivées'
+  const what = [x.alert_enabled ? 'pannes' : '', x.alert_slow ? 'lenteurs' : ''].filter(Boolean).join(' et ')
+  return `${what} : incident après ${plural(x.failure_threshold, 'vérification', 'vérifications')} de suite`
+})
 
 // Prochain poll : le checker relance l'URL à intervalle fixe, donc dernière requête + fréquence.
 // Juste après l'échéance, la requête est en cours (jusqu'au délai max) ou pas encore affichée (actualisation toutes les 30 s).
@@ -321,6 +329,7 @@ const nextPoll = computed(() => {
         <div class="state">
           <StatusDot :status="m.status" size="md" />
           <div>
+            <p v-if="m.last_check?.maintenance" class="maint" role="status">En maintenance : la réponse contient « {{ m.maintenance_word || 'le mot de maintenance' }} ». Ni incident ni alerte.</p>
             <p class="sentence">{{ sentence }}</p>
             <p v-if="detail" class="detail">{{ detail }}</p>
             <p v-if="outageStage(m)" class="stage">{{ outageStage(m) }}</p>
@@ -403,7 +412,13 @@ const nextPoll = computed(() => {
             <dt>Timeout</dt><dd>{{ m.timeout_seconds }} s</dd>
             <dt>Réponse attendue</dt><dd>{{ m.expected_status ? `code ${m.expected_status}` : 'code 2xx ou 3xx' }}</dd>
             <dt>Texte attendu</dt><dd>{{ m.expected_body ? `« ${m.expected_body} »` : 'aucun' }}</dd>
-            <dt>Alertes</dt><dd>{{ m.alert_enabled ? `incident après ${plural(m.failure_threshold, 'vérification', 'vérifications')} de suite` : 'désactivées' }}</dd>
+            <dt>Alertes</dt><dd>{{ alertsText }}</dd>
+            <template v-if="m.baseline">
+              <dt>Temps habituel</dt>
+              <dd v-if="m.baseline.ready">{{ fmtMs(m.baseline.p50_ms) }} <span class="muted">(7 jours, {{ m.baseline.samples }} requêtes) : lente au-delà de {{ fmtMs(m.baseline.slow_after_ms) }}{{ m.max_total_ms != null ? ', sauf seuil Total réglé' : '' }}</span></dd>
+              <dd v-else class="muted">en cours d'apprentissage (il faut 24 h de mesures, au moins 30 requêtes)</dd>
+            </template>
+            <template v-if="m.maintenance_word"><dt>Maintenance</dt><dd>si la réponse contient « {{ m.maintenance_word }} »</dd></template>
             <dt>Seuils</dt>
             <dd>
               <template v-if="thresholds.length"><span v-for="t in thresholds" :key="t.label" class="thr">{{ t.label }} {{ fmtMs(t.v) }}</span></template>
@@ -412,7 +427,7 @@ const nextPoll = computed(() => {
             <dt>Serveur DNS</dt><dd>{{ dnsLabel(m.last_check?.dns_server) }}</dd>
             <dt>Adresse IP</dt><dd>{{ m.last_check?.ip || '—' }}<span v-if="ipOrigin" class="muted"> ({{ ipOrigin }})</span></dd>
             <dt>Certificat</dt>
-            <dd :class="certDays != null && certDays < 30 ? (certDays < 7 ? 'down-t' : 'deg-t') : ''">
+            <dd :class="certDays != null && certDays < certWarnDays ? (certDays < certCritDays ? 'down-t' : 'deg-t') : ''">
               <template v-if="m.last_check?.tls_expiry">expire le <LocalTime :iso="m.last_check.tls_expiry" mode="date" /> ({{ certDays }} j)</template>
               <template v-else>—</template>
             </dd>
@@ -466,23 +481,23 @@ const nextPoll = computed(() => {
           <table class="grid-table checks">
             <thead>
               <tr>
-                <th>Heure</th><th class="r">Code</th>
+                <th>Heure</th><th class="hide-sm">Adresse IP</th><th class="r">Code</th>
                 <th v-for="p in PHASES" :key="p.key" class="r hide-sm">{{ p.label }}</th>
-                <th class="r">Total</th><th class="r hide-sm">Taille</th><th class="hide-sm">Adresse IP</th><th>Résultat</th>
+                <th class="r">Total</th><th class="r hide-sm">Taille</th><th>Résultat</th>
                 <th v-if="hasTrace"><span class="visually-hidden">Page reçue</span></th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="(c, i) in allChecks" :key="c.id">
                 <td class="nowrap"><LocalTime :iso="c.checked_at" /></td>
+                <td class="ip hide-sm" :class="{ changed: ipChanged(i) }"
+                    :title="ipChanged(i) ? `Adresse différente de la requête précédente (${allChecks[i + 1]!.ip})` : undefined">{{ c.ip || '—' }}</td>
                 <td class="r num" :class="{ 'down-t': !c.success }">{{ c.status_code || '—' }}</td>
                 <td v-for="p in PHASES" :key="p.key" class="r num hide-sm"
                     :class="{ 'deg-t': p.limit(m) != null && p.check(c) > p.limit(m)!, 'down-t': stalledPhase(c) === p.key }">{{ phaseText(c, p) }}</td>
                 <td class="r num">{{ fmtMs(c.total_ms) }}</td>
                 <td class="r num hide-sm">{{ fmtBytes(c.size_bytes) }}</td>
-                <td class="ip hide-sm" :class="{ changed: ipChanged(i) }"
-                    :title="ipChanged(i) ? `Adresse différente de la requête précédente (${allChecks[i + 1]!.ip})` : undefined">{{ c.ip || '—' }}</td>
-                <td :class="c.success ? 'muted' : 'down-t'">{{ c.success ? 'OK' : c.error }}</td>
+                <td :class="c.maintenance ? 'maint-t' : c.success ? 'muted' : 'down-t'">{{ c.maintenance ? 'Maintenance' : c.success ? 'OK' : c.error }}</td>
                 <td v-if="hasTrace" class="r">
                   <button v-if="c.trace" type="button" class="page-btn" :aria-label="`Voir la page reçue à ${fmtDateTime(c.checked_at)}`" @click="traceOf = c">Page</button>
                 </td>
@@ -555,6 +570,8 @@ const nextPoll = computed(() => {
 .table-scroll { overflow-x: auto; }
 .checks td, .checks th { font-size: var(--step--1); padding-top: 9px; padding-bottom: 9px; }
 .nowrap { white-space: nowrap; }
+.maint { margin: 0 0 4px; font-weight: 600; color: var(--degraded); }
+.maint-t { color: var(--degraded); font-weight: 600; }
 .ip { font-family: var(--font-mono); white-space: nowrap; color: var(--ink-2); }
 .ip.changed { color: var(--degraded); font-weight: 600; text-decoration: underline dotted; text-underline-offset: 3px; }
 .page-btn { font: inherit; font-size: var(--step--1); color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; }

@@ -14,6 +14,7 @@ export const settingsMenu: SettingsGroup[] = [
   },
   {
     id: 'notifications', title: 'Notifications', icon: 'bell', items: [
+      { slug: 'alertes', label: 'Alertes', summary: 'Lenteurs, certificats, sensibilité' },
       { slug: 'mail', label: 'Envoi des mails', summary: 'Serveur SMTP, mail de test' },
       { slug: 'connecteurs', label: 'Connecteurs', summary: 'Webhook, Slack, Discord, Teams, Telegram, ntfy' },
       { slug: 'abonnes', label: 'Abonnés', summary: 'Adresses abonnées aux alertes' },
@@ -80,13 +81,23 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Cloudflare, Google', text: 'Résolveurs publics (1.1.1.1 et 8.8.8.8). Ils ne connaissent pas les noms internes.' },
     { term: 'DNS de la machine', text: 'Le choix des entreprises : seul le DNS de la machine connaît les noms internes (intranet.entreprise.local…). Dans Docker, c\'est le résolveur de Docker.' },
     { term: 'Adresse IP', text: 'Un serveur DNS précis (10.0.0.53, ou 10.0.0.53:5353). Une adresse IPv6 est acceptée.' },
+    { term: 'Serveurs de secours', text: 'Jusqu\'à deux serveurs de secours. Ils ne servent que si le principal ne répond pas (erreur, ou rien au bout de 3 secondes) : jamais quand le principal dit qu\'un nom n\'existe pas. Le temps perdu avec le principal est compté dans la phase DNS, et chaque requête note le serveur qui a répondu.' },
     { term: 'Revenir au .env', text: 'Retire le choix fait ici : la variable DNS_SERVER du fichier .env s\'applique de nouveau.' },
   ],
+  alertes: [
+    { term: 'Panne et lenteur', text: 'Chaque URL a deux cases dans la liste des URL : Panne (l\'URL ne répond plus) et Lenteur (elle répond, mais trop lentement). Les cases du haut de la liste les règlent pour toutes les URL affichées. Les alertes partent par mail et vers les connecteurs.' },
+    { term: 'Une lenteur, c\'est quoi', text: 'Une durée au-delà des seuils réglés sur l\'URL (formulaire de l\'URL, panneau Alertes). Sans seuil Total, l\'URL est comparée à son temps habituel : médiane et écart des requêtes réussies des 7 derniers jours, recalculés chaque heure. L\'alerte ne s\'active qu\'après 24 h de mesures.' },
+    { term: 'Sensibilité', text: 'Combien d\'écarts habituels au-dessus de la médiane avant de parler de lenteur. Plus c\'est grand, moins on est alerté. 3 convient à la plupart des sites.' },
+    { term: 'Écart minimal', text: 'Une URL très régulière (100 ms, presque toujours) ne devient pas « lente » à 130 ms : il faut au moins cet écart en plus de la médiane.' },
+    { term: 'Certificats', text: 'Une alerte est envoyée une fois quand le certificat d\'une URL passe sous le seuil orange, puis une fois sous le seuil rouge. Un certificat renouvelé repart de zéro. Les mêmes seuils colorent la date dans l\'interface.' },
+    { term: 'Maintenance', text: 'Une URL dont la réponse contient son mot de maintenance (formulaire de l\'URL, Réponse attendue) n\'a ni incident ni alerte, de pannes comme de lenteurs.' },
+  ],
   mail: [
-    { term: 'Configuration', text: 'Le serveur d\'envoi se règle dans le fichier .env (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM). Le mot de passe n\'est jamais affiché ni stocké dans l\'interface.' },
-    { term: 'Mail de test', text: 'Envoie un vrai mail avec la configuration actuelle : c\'est la façon de vérifier que les alertes partiront.' },
-    { term: 'Adresse du site', text: 'PUBLIC_URL sert aux liens des mails (confirmation, désabonnement). Sans elle, l\'abonnement n\'est pas proposé aux visiteurs.' },
-    { term: 'Fuseau horaire', text: 'Celui des heures écrites dans les mails. Il vient de la variable MAIL_TZ (Europe/Paris par défaut).' },
+    { term: 'Configuration', text: 'Le serveur d\'envoi se règle ici : serveur, port, identifiant, mot de passe, expéditeur. Le mot de passe est chiffré dans la base avec SECRETS_KEY et n\'est jamais affiché ensuite. Un champ vide à la modification le conserve.' },
+    { term: 'Fichier .env', text: 'Tant que rien n\'est enregistré ici, les variables SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD et SMTP_FROM s\'appliquent. Ce qui est enregistré ici les remplace ; « Revenir au .env » le retire. Le changement s\'applique en quelques secondes, sans redémarrage.' },
+    { term: 'Mail de test', text: 'Envoie un vrai mail avec les valeurs du formulaire, avant même de les enregistrer : c\'est la façon de vérifier que les alertes partiront. En cas d\'échec, la raison donnée par le serveur est affichée (identifiants refusés, port fermé…).' },
+    { term: 'Adresse de l\'interface', text: 'Sert aux liens des mails (confirmation, désabonnement, détail d\'une panne). Sans elle, l\'abonnement n\'est pas proposé aux visiteurs.' },
+    { term: 'Fuseau horaire', text: 'Celui des heures écrites dans les mails (Europe/Paris par défaut).' },
   ],
   connecteurs: [
     { term: 'À quoi ça sert', text: 'Envoyer les alertes de panne et de rétablissement vers un service de messagerie, en plus des mails. Un message par passage et par connecteur, qui regroupe les URL d\'un même domaine.' },
@@ -119,7 +130,11 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
   base: [
     { term: 'Mesures', text: 'Une ligne par requête effectuée. Le total est une estimation (instantanée, même sur des millions de lignes).' },
     { term: 'Taille', text: 'Taille de la base PostgreSQL sur le disque, index compris.' },
-    { term: 'Conservation', text: 'Les mesures de plus de 30 jours sont supprimées chaque heure. La durée et l\'agrégation (précision réduite pour l\'historique long) deviendront réglables ici dans une prochaine version.' },
+    { term: 'Trois niveaux', text: 'Les mesures brutes (une ligne par requête) sont gardées 40 jours par défaut : c\'est de quoi relever tout le mois précédent. Ensuite, chaque heure puis chaque jour terminé est résumé en une ligne par URL (nombre de requêtes, moyennes par phase, minimum, maximum, p95), gardée 6 mois pour les heures, sans limite pour les jours.' },
+    { term: 'Durées', text: 'Elles se comptent depuis maintenant. Les heures gardées doivent couvrir au moins les mesures brutes, et les jours au moins les heures. Heures à 0 : aucun résumé d\'une heure. Jours à 0 : gardés sans limite (une ligne par URL et par jour, soit quelques dizaines de ko par an et par URL).' },
+    { term: 'Ce qui change avec l\'âge', text: 'Au-delà des mesures brutes, un graphique se lit par tranches d\'une heure, puis d\'un jour. Le minimum, le maximum et la disponibilité restent exacts. Le p95 d\'une tranche plus large est une moyenne des p95. Il n\'y a plus de médiane, de p99, de filtre par code HTTP ni de page des requêtes.' },
+    { term: 'Une table par jour', text: 'Les mesures brutes sont rangées par jour (partitions PostgreSQL, checks_AAAAMMJJ). Lire 24 h ne touche que 2 jours de données, 30 jours en touchent 31, et supprimer les mesures trop vieilles revient à supprimer des jours entiers, sans alourdir la base.' },
+    { term: 'Purge', text: 'Chaque heure, les tranches terminées sont d\'abord résumées, puis les jours plus vieux que la durée réglée sont supprimés. Si le résumé échoue, rien n\'est supprimé.' },
     { term: 'Sauvegarde', text: 'pg_dump depuis le conteneur db (voir le README). Les domaines, URL et réglages tiennent dans quelques dizaines de ko.' },
   ],
   pages: [

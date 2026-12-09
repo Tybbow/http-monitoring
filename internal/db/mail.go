@@ -1,0 +1,101 @@
+package db
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"monitoring/internal/mail"
+)
+
+// Envoi des mails : réglages choisis dans l'administration, rangés dans app_settings (clé « mail »). Le mot de passe est
+// chiffré avec SECRETS_KEY, comme les identifiants et les connecteurs. Tant que rien n'est enregistré, c'est le .env
+// qui s'applique (SMTP_HOST…).
+
+const settingMail = "mail"
+
+// MailInput : les réglages d'envoi saisis dans l'administration.
+type MailInput struct {
+	Host      string `json:"host"`
+	Port      int    `json:"port"`
+	User      string `json:"user"`
+	Password  string `json:"password,omitempty"` // jamais renvoyé
+	From      string `json:"from"`
+	PublicURL string `json:"public_url"`
+	Timezone  string `json:"timezone"`
+}
+
+// mailRecord : ce qui est écrit en base (mot de passe chiffré, en base64).
+type mailRecord struct {
+	MailInput
+	Sealed string `json:"password_sealed,omitempty"`
+}
+
+// MailConfig renvoie les réglages d'envoi en vigueur : ceux de l'administration s'ils existent, sinon env (le .env).
+// fromDB dit d'où ils viennent. Une erreur (base illisible, mot de passe chiffré avec une autre clé) n'est jamais
+// masquée par les réglages du .env.
+func (s *Store) MailConfig(ctx context.Context, env mail.Config) (cfg mail.Config, fromDB bool, err error) {
+	raw, found, err := s.Setting(ctx, settingMail)
+	if err != nil || !found {
+		return env, false, err
+	}
+	var rec mailRecord
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return env, false, err
+	}
+	in := rec.MailInput
+	if rec.Sealed != "" {
+		sealed, err := base64.StdEncoding.DecodeString(rec.Sealed)
+		if err != nil {
+			return env, false, err
+		}
+		plain, err := s.Secrets.Open(sealed)
+		if err != nil {
+			return env, false, err
+		}
+		in.Password = string(plain)
+	}
+	cfg, err = mail.New(mail.Input(in))
+	return cfg, true, err
+}
+
+// SaveMail enregistre les réglages d'envoi. Le mot de passe est donné en clair ici et chiffré avant l'écriture.
+func (s *Store) SaveMail(ctx context.Context, in MailInput) error {
+	in.Host, in.User = strings.TrimSpace(in.Host), strings.TrimSpace(in.User)
+	in.From, in.PublicURL = strings.TrimSpace(in.From), strings.TrimSpace(in.PublicURL)
+	in.Timezone = strings.TrimSpace(in.Timezone)
+	if strings.ContainsAny(in.Host, " /:") {
+		return invalid("serveur SMTP : le nom seul, sans « : », sans « / » (le port se règle à part)")
+	}
+	if in.Timezone != "" {
+		if _, err := time.LoadLocation(in.Timezone); err != nil {
+			return invalid("fuseau horaire inconnu (exemple : Europe/Paris)")
+		}
+	}
+	if in.User == "" { // sans identifiant, pas d'authentification : un mot de passe n'aurait aucun sens
+		in.Password = ""
+	}
+	cfg, err := mail.New(mail.Input(in))
+	if err != nil {
+		return invalid(err.Error())
+	}
+	if in.Host != "" && cfg.From == "" {
+		return invalid("expéditeur requis (ou un identifiant qui est une adresse)")
+	}
+	rec := mailRecord{MailInput: in}
+	rec.Password = ""
+	if in.Password != "" {
+		b, err := s.Secrets.Seal([]byte(in.Password))
+		if err != nil {
+			return invalid(err.Error())
+		}
+		rec.Sealed = base64.StdEncoding.EncodeToString(b)
+	}
+	raw, _ := json.Marshal(rec)
+	return s.SetSetting(ctx, settingMail, string(raw))
+}
+
+// ResetMail retire les réglages de l'administration : le .env s'applique de nouveau.
+func (s *Store) ResetMail(ctx context.Context) error { return s.DeleteSetting(ctx, settingMail) }

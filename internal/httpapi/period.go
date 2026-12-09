@@ -12,6 +12,7 @@ import (
 //	range=24h, 7d, 90m… : la durée écoulée jusqu'à maintenant (24h par défaut)
 //	range=yesterday      : hier, de minuit à minuit
 //	range=week           : la semaine en cours, depuis lundi minuit jusqu'à maintenant
+//	range=last_month     : le mois civil précédent, du 1er à minuit au 1er suivant
 //
 // « Hier » et « semaine » dépendent du fuseau horaire : tz=Europe/Paris (UTC par défaut).
 // Liste blanche : une valeur hors liste ne provoque pas d'erreur, elle est remplacée par la valeur par défaut
@@ -30,6 +31,9 @@ func period(r *http.Request) (from, to time.Time) {
 	switch v := q.Get("range"); v {
 	case "yesterday":
 		return midnight.AddDate(0, 0, -1), midnight
+	case "last_month":
+		first := time.Date(y, m, 1, 0, 0, 0, 0, loc)
+		return first.AddDate(0, -1, 0), first
 	case "week":
 		sinceMonday := (int(midnight.Weekday()) + 6) % 7
 		return midnight.AddDate(0, 0, -sinceMonday), now
@@ -46,10 +50,10 @@ var validRange = regexp.MustCompile(`^([1-9][0-9]{0,3})([mhd])$`)
 
 const (
 	defaultRange = 24 * time.Hour
-	maxRange     = 90 * 24 * time.Hour
+	maxRange     = 365 * 24 * time.Hour
 )
 
-// rangeDuration accepte 90m, 24h, 7d… jusqu'à 90 jours ; toute autre valeur donne 24 h.
+// rangeDuration accepte 90m, 24h, 7d… jusqu'à 365 jours ; toute autre valeur donne 24 h.
 func rangeDuration(v string) time.Duration {
 	p := validRange.FindStringSubmatch(v)
 	if p == nil {

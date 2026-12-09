@@ -28,7 +28,8 @@ type retry struct {
 	next     time.Time
 }
 
-func channelLoop(ctx context.Context, store *db.Store, cfg mail.Config) {
+// channelLoop : cfg ne sert qu'à écrire les messages (adresse de l'interface, fuseau) ; relue à chaque tour.
+func channelLoop(ctx context.Context, store *db.Store, env mail.Config) {
 	t := time.NewTicker(channelEvery)
 	defer t.Stop()
 	wait := map[model.ID]*retry{}
@@ -37,6 +38,11 @@ func channelLoop(ctx context.Context, store *db.Store, cfg mail.Config) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		cfg, _, err := store.MailConfig(ctx, env)
+		if err != nil {
+			slog.Error("réglages d'envoi des mails", "err", err)
+			cfg = env
 		}
 		channelsOnce(ctx, store, cfg, channel.Send, wait)
 	}
@@ -76,7 +82,11 @@ func deliver(ctx context.Context, store *db.Store, cfg mail.Config, job db.Chann
 		return err
 	}
 	notices, err := store.ChannelNotices(ctx, job.Channel)
-	if err != nil || len(notices) == 0 {
+	if err != nil {
+		return err
+	}
+	certs, err := store.ChannelCertNotices(ctx, job.Channel)
+	if err != nil || (len(notices) == 0 && len(certs) == 0) {
 		return err
 	}
 	var opens, resolves []db.Notice
@@ -94,33 +104,36 @@ func deliver(ctx context.Context, store *db.Store, cfg mail.Config, job db.Chann
 	if err := store.RecordDeliveries(ctx, job.ID, silent, silent); err != nil {
 		return err
 	}
-	if len(opens) == 0 && len(resolves) == 0 {
+	if len(opens) == 0 && len(resolves) == 0 && len(certs) == 0 {
 		return nil
 	}
+	certIDs := make([]model.ID, len(certs))
+	for i, c := range certs {
+		certIDs[i] = c.ID
+	}
+	certs = dedupeCerts(certs)
 
 	active, err := store.ActiveDomains(ctx)
 	if err != nil {
 		return err
 	}
-	down := map[model.ID]bool{}
-	ids := make([]model.ID, 0, len(opens))
-	for _, n := range opens {
-		down[n.DomainID] = true
-		ids = append(ids, n.MonitorID)
-	}
+	down, ids := downDomains(opens)
 	last, err := store.RecentChecks(ctx, ids, 1)
 	if err != nil {
 		return err
 	}
 	mass := len(down) >= massDomains && 2*len(down) >= active
-	msg := composeChannel(cfg, opens, resolves, last, mass, len(down), active)
+	msg := composeChannel(cfg, opens, resolves, certs, last, mass, len(down), active)
 
 	sendErr := send(ctx, job.Kind, job.Config, msg)
 	_ = store.SetChannelResult(ctx, job.ID, sendErr)
 	if sendErr != nil {
 		return sendErr
 	}
-	slog.Info("canal d'alerte", "canal", job.Name, "type", job.Kind, "pannes", len(opens), "rétablies", len(resolves))
+	slog.Info("canal d'alerte", "canal", job.Name, "type", job.Kind, "ouvertures", len(opens), "rétablies", len(resolves), "certificats", len(certs))
+	if err := store.RecordCertDeliveries(ctx, job.ID, certIDs); err != nil {
+		return err
+	}
 	return store.RecordDeliveries(ctx, job.ID, noticeIDs(opens), noticeIDs(resolves))
 }
 
@@ -133,31 +146,51 @@ func noticeIDs(ns []db.Notice) []model.ID {
 }
 
 // composeChannel écrit le message d'un canal : le même texte que le mail, et le détail structuré pour les webhooks.
-func composeChannel(cfg mail.Config, opens, resolves []db.Notice, last map[model.ID][]model.Check, mass bool, downDomains, active int) channel.Message {
+func composeChannel(cfg mail.Config, opens, resolves []db.Notice, certs []db.CertNotice, last map[model.ID][]model.Check,
+	mass bool, downDomains, active int) channel.Message {
 	msg := channel.Message{
-		Status: "resolved", Title: alertSubject(opens, resolves, mass, downDomains), Mass: mass, SentAt: time.Now().UTC(),
-		Text: strings.TrimSpace(alertBody(cfg, opens, resolves, last, mass, downDomains, active)),
+		Status: "resolved", Title: alertSubject(opens, resolves, certs, mass, downDomains), Mass: mass, SentAt: time.Now().UTC(),
+		Text: strings.TrimSpace(alertBody(cfg, opens, resolves, certs, last, mass, downDomains, active)),
 	}
-	if len(opens) > 0 {
-		msg.Status = "down"
-	}
-	link := func(n db.Notice) string {
+	link := func(id model.ID) string {
 		if cfg.PublicURL == "" {
 			return ""
 		}
-		return cfg.Link("/monitors/" + n.MonitorID.String())
+		return cfg.Link("/monitors/" + id.String())
+	}
+	// Le statut du message est le plus grave de ce qu'il annonce : panne, lenteur, certificat, puis retour à la normale.
+	rank := map[string]int{"resolved": 0, "certificate": 1, "slow": 2, "down": 3}
+	raise := func(status string) {
+		if rank[status] > rank[msg.Status] {
+			msg.Status = status
+		}
 	}
 	for _, n := range opens {
 		var c *model.Check
 		if cs := last[n.MonitorID]; len(cs) > 0 {
 			c = &cs[0]
 		}
-		msg.Alerts = append(msg.Alerts, channel.Alert{Event: "down", Domain: n.Domain, MonitorID: n.MonitorID.String(), Name: n.MonitorName,
-			URL: n.URL, Cause: causeOf(n, c), StartedAt: n.StartedAt, Link: link(n)})
+		event, cause := "down", causeOf(n, c)
+		if n.Kind == "slow" {
+			event, cause = "slow", n.LastError
+		}
+		raise(event)
+		msg.Alerts = append(msg.Alerts, channel.Alert{Event: event, Domain: n.Domain, MonitorID: n.MonitorID.String(), Name: n.MonitorName,
+			URL: n.URL, Cause: cause, StartedAt: n.StartedAt, Link: link(n.MonitorID)})
+	}
+	for _, c := range certs {
+		raise("certificate")
+		exp := c.NotAfter
+		msg.Alerts = append(msg.Alerts, channel.Alert{Event: "certificate", Domain: c.Domain, MonitorID: c.MonitorID.String(), Name: c.MonitorName,
+			URL: c.URL, ExpiresAt: &exp, Level: c.Level, StartedAt: time.Now().UTC(), Link: link(c.MonitorID)})
 	}
 	for _, n := range resolves {
-		msg.Alerts = append(msg.Alerts, channel.Alert{Event: "resolved", Domain: n.Domain, MonitorID: n.MonitorID.String(), Name: n.MonitorName,
-			URL: n.URL, StartedAt: n.StartedAt, ResolvedAt: n.ResolvedAt, Link: link(n)})
+		event := "resolved"
+		if n.Kind == "slow" {
+			event = "slow_resolved"
+		}
+		msg.Alerts = append(msg.Alerts, channel.Alert{Event: event, Domain: n.Domain, MonitorID: n.MonitorID.String(), Name: n.MonitorName,
+			URL: n.URL, StartedAt: n.StartedAt, ResolvedAt: n.ResolvedAt, Link: link(n.MonitorID)})
 	}
 	if len(msg.Alerts) > 0 {
 		msg.Link = msg.Alerts[0].Link

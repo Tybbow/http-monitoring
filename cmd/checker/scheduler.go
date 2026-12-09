@@ -18,11 +18,15 @@ import (
 type Scheduler struct {
 	store     *db.Store
 	syncEvery time.Duration
-	retention time.Duration
 	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
 
 	// Mode du site (relu à chaque synchronisation) : seul le mode interne garde la page de chaque requête, voir check.
 	public atomic.Bool
+
+	// Réglages d'alerte communs et temps habituel des URL (relus à chaque synchronisation, voir syncAlerts).
+	alerts    atomic.Pointer[model.AlertGlobals]
+	baselines atomic.Pointer[baselineSet]
+	certSeen  sync.Map // URL -> dernière alerte de certificat enregistrée (évite d'écrire à chaque requête)
 
 	wg      sync.WaitGroup
 	running map[model.ID]*job
@@ -33,8 +37,8 @@ type job struct {
 	cancel  context.CancelFunc
 }
 
-func NewScheduler(s *db.Store, syncEvery, retention time.Duration) *Scheduler {
-	return &Scheduler{store: s, syncEvery: syncEvery, retention: retention, running: map[model.ID]*job{}}
+func NewScheduler(s *db.Store, syncEvery time.Duration) *Scheduler {
+	return &Scheduler{store: s, syncEvery: syncEvery, running: map[model.ID]*job{}}
 }
 
 func (s *Scheduler) Run(ctx context.Context) {
@@ -83,6 +87,7 @@ func (s *Scheduler) syncDNS(ctx context.Context) {
 
 func (s *Scheduler) sync(ctx context.Context) {
 	s.syncDNS(ctx)
+	s.syncAlerts(ctx)
 	if p, err := s.store.Presentation(ctx); err != nil {
 		slog.Error("lecture du mode du site", "err", err)
 	} else {
@@ -118,6 +123,72 @@ func (s *Scheduler) sync(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// baselineSet : le temps habituel de chaque URL.
+type baselineSet map[model.ID]model.Baseline
+
+func (b *baselineSet) get(id model.ID) (model.Baseline, bool) {
+	if b == nil {
+		return model.Baseline{}, false
+	}
+	v, ok := (*b)[id]
+	return v, ok
+}
+
+// globals : les réglages d'alerte communs en vigueur.
+func (s *Scheduler) globals() model.AlertGlobals {
+	if g := s.alerts.Load(); g != nil {
+		return *g
+	}
+	return model.DefaultAlertGlobals()
+}
+
+// syncAlerts relit les réglages d'alerte communs et le temps habituel des URL : un changement fait dans
+// l'administration s'applique en moins de dix secondes.
+func (s *Scheduler) syncAlerts(ctx context.Context) {
+	g, err := s.store.AlertGlobals(ctx)
+	if err != nil {
+		slog.Error("lecture des réglages d'alerte", "err", err)
+	} else {
+		s.alerts.Store(&g)
+	}
+	b, err := s.store.Baselines(ctx)
+	if err != nil {
+		slog.Error("lecture du temps habituel des URL", "err", err)
+		return
+	}
+	set := baselineSet(b)
+	s.baselines.Store(&set)
+}
+
+// certAlert note l'alerte de certificat quand la fin du certificat passe sous un seuil (orange ou rouge) : une par
+// certificat et par niveau, le mail ou le canal la retrouve dans la base.
+func (s *Scheduler) certAlert(ctx context.Context, m model.Monitor, c model.Check) {
+	g := s.globals()
+	if c.TLSExpiry == nil || !m.AlertEnabled || !g.CertAlerts {
+		return
+	}
+	days := time.Until(*c.TLSExpiry).Hours() / 24
+	level := ""
+	switch {
+	case days <= float64(g.CertCritDays):
+		level = "crit"
+	case days <= float64(g.CertWarnDays):
+		level = "warn"
+	default:
+		return
+	}
+	key := c.TLSExpiry.UTC().Format(time.RFC3339) + level
+	if v, ok := s.certSeen.Load(m.ID); ok && v == key {
+		return
+	}
+	if err := s.store.AddCertAlert(ctx, m.ID, *c.TLSExpiry, level); err != nil {
+		slog.Error("alerte de certificat", "monitor", m.Name, "err", err)
+		return
+	}
+	s.certSeen.Store(m.ID, key)
+	slog.Warn("certificat bientôt expiré", "monitor", m.Name, "jours", int(days), "niveau", level)
 }
 
 func (s *Scheduler) start(parent context.Context, m model.Monitor) {
@@ -171,16 +242,17 @@ func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 		return
 	}
 	s.keepPage(wctx, m, c, page)
+	s.certAlert(wctx, m, c)
 	slog.Info("check", "monitor", m.Name, "ok", c.Success, "status", c.StatusCode,
 		"total_ms", round(c.TotalMs), "dl_ms", round(c.DownloadMs), "err", c.Error)
 	s.trackIncident(wctx, m, c)
 }
 
 // keepPage range la page reçue : toujours pour une requête en échec (on veut voir ce que le serveur a répondu), et pour
-// une requête réussie seulement si l'URL le demande et que le site est en mode interne. Pas de page (aucune réponse) :
+// une page de maintenance (on veut la voir après coup), et pour une requête réussie seulement si l'URL le demande et que le site est en mode interne. Pas de page (aucune réponse) :
 // rien à ranger, l'erreur de la mesure dit déjà ce qui s'est passé.
 func (s *Scheduler) keepPage(ctx context.Context, m model.Monitor, c model.Check, page probe.Trace) {
-	if page.Status == 0 || (c.Success && !(m.TraceAll && !s.public.Load())) {
+	if page.Status == 0 || (c.Success && !c.Maintenance && !(m.TraceAll && !s.public.Load())) {
 		return
 	}
 	data, raw, err := probe.EncodeTrace(page)
@@ -193,13 +265,39 @@ func (s *Scheduler) keepPage(ctx context.Context, m model.Monitor, c model.Check
 }
 
 func (s *Scheduler) purge(ctx context.Context) {
-	n, err := s.store.PurgeChecks(ctx, s.retention)
+	ret, err := s.store.Retention(ctx)
+	if err != nil {
+		slog.Error("durée de conservation des mesures", "err", err)
+		return
+	}
+	// Les partitions des prochains jours : une mesure n'attend pas la création de la sienne.
+	if err := s.store.EnsurePartitions(ctx, 2); err != nil {
+		slog.Error("création des partitions de mesures", "err", err)
+	}
+	// Les cumuls d'abord : une mesure brute ne se purge qu'une fois cumulée.
+	if err := s.store.RollupChecks(ctx, ret); err != nil {
+		slog.Error("cumul des mesures (rien n'est purgé)", "err", err)
+		return
+	}
+	n, err := s.store.PurgeChecks(ctx, time.Duration(ret.RawDays)*24*time.Hour)
 	if err != nil {
 		slog.Error("purge", "err", err)
 		return
 	}
 	if n > 0 {
 		slog.Info("purge des anciens checks", "supprimés", n)
+	}
+	if n, err := s.store.PurgeRollups(ctx, ret); err != nil {
+		slog.Error("purge des cumuls", "err", err)
+	} else if n > 0 {
+		slog.Info("purge des anciens cumuls", "supprimés", n)
+	}
+	// Chaque heure aussi : le temps habituel des URL qui alertent sur les lenteurs, et le ménage des alertes de certificat.
+	if err := s.store.RefreshBaselines(ctx); err != nil {
+		slog.Error("calcul du temps habituel des URL", "err", err)
+	}
+	if err := s.store.PurgeCertAlerts(ctx); err != nil {
+		slog.Error("purge des alertes de certificat", "err", err)
 	}
 	hours, err := s.store.TraceKeepHours(ctx)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +25,9 @@ const (
 	massDomains = 5
 )
 
-func notifyLoop(ctx context.Context, store *db.Store, cfg mail.Config) {
+// notifyLoop relit les réglages d'envoi à chaque tour : un changement fait dans l'administration s'applique sans
+// relancer le checker. env : les réglages du .env, utilisés tant que rien n'est enregistré dans l'administration.
+func notifyLoop(ctx context.Context, store *db.Store, env mail.Config) {
 	t := time.NewTicker(notifyEvery)
 	defer t.Stop()
 	skip, failures := 0, 0
@@ -38,7 +41,11 @@ func notifyLoop(ctx context.Context, store *db.Store, cfg mail.Config) {
 			skip--
 			continue
 		}
-		if err := notifyOnce(ctx, store, cfg); err != nil {
+		cfg, _, err := store.MailConfig(ctx, env)
+		if err == nil {
+			err = notifyOnce(ctx, store, cfg)
+		}
+		if err != nil {
 			failures++
 			skip = min(1<<min(failures-1, 5), 30) - 1 // attente : 30 s, 1 min, 2 min, 4 min, 8 min, puis 15 min
 			slog.Error("mails d'alerte", "err", err, "prochain essai dans", time.Duration(skip+1)*notifyEvery)
@@ -48,10 +55,15 @@ func notifyLoop(ctx context.Context, store *db.Store, cfg mail.Config) {
 	}
 }
 
-// notifyOnce traite les incidents en attente. Une erreur signifie « rien n'est parti, réessayer plus tard ».
+// notifyOnce traite les incidents et les alertes de certificat en attente. Une erreur signifie « rien n'est parti,
+// réessayer plus tard ».
 func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	notices, err := store.PendingNotices(ctx)
-	if err != nil || len(notices) == 0 {
+	if err != nil {
+		return err
+	}
+	certs, err := store.PendingCertAlerts(ctx)
+	if err != nil || (len(notices) == 0 && len(certs) == 0) {
 		return err
 	}
 	var silent, all []model.ID // traités sans mail ; tous
@@ -59,7 +71,7 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	for _, n := range notices {
 		all = append(all, n.IncidentID)
 		switch {
-		case n.Kind != "down": // lenteur : pas de mail
+		case n.Kind == "down" && !n.AlertDown, n.Kind == "slow" && !n.AlertSlow: // alertes de ce genre désactivées sur l'URL
 			silent = append(silent, n.IncidentID)
 		case n.OpenPending && n.ResolvedAt != nil: // ouverte et refermée entre deux passages : rien à annoncer
 			silent = append(silent, n.IncidentID)
@@ -69,13 +81,21 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 			resolves = append(resolves, n)
 		}
 	}
+	certIDs := make([]model.ID, len(certs))
+	for i, c := range certs {
+		certIDs[i] = c.ID
+	}
+	certs = dedupeCerts(certs)
 	if err := store.MarkNotified(ctx, silent); err != nil {
 		return err
 	}
-	if len(opens) == 0 && len(resolves) == 0 {
+	if len(opens) == 0 && len(resolves) == 0 && len(certs) == 0 {
 		return nil
 	}
 	if !cfg.Configured() { // envoi désactivé : on ne garde rien en attente (pas d'avalanche le jour où il sera configuré)
+		if err := store.MarkCertNotified(ctx, certIDs); err != nil {
+			return err
+		}
 		return store.MarkNotified(ctx, all)
 	}
 
@@ -87,12 +107,7 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	if err != nil {
 		return err
 	}
-	down := map[model.ID]bool{}
-	ids := make([]model.ID, 0, len(opens))
-	for _, n := range opens {
-		down[n.DomainID] = true
-		ids = append(ids, n.MonitorID)
-	}
+	down, ids := downDomains(opens)
 	mass := len(down) >= massDomains && 2*len(down) >= active
 	last, err := store.RecentChecks(ctx, ids, 1)
 	if err != nil {
@@ -102,11 +117,11 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	sent, failed, retry := 0, 0, false
 	var lastErr error
 	for _, sub := range subs {
-		o, r := forSubscriber(sub, opens), forSubscriber(sub, resolves)
-		if len(o) == 0 && len(r) == 0 {
+		o, r, c := forSubscriber(sub, opens), forSubscriber(sub, resolves), certsForSubscriber(sub, certs)
+		if len(o) == 0 && len(r) == 0 && len(c) == 0 {
 			continue
 		}
-		msg := composeAlert(cfg, sub, o, r, last, mass, len(down), active)
+		msg := composeAlert(cfg, sub, o, r, c, last, mass, len(down), active)
 		if err := cfg.Send(ctx, msg); err != nil {
 			failed++
 			lastErr = err
@@ -121,8 +136,25 @@ func notifyOnce(ctx context.Context, store *db.Store, cfg mail.Config) error {
 	if sent == 0 && retry {
 		return lastErr
 	}
-	slog.Info("mails d'alerte", "pannes", len(opens), "rétablies", len(resolves), "envoyés", sent, "échecs", failed)
+	slog.Info("mails d'alerte", "ouvertures", len(opens), "rétablies", len(resolves), "certificats", len(certs), "envoyés", sent, "échecs", failed)
+	if err := store.MarkCertNotified(ctx, certIDs); err != nil {
+		return err
+	}
 	return store.MarkNotified(ctx, all)
+}
+
+// downDomains : les domaines en panne parmi les ouvertures (les lenteurs ne comptent pas pour une panne générale) et
+// les URL concernées (pour leurs dernières mesures).
+func downDomains(opens []db.Notice) (map[model.ID]bool, []model.ID) {
+	down := map[model.ID]bool{}
+	ids := make([]model.ID, 0, len(opens))
+	for _, n := range opens {
+		if n.Kind == "down" {
+			down[n.DomainID] = true
+		}
+		ids = append(ids, n.MonitorID)
+	}
+	return down, ids
 }
 
 func forSubscriber(sub model.Subscriber, notices []db.Notice) []db.Notice {
@@ -138,11 +170,24 @@ func forSubscriber(sub model.Subscriber, notices []db.Notice) []db.Notice {
 	return out
 }
 
-// composeAlert écrit le mail d'un abonné : pannes puis rétablissements, regroupés par domaine.
-func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.Notice, last map[model.ID][]model.Check,
-	mass bool, downDomains, active int) mail.Message {
+func certsForSubscriber(sub model.Subscriber, certs []db.CertNotice) []db.CertNotice {
+	if sub.AllDomains {
+		return certs
+	}
+	var out []db.CertNotice
+	for _, c := range certs {
+		if slices.ContainsFunc(sub.Domains, func(d model.DomainRef) bool { return d.ID == c.DomainID }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// composeAlert écrit le mail d'un abonné : pannes, lenteurs, certificats, puis retours à la normale, regroupés par domaine.
+func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.Notice, certs []db.CertNotice,
+	last map[model.ID][]model.Check, mass bool, downDomains, active int) mail.Message {
 	var b strings.Builder
-	b.WriteString(alertBody(cfg, opens, resolves, last, mass, downDomains, active))
+	b.WriteString(alertBody(cfg, opens, resolves, certs, last, mass, downDomains, active))
 	b.WriteString("-- \n")
 	if sub.AllDomains {
 		b.WriteString("Vous recevez ce mail car vous êtes abonné aux alertes de tous les domaines.\n")
@@ -153,7 +198,7 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 		}
 		fmt.Fprintf(&b, "Vous recevez ce mail car vous êtes abonné aux alertes de : %s.\n", strings.Join(names, ", "))
 	}
-	msg := mail.Message{To: sub.Email, Subject: alertSubject(opens, resolves, mass, downDomains), Body: b.String()}
+	msg := mail.Message{To: sub.Email, Subject: alertSubject(opens, resolves, certs, mass, downDomains), Body: b.String()}
 	if cfg.PublicURL != "" {
 		msg.Unsubscribe = cfg.Link("/abonnement?jeton=" + sub.Token)
 		fmt.Fprintf(&b, "Gérer ou arrêter ces alertes : %s\n", msg.Unsubscribe)
@@ -162,25 +207,37 @@ func composeAlert(cfg mail.Config, sub model.Subscriber, opens, resolves []db.No
 	return msg
 }
 
-// alertBody : le texte d'une alerte, commun aux mails et aux canaux (Slack, Telegram…) : pannes puis rétablissements,
-// regroupés par domaine.
-func alertBody(cfg mail.Config, opens, resolves []db.Notice, last map[model.ID][]model.Check, mass bool, downDomains, active int) string {
+// alertBody : le texte d'une alerte, commun aux mails et aux canaux (Slack, Telegram…) : pannes, lenteurs, certificats
+// puis retours à la normale, regroupés par domaine.
+func alertBody(cfg mail.Config, opens, resolves []db.Notice, certs []db.CertNotice, last map[model.ID][]model.Check,
+	mass bool, downDomains, active int) string {
 	now := time.Now().In(cfg.Location)
 	var b strings.Builder
 	if mass {
 		fmt.Fprintf(&b, "Panne générale probable : %d domaines sur %d sont tombés en panne en même temps.\n", downDomains, active)
 		b.WriteString("Une coupure aussi large vient en général du réseau de la surveillance (connexion, DNS…) plutôt que des sites eux-mêmes.\n\n")
 	}
-	for _, g := range byDomain(opens) {
+	detail := func(id model.ID) {
+		if cfg.PublicURL != "" {
+			fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/monitors/"+id.String()))
+		}
+	}
+	lastCheck := func(n db.Notice) *model.Check {
+		if cs := last[n.MonitorID]; len(cs) > 0 {
+			return &cs[0]
+		}
+		return nil
+	}
+	downs, slows := splitKind(opens)
+	downRes, slowRes := splitKind(resolves)
+
+	for _, g := range byDomain(downs) {
 		fmt.Fprintf(&b, "Panne : %s\n", g[0].Domain)
 		for _, n := range g {
 			fmt.Fprintf(&b, "\n  %s\n  %s\n", n.MonitorName, n.URL)
 			fmt.Fprintf(&b, "  En panne depuis %s (%s de suite)\n", clock(n.StartedAt, now, cfg.Location),
 				plural(max(1, n.FailureThreshold), "échec", "échecs"))
-			var c *model.Check
-			if cs := last[n.MonitorID]; len(cs) > 0 {
-				c = &cs[0]
-			}
+			c := lastCheck(n)
 			if cause := causeOf(n, c); cause != "" {
 				fmt.Fprintf(&b, "  Cause : %s\n", cause)
 			}
@@ -189,13 +246,38 @@ func alertBody(cfg mail.Config, opens, resolves []db.Notice, last map[model.ID][
 					fmt.Fprintf(&b, "  Mesures : %s\n", m)
 				}
 			}
-			if cfg.PublicURL != "" {
-				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/monitors/"+n.MonitorID.String()))
-			}
+			detail(n.MonitorID)
 		}
 		b.WriteString("\n")
 	}
-	for _, g := range byDomain(resolves) {
+	for _, g := range byDomain(slows) {
+		fmt.Fprintf(&b, "Lenteur : %s\n", g[0].Domain)
+		for _, n := range g {
+			fmt.Fprintf(&b, "\n  %s\n  %s\n", n.MonitorName, n.URL)
+			fmt.Fprintf(&b, "  Lent depuis %s (%s de suite)\n", clock(n.StartedAt, now, cfg.Location),
+				plural(max(1, n.FailureThreshold), "mesure", "mesures"))
+			if n.LastError != "" {
+				fmt.Fprintf(&b, "  Cause : %s\n", n.LastError)
+			}
+			if c := lastCheck(n); c != nil {
+				if m := measures(*c); m != "" {
+					fmt.Fprintf(&b, "  Mesures : %s\n", m)
+				}
+			}
+			detail(n.MonitorID)
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range certsByDomain(certs) {
+		fmt.Fprintf(&b, "Certificat : %s\n", g[0].Domain)
+		for _, c := range g {
+			fmt.Fprintf(&b, "\n  %s\n  %s\n", c.MonitorName, c.URL)
+			fmt.Fprintf(&b, "  %s\n", certLine(c, now))
+			detail(c.MonitorID)
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range byDomain(downRes) {
 		fmt.Fprintf(&b, "Rétabli : %s\n", g[0].Domain)
 		for _, n := range g {
 			fmt.Fprintf(&b, "\n  %s\n  %s\n", n.MonitorName, n.URL)
@@ -203,13 +285,82 @@ func alertBody(cfg mail.Config, opens, resolves []db.Notice, last map[model.ID][
 				fmt.Fprintf(&b, "  De nouveau en ligne à %s, après %s de panne (depuis %s)\n", clock(*n.ResolvedAt, now, cfg.Location),
 					duration(n.ResolvedAt.Sub(n.StartedAt)), clock(n.StartedAt, now, cfg.Location))
 			}
-			if cfg.PublicURL != "" {
-				fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/monitors/"+n.MonitorID.String()))
+			detail(n.MonitorID)
+		}
+		b.WriteString("\n")
+	}
+	for _, g := range byDomain(slowRes) {
+		fmt.Fprintf(&b, "Temps de réponse normal : %s\n", g[0].Domain)
+		for _, n := range g {
+			fmt.Fprintf(&b, "\n  %s\n  %s\n", n.MonitorName, n.URL)
+			if n.ResolvedAt != nil {
+				fmt.Fprintf(&b, "  Revenu à la normale à %s, après %s de lenteur (depuis %s)\n", clock(*n.ResolvedAt, now, cfg.Location),
+					duration(n.ResolvedAt.Sub(n.StartedAt)), clock(n.StartedAt, now, cfg.Location))
 			}
+			detail(n.MonitorID)
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// dedupeCerts garde une alerte par URL, la plus urgente : un certificat tombé en orange puis en rouge entre deux
+// passages ne fait qu'une ligne.
+func dedupeCerts(cs []db.CertNotice) []db.CertNotice {
+	best := map[model.ID]int{}
+	var out []db.CertNotice
+	for _, c := range cs {
+		i, seen := best[c.MonitorID]
+		switch {
+		case !seen:
+			best[c.MonitorID] = len(out)
+			out = append(out, c)
+		case c.Level == "crit" || out[i].Level != "crit":
+			out[i] = c
+		}
+	}
+	return out
+}
+
+// splitKind sépare les pannes des lenteurs.
+func splitKind(ns []db.Notice) (downs, slows []db.Notice) {
+	for _, n := range ns {
+		if n.Kind == "slow" {
+			slows = append(slows, n)
+		} else {
+			downs = append(downs, n)
+		}
+	}
+	return downs, slows
+}
+
+// certByDomain regroupe les alertes de certificat par domaine (elles arrivent triées par domaine).
+func certsByDomain(cs []db.CertNotice) [][]db.CertNotice {
+	var out [][]db.CertNotice
+	for _, c := range cs {
+		if len(out) > 0 && out[len(out)-1][0].DomainID == c.DomainID {
+			out[len(out)-1] = append(out[len(out)-1], c)
+			continue
+		}
+		out = append(out, []db.CertNotice{c})
+	}
+	return out
+}
+
+// certLine : « Expire le 12/01/2027, dans 5 jours : urgent » (rouge) ou « : à renouveler » (orange).
+func certLine(c db.CertNotice, now time.Time) string {
+	days := int(math.Ceil(c.NotAfter.Sub(now).Hours() / 24))
+	left := plural(max(days, 0), "jour", "jours")
+	if days <= 0 {
+		left = "aujourd'hui ou déjà expiré"
+	} else {
+		left = "dans " + left
+	}
+	verdict := "à renouveler"
+	if c.Level == "crit" {
+		verdict = "urgent"
+	}
+	return fmt.Sprintf("Expire le %s, %s : %s", c.NotAfter.In(now.Location()).Format("02/01/2006"), left, verdict)
 }
 
 // causeOf : la dernière erreur de l'incident, et l'étape où la requête s'est arrêtée quand elle est restée sans réponse.
@@ -223,22 +374,47 @@ func causeOf(n db.Notice, c *model.Check) string {
 	return cause
 }
 
-func alertSubject(opens, resolves []db.Notice, mass bool, downDomains int) string {
+func alertSubject(opens, resolves []db.Notice, certs []db.CertNotice, mass bool, downDomains int) string {
 	if mass {
 		return fmt.Sprintf("Panne générale probable : %d domaines en panne", downDomains)
 	}
+	downs, slows := splitKind(opens)
+	downRes, slowRes := splitKind(resolves)
 	var parts []string
-	if len(opens) > 0 {
-		parts = append(parts, "Panne : "+domainsLabel(opens))
-	}
-	if len(resolves) > 0 {
-		label := "Rétabli : "
-		if len(parts) > 0 {
-			label = "rétabli : "
+	add := func(label, what string) {
+		if what == "" {
+			return
 		}
-		parts = append(parts, label+domainsLabel(resolves))
+		if len(parts) > 0 {
+			label = strings.ToLower(label[:1]) + label[1:]
+		}
+		parts = append(parts, label+" : "+what)
+	}
+	if len(downs) > 0 {
+		add("Panne", domainsLabel(downs))
+	}
+	if len(slows) > 0 {
+		add("Lenteur", domainsLabel(slows))
+	}
+	if len(certs) > 0 {
+		add("Certificat", certsLabel(certs))
+	}
+	if len(downRes) > 0 {
+		add("Rétabli", domainsLabel(downRes))
+	}
+	if len(slowRes) > 0 {
+		add("Temps de réponse normal", domainsLabel(slowRes))
 	}
 	return strings.Join(parts, " - ")
+}
+
+// certsLabel : les domaines dont un certificat expire, comme domainsLabel.
+func certsLabel(cs []db.CertNotice) string {
+	ns := make([]db.Notice, len(cs))
+	for i, c := range cs {
+		ns[i] = db.Notice{DomainID: c.DomainID, Domain: c.Domain}
+	}
+	return domainsLabel(ns)
 }
 
 // domainsLabel : « example.com », « example.com (2 URL) » ou « 3 domaines (a.com, b.com, c.com) ».

@@ -310,7 +310,7 @@ func (s *Store) EnabledChannels(ctx context.Context) ([]ChannelJob, error) {
 // channelWindow : au-delà, un incident n'est plus annoncé à un canal qui n'a pas pu le recevoir (il serait périmé).
 const channelWindow = 24 * time.Hour
 
-// ChannelNotices : les ouvertures et fermetures d'incidents de panne que ce canal n'a pas encore reçues. Seuls comptent
+// ChannelNotices : les ouvertures et fermetures d'incidents (pannes, et lenteurs des URL qui en alertent) que ce canal n'a pas encore reçues. Seuls comptent
 // les incidents nés après la création du canal, et ceux des domaines qu'il suit.
 func (s *Store) ChannelNotices(ctx context.Context, ch model.Channel) ([]Notice, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, m.id, m.name, m.url, d.id, d.name, i.kind, i.started_at, i.resolved_at,
@@ -318,7 +318,7 @@ func (s *Store) ChannelNotices(ctx context.Context, ch model.Channel) ([]Notice,
 			NOT EXISTS (SELECT 1 FROM channel_deliveries x WHERE x.channel_id = $1 AND x.incident_id = i.id AND x.event = 'open'),
 			i.resolved_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM channel_deliveries x WHERE x.channel_id = $1 AND x.incident_id = i.id AND x.event = 'resolve')
 		FROM incidents i JOIN monitors m ON m.id = i.monitor_id JOIN domains d ON d.id = m.domain_id
-		WHERE i.kind = 'down' AND i.started_at >= $2 AND i.started_at > $3
+		WHERE ((i.kind = 'down' AND m.alert_enabled) OR (i.kind = 'slow' AND m.alert_slow)) AND i.started_at >= $2 AND i.started_at > $3
 		  AND ($4 OR d.id IN (SELECT domain_id FROM channel_domains WHERE channel_id = $1))
 		  AND (NOT EXISTS (SELECT 1 FROM channel_deliveries x WHERE x.channel_id = $1 AND x.incident_id = i.id AND x.event = 'open')
 		       OR (i.resolved_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM channel_deliveries x WHERE x.channel_id = $1 AND x.incident_id = i.id AND x.event = 'resolve')))

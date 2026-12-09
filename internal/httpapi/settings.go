@@ -16,7 +16,7 @@ import (
 // ---------- serveur DNS ----------
 
 type dnsView struct {
-	Value   string `json:"value"`   // réglage en vigueur (systeme, cloudflare, google ou une IP)
+	Value   string `json:"value"`   // réglage en vigueur : un serveur ou une liste séparée par des virgules (systeme, cloudflare, google, IP)
 	Source  string `json:"source"`  // interface : choisi dans Paramètres ; env : DNS_SERVER du .env (ou valeur par défaut)
 	Env     string `json:"env"`     // ce que dit le .env
 	Address string `json:"address"` // adresse réellement interrogée, vide : résolveur de la machine
@@ -60,7 +60,7 @@ func (s *Server) putDNS(w http.ResponseWriter, r *http.Request) {
 	v := strings.TrimSpace(*in.Value)
 	if v != "" {
 		if _, err := probe.DNSServerFor(v); err != nil {
-			writeErr(w, http.StatusBadRequest, "serveur DNS invalide : systeme, cloudflare, google ou l'adresse IP d'un serveur DNS")
+			writeErr(w, http.StatusBadRequest, "serveur DNS invalide : systeme, cloudflare, google ou l'adresse IP d'un serveur DNS, au plus 3 séparés par des virgules (le principal, puis deux de secours)")
 			return
 		}
 	}
@@ -81,7 +81,7 @@ func builtinDefaults() model.MonitorDefaults {
 	m := defaultMonitor()
 	return model.MonitorDefaults{
 		IntervalSeconds: m.IntervalSeconds, TimeoutSeconds: m.TimeoutSeconds, FollowRedirects: false,
-		BrowserHeaders: m.BrowserHeaders, AlertEnabled: m.AlertEnabled, FailureThreshold: m.FailureThreshold,
+		BrowserHeaders: m.BrowserHeaders, AlertEnabled: m.AlertEnabled, AlertSlow: m.AlertSlow, FailureThreshold: m.FailureThreshold,
 	}
 }
 
@@ -93,7 +93,7 @@ func validateDefaults(d *model.MonitorDefaults) error {
 		return errors.New("timeout_seconds doit être entre 1 et 300")
 	}
 	return validateAlert(&model.AlertSettings{
-		AlertEnabled: d.AlertEnabled, FailureThreshold: d.FailureThreshold, MaxDNSMs: d.MaxDNSMs, MaxConnectMs: d.MaxConnectMs,
+		AlertEnabled: d.AlertEnabled, AlertSlow: d.AlertSlow, FailureThreshold: d.FailureThreshold, MaxDNSMs: d.MaxDNSMs, MaxConnectMs: d.MaxConnectMs,
 		MaxTLSMs: d.MaxTLSMs, MaxTTFBMs: d.MaxTTFBMs, MaxDownloadMs: d.MaxDownloadMs, MaxTotalMs: d.MaxTotalMs,
 	})
 }
@@ -151,7 +151,7 @@ func (s *Server) newMonitorBase(r *http.Request) (model.Monitor, error) {
 	}
 	m.IntervalSeconds, m.TimeoutSeconds = d.IntervalSeconds, d.TimeoutSeconds
 	m.FollowRedirects, m.BrowserHeaders = d.FollowRedirects, d.BrowserHeaders
-	m.AlertEnabled, m.FailureThreshold = d.AlertEnabled, d.FailureThreshold
+	m.AlertEnabled, m.AlertSlow, m.FailureThreshold = d.AlertEnabled, d.AlertSlow, d.FailureThreshold
 	m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs = d.MaxDNSMs, d.MaxConnectMs, d.MaxTLSMs
 	m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs = d.MaxTTFBMs, d.MaxDownloadMs, d.MaxTotalMs
 	return m, nil
@@ -170,6 +170,6 @@ type systemInfo struct {
 func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, systemInfo{
 		Version: version.Version, GoVersion: runtime.Version(),
-		SecretsKey: s.store.Secrets != nil, MailConfigured: s.mail.Configured(),
+		SecretsKey: s.store.Secrets != nil, MailConfigured: s.mailCfg(r.Context()).Configured(),
 	})
 }

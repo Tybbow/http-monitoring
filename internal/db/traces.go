@@ -29,7 +29,7 @@ func (s *Store) InsertTrace(ctx context.Context, c model.Check, rawSize int, tru
 // GetTrace lit la page d'une requête de cette URL ; sql.ErrNoRows si elle n'a pas été gardée.
 func (s *Store) GetTrace(ctx context.Context, monitorID, checkID model.ID) (data []byte, truncated bool, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT t.data, t.truncated FROM check_traces t
-		JOIN checks c ON c.id = t.check_id WHERE t.check_id = $1 AND c.monitor_id = $2`, checkID, monitorID).Scan(&data, &truncated)
+		JOIN checks c ON c.id = t.check_id AND c.checked_at = t.checked_at WHERE t.check_id = $1 AND c.monitor_id = $2`, checkID, monitorID).Scan(&data, &truncated)
 	return data, truncated, err
 }
 

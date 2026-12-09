@@ -168,7 +168,7 @@ func TestComposeChannelMass(t *testing.T) {
 		opens = append(opens, db.Notice{IncidentID: model.ID(i + 1), MonitorID: model.ID(i + 1), DomainID: model.ID(i + 1),
 			Domain: string(rune('a'+i)) + ".example", MonitorName: "Accueil", URL: "https://x.example/", StartedAt: now, LastError: "timeout", FailureThreshold: 3})
 	}
-	msg := composeChannel(mail.Config{Location: time.UTC}, opens, nil, nil, true, 5, 8)
+	msg := composeChannel(mail.Config{Location: time.UTC}, opens, nil, nil, nil, true, 5, 8)
 	if msg.Status != "down" || !msg.Mass || !strings.HasPrefix(msg.Title, "Panne générale probable") || !strings.Contains(msg.Text, "5 domaines sur 8") || len(msg.Alerts) != 5 {
 		t.Errorf("panne générale : %+v", msg)
 	}

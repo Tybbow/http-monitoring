@@ -146,11 +146,11 @@ func TestAlertSubject(t *testing.T) {
 		{[]db.Notice{n(1, "a.fr")}, []db.Notice{n(2, "b.fr")}, "Panne : a.fr - rétabli : b.fr"},
 	}
 	for _, c := range cases {
-		if got := alertSubject(c.opens, c.resolves, false, 0); got != c.want {
+		if got := alertSubject(c.opens, c.resolves, nil, false, 0); got != c.want {
 			t.Errorf("alertSubject = %q, attendu %q", got, c.want)
 		}
 	}
-	if got := alertSubject([]db.Notice{n(1, "a.fr")}, nil, true, 12); got != "Panne générale probable : 12 domaines en panne" {
+	if got := alertSubject([]db.Notice{n(1, "a.fr")}, nil, nil, true, 12); got != "Panne générale probable : 12 domaines en panne" {
 		t.Errorf("panne générale : %q", got)
 	}
 }

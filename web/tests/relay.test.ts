@@ -35,3 +35,17 @@ test('les connecteurs d\'alerte sont réservés à l\'administration', () => {
   assert.equal(allowed('PATCH', 'channels/12345', 'admin'), false) // pas un identifiant
   assert.equal(allowed('GET', `channels/${id}`, 'admin'), false)
 })
+
+test('les réglages d\'envoi des mails (mot de passe compris) sont réservés à l\'administration', () => {
+  for (const [method, path] of [['GET', 'settings/mail'], ['PUT', 'settings/mail'], ['DELETE', 'settings/mail'], ['POST', 'settings/mail/test']]) {
+    assert.equal(allowed(method!, path!, 'public'), false, `${method} ${path} en public`)
+    assert.equal(allowed(method!, path!, 'admin'), true, `${method} ${path} en administration`)
+  }
+})
+
+test('les alertes : réglages communs et modification groupée sont réservés à l\'administration', () => {
+  for (const [method, path] of [['GET', 'settings/alerts'], ['PUT', 'settings/alerts'], ['DELETE', 'settings/alerts'], ['GET', 'settings/retention'], ['PUT', 'settings/retention'], ['DELETE', 'settings/retention'], ['POST', 'monitors/alerts']]) {
+    assert.equal(allowed(method!, path!, 'public'), false, `${method} ${path} en public`)
+    assert.equal(allowed(method!, path!, 'admin'), true, `${method} ${path} en administration`)
+  }
+})

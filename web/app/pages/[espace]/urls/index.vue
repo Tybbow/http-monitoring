@@ -63,6 +63,39 @@ async function toggle(m: Monitor) {
     busyId.value = null
   }
 }
+// ---- cases « Panne » et « Lenteur » : une URL à la fois, ou toutes celles affichées d'un coup ----
+type AlertKey = 'alert_enabled' | 'alert_slow'
+const checked = (e: Event) => (e.target as HTMLInputElement).checked
+async function setAlert(m: Monitor, key: AlertKey, on: boolean) {
+  const before = m[key]
+  m[key] = on // tout de suite à l'écran ; remis si l'API refuse
+  failure.value = ''
+  try {
+    await api(`monitors/${m.id}`, { method: 'PATCH', body: { [key]: on } })
+    await refresh()
+  } catch (e) {
+    m[key] = before
+    failure.value = apiError(e)
+  }
+}
+const bulkBusy = ref(false)
+async function setAll(key: AlertKey, on: boolean) {
+  bulkBusy.value = true
+  failure.value = ''
+  try {
+    await api('monitors/alerts', { method: 'POST', body: { ids: shown.value.map(m => m.id), [key]: on } })
+    await refresh()
+  } catch (e) {
+    failure.value = apiError(e)
+    await refresh()
+  } finally {
+    bulkBusy.value = false
+  }
+}
+const countOn = (key: AlertKey) => shown.value.filter(m => m[key]).length
+const allOn = (key: AlertKey) => shown.value.length > 0 && countOn(key) === shown.value.length
+const someOn = (key: AlertKey) => countOn(key) > 0 && countOn(key) < shown.value.length
+
 async function remove(m: Monitor) {
   busyId.value = m.id
   failure.value = ''
@@ -82,11 +115,13 @@ const added = computed(() => {
   const id = String(route.query.ajoutee ?? '')
   return id ? (monitors.value ?? []).find(m => m.id === id) : undefined
 })
+const ALERTS = [{ key: 'alert_enabled', label: L.alerts.down }, { key: 'alert_slow', label: L.alerts.slow }] as const
 // Dernière requête en une ligne courte ; la cause complète est dans l'infobulle.
 const lastText = (m: Monitor) => {
   const c = m.last_check
   if (!m.enabled) return L.paused
   if (!c) return L.noReply
+  if (c.maintenance) return 'Maintenance'
   if (c.status_code) return `${c.status_code} · ${fmtMs(c.total_ms)}`
   const stuck = stalledPhase(c)
   return stuck ? `Bloquée à l'étape ${PHASES.find(p => p.key === stuck)!.label}` : 'Pas de réponse'
@@ -122,12 +157,19 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
         </div>
       </div>
 
+      <p v-if="shown.length" class="muted note">{{ L.alerts.note(shown.length) }}</p>
       <p v-if="!shown.length" class="muted">{{ L.emptyFilter }}</p>
       <div v-else class="table-scroll">
         <table class="grid-table">
           <thead>
             <tr>
               <th>{{ L.cols.state }}</th><th>{{ L.cols.name }}</th><th>{{ L.cols.every }}</th><th>{{ L.cols.last }}</th>
+              <th v-for="a in ALERTS" :key="a.key" class="chk">
+                <label class="all" :title="L.alerts.allHint(shown.length)">
+                  <input type="checkbox" :checked="allOn(a.key)" :indeterminate.prop="someOn(a.key)" :disabled="bulkBusy" :aria-label="L.alerts.all(a.label, shown.length)" @change="setAll(a.key, checked($event))">
+                  {{ a.label }}
+                </label>
+              </th>
               <th class="r">{{ L.cols.actions }}</th>
             </tr>
           </thead>
@@ -145,6 +187,12 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
                   {{ lastText(m) }}
                   <span v-if="m.last_check && m.enabled" class="muted ago"><ClientOnly>{{ fmtAgo(m.last_check.checked_at, now) }}</ClientOnly></span>
                 </td>
+                <td v-for="a in ALERTS" :key="a.key" class="chk" :class="`c-${a.key}`">
+                  <label class="one">
+                    <input type="checkbox" :checked="m[a.key]" :aria-label="L.alerts.one(a.label, m.name)" @change="setAlert(m, a.key, checked($event))">
+                    <span class="lbl">{{ a.label }}</span>
+                  </label>
+                </td>
                 <td class="r c-acts">
                   <span class="acts">
                     <NuxtLink :to="`${root}/urls/${m.id}`" class="btn">{{ L.edit }}</NuxtLink>
@@ -154,7 +202,7 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
                 </td>
               </tr>
               <tr v-if="removing === m.id" class="ask-row">
-                <td colspan="5">
+                <td colspan="7">
                   <div role="alertdialog" :aria-label="`${L.remove} ${m.name}`" class="ask">
                     <p>{{ L.removeAsk }}</p>
                     <span class="acts">
@@ -196,7 +244,11 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
 .toggle button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .toggle button:hover:not([aria-pressed='true']) { color: var(--ink); }
 .toggle .c { margin-left: 4px; opacity: 0.7; }
+.note { margin: 0 0 12px; font-size: var(--step--1); }
 .table-scroll { overflow-x: auto; }
+.chk { text-align: center; white-space: nowrap; }
+.all, .one { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.one .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .url { min-width: 260px; max-width: 520px; }
 .name { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .name:hover { text-decoration: underline; }
@@ -218,7 +270,7 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
   .grid-table, .grid-table tbody { display: block; }
   .grid-table tr.row {
     display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px 14px; padding: 14px 0;
-    grid-template-areas: 'state url url' '. every last' 'acts acts acts'; border-bottom: 1px solid var(--line-soft);
+    grid-template-areas: 'state url url' '. every last' '. alert_enabled alert_slow' 'acts acts acts'; border-bottom: 1px solid var(--line-soft);
   }
   .grid-table tr.row > td { display: block; padding: 0; border: 0; }
   .grid-table tr.row > td:first-child { padding-left: 0; box-shadow: none; }
@@ -226,6 +278,9 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
   .c-url { grid-area: url; min-width: 0; }
   .c-every { grid-area: every; font-size: var(--step--1); color: var(--ink-2); }
   .c-last { grid-area: last; font-size: var(--step--1); }
+  .c-alert_enabled { grid-area: alert_enabled; text-align: left; }
+  .c-alert_slow { grid-area: alert_slow; text-align: left; }
+  .one .lbl { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: var(--step--1); color: var(--ink-2); }
   .c-acts { grid-area: acts; text-align: left; }
   .c-acts .acts { justify-content: flex-start; }
   .grid-table tr.ask-row, .grid-table tr.ask-row > td { display: block; }

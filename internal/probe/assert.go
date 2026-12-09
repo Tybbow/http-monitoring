@@ -222,7 +222,7 @@ func ValidateRequest(m *model.Monitor) error {
 
 // needsBody : une vérification porte-t-elle sur le corps de la réponse ?
 func needsBody(m model.Monitor) bool {
-	return m.ExpectedBody != "" || m.BodyNotContains != "" || m.BodyRegex != "" || strings.TrimSpace(m.JSONChecks) != ""
+	return m.MaintenanceWord != "" || m.ExpectedBody != "" || m.BodyNotContains != "" || m.BodyRegex != "" || strings.TrimSpace(m.JSONChecks) != ""
 }
 
 // checkResponse retourne le premier écart entre la réponse et ce qui est attendu ; "" si tout correspond.

@@ -18,6 +18,7 @@ export interface Check {
   tls_expiry?: string
   ip?: string
   dns_server?: string
+  maintenance?: boolean // la réponse contient le mot de maintenance de l'URL : ni incident ni alerte
   trace?: boolean // la page reçue est gardée : GET /api/monitors/<id>/checks/<id>/trace
 }
 
@@ -72,7 +73,9 @@ export interface Monitor {
   icon_url: string // icône du domaine : adresse de l'image ('' = aucune) ; en entrée, vide = recherche automatique
   icon_manual: boolean // saisie à la main : jamais remplacée par la recherche automatique
   icon_v: number // 0 = pas d'image ; sinon change avec l'image
-  alert_enabled: boolean
+  alert_enabled: boolean // alerter les pannes
+  alert_slow: boolean // alerter aussi les lenteurs (seuils réglés, sinon temps habituel de l'URL)
+  maintenance_word?: string // si la réponse contient ce mot : maintenance (ni incident ni alerte) ; privé
   failure_threshold: number
   max_dns_ms: number | null
   max_connect_ms: number | null
@@ -80,6 +83,7 @@ export interface Monitor {
   max_ttfb_ms: number | null
   max_download_ms: number | null
   max_total_ms: number | null
+  baseline?: Baseline // temps habituel (détail d'une URL qui alerte sur les lenteurs)
   created_at: string
   updated_at: string
   last_check: Check | null
@@ -188,11 +192,26 @@ export interface Subscriber {
 /** État de l'envoi des mails (page Paramètres) ; le mot de passe n'est jamais renvoyé. */
 export interface MailSettings {
   configured: boolean
+  source: 'env' | 'database'
   host: string
   port: number
+  user: string
+  password_set: boolean
   from: string
-  from_name: string
-  user_set: boolean
+  public_url: string
+  timezone: string
+  secrets_key: boolean
+  /** Réglages enregistrés illisibles (mot de passe chiffré avec une autre clé). */
+  error?: string
+}
+
+/** Corps de PUT /api/settings/mail et de la config d'un mail de test. Mot de passe vide = conservé. */
+export interface MailInput {
+  host: string
+  port: number
+  user: string
+  password: string
+  from: string
   public_url: string
   timezone: string
 }
@@ -204,6 +223,8 @@ export interface SiteInfo {
   monitors: number
   checks: number // mesures enregistrées (estimation)
   alerts: boolean // l'abonnement aux alertes par mail est disponible
+  cert_warn_days: number // certificat en orange sous ce nombre de jours
+  cert_crit_days: number // en rouge sous celui-ci
 }
 
 /** GET /<admin>/_api/admin/stats : le tableau de bord de l'administration. */
@@ -217,6 +238,18 @@ export interface AdminStats {
   database_bytes: number
   last_check_at: string | null
   fastest_interval_seconds: number | null // fréquence la plus rapide des URL actives
+}
+
+/** Un niveau de précision des mesures : ce qu'il occupe et sa plus ancienne ligne. */
+export interface RetentionTier { rows: number; bytes: number; oldest: string | null }
+/** GET et PUT /api/settings/retention : durées en jours, depuis maintenant. */
+export interface RetentionSettings {
+  raw_days: number // mesures brutes
+  hourly_days: number // cumuls d'une heure (0 : aucun)
+  daily_days: number // cumuls d'un jour (0 : sans limite)
+  defaults: { raw_days: number; hourly_days: number; daily_days: number }
+  stored: boolean
+  usage: { raw: RetentionTier; hourly: RetentionTier; daily: RetentionTier }
 }
 
 /** Identifiant (Basic, Bearer, en-tête) réutilisable par plusieurs URL ; la valeur secrète n'est jamais renvoyée. */
@@ -238,6 +271,7 @@ export interface MonitorDefaults {
   follow_redirects: boolean
   browser_headers: boolean
   alert_enabled: boolean
+  alert_slow: boolean
   failure_threshold: number
   max_dns_ms: number | null
   max_connect_ms: number | null
@@ -250,7 +284,7 @@ export interface MonitorDefaults {
 
 /** GET /<admin>/_api/settings/dns */
 export interface DnsSettings {
-  value: string // systeme, cloudflare, google ou une adresse IP
+  value: string // un serveur ou une liste séparée par des virgules : le principal, puis au plus deux de secours (systeme, cloudflare, google, adresse IP)
   source: 'interface' | 'env'
   env: string
   address: string // adresse réellement interrogée ; vide : DNS de la machine
@@ -273,4 +307,25 @@ export interface Channel {
   last_sent_at: string | null
   last_error: string // vide : le dernier envoi a réussi
   created_at: string
+}
+
+/** Le temps habituel d'une URL (médiane et p95 de ses requêtes réussies des 7 derniers jours). */
+export interface Baseline {
+  samples: number
+  p50_ms: number
+  p95_ms: number
+  first_at: string
+  computed_at: string
+  ready: boolean // assez de mesures et 24 h écoulées : la référence sert à alerter
+  slow_after_ms?: number // au-delà, une requête est lente
+}
+
+/** GET /<admin>/_api/settings/alerts : réglages d'alerte communs à toutes les URL. */
+export interface AlertSettings {
+  cert_alerts: boolean
+  cert_warn_days: number
+  cert_crit_days: number
+  baseline_factor: number
+  baseline_floor_ms: number
+  stored: boolean // faux : valeurs d'origine
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Envoi des mails : l'état de la configuration (lecture seule, elle vient du .env) et le mail de test.
-import type { MailSettings } from '~/utils/types'
+// Envoi des mails : serveur SMTP réglé ici (mot de passe chiffré en base), sinon celui du .env, et mail de test.
+import type { MailInput, MailSettings } from '~/utils/types'
 
 const S = settingsLabels
 const L = adminLabels.mail
@@ -8,7 +8,37 @@ useHead({ title: `Envoi des mails · ${S.title} · Administration · ntwrkperf` 
 
 const { api } = useAdmin()
 const { data: settings, error } = useAdminData<MailSettings>('settings/mail')
-const security = computed(() => settings.value?.port === 465 ? 'SSL dès la connexion' : 'STARTTLS')
+
+const draft = reactive<MailInput>({ host: '', port: 465, user: '', password: '', from: '', public_url: '', timezone: '' })
+function load(s: MailSettings) {
+  Object.assign(draft, { host: s.host, port: s.port, user: s.user, password: '', from: s.from, public_url: s.public_url, timezone: s.timezone })
+}
+watch(settings, (s) => { if (s) load(s) }, { immediate: true })
+const dirty = computed(() => {
+  const s = settings.value
+  return !!s && (draft.password !== '' || draft.host !== s.host || Number(draft.port) !== s.port || draft.user !== s.user
+    || draft.from !== s.from || draft.public_url !== s.public_url || draft.timezone !== s.timezone)
+})
+const body = () => ({ ...draft, port: Number(draft.port) || 465 })
+
+const saving = ref(false)
+const message = ref('')
+const failed = ref(false)
+async function send(method: 'PUT' | 'DELETE') {
+  saving.value = true
+  message.value = ''
+  failed.value = false
+  try {
+    settings.value = await api<MailSettings>('settings/mail', method === 'PUT' ? { method, body: body() } : { method })
+    load(settings.value)
+    message.value = S.saved
+  } catch (e) {
+    failed.value = true
+    message.value = apiError(e)
+  } finally {
+    saving.value = false
+  }
+}
 
 const testTo = ref('')
 const testing = ref(false)
@@ -19,7 +49,7 @@ async function sendTest() {
   testMsg.value = ''
   testFailed.value = false
   try {
-    const r = await api<{ to: string }>('settings/mail/test', { method: 'POST', body: { to: testTo.value.trim() } })
+    const r = await api<{ to: string }>('settings/mail/test', { method: 'POST', body: { to: testTo.value.trim(), config: body() } })
     testMsg.value = L.testDone(r.to)
   } catch (e) {
     testFailed.value = true
@@ -36,51 +66,70 @@ async function sendTest() {
     <LoadingSpinner v-else-if="!settings" />
     <template v-else>
       <div class="sp-card">
-        <div class="sp-card-head">Configuration <span class="sp-tag">{{ S.fromEnv }}</span></div>
+        <div class="sp-card-head">En vigueur</div>
         <div class="sp-card-body">
           <div class="sp-row"><span class="sp-label">{{ L.sending }}</span><span class="sp-value" :class="settings.configured ? 'sp-ok' : 'sp-warn'">{{ settings.configured ? L.on : L.off }}</span></div>
-          <template v-if="settings.configured">
-            <div class="sp-row"><span class="sp-label">{{ L.server }}</span><span class="sp-value">{{ settings.host }}, port {{ settings.port }} ({{ security }})</span></div>
-            <div class="sp-row"><span class="sp-label">{{ L.sender }}</span><span class="sp-value">{{ settings.from_name }} &lt;{{ settings.from }}&gt;</span></div>
-            <div class="sp-row"><span class="sp-label">{{ L.login }}</span><span class="sp-value">{{ settings.user_set ? L.loginSet : L.loginNone }}</span></div>
-          </template>
-          <div class="sp-row"><span class="sp-label">{{ L.publicUrl }}</span><span class="sp-value">{{ settings.public_url || L.notSet }}<span class="sp-note">{{ L.publicUrlNote }}</span></span></div>
-          <div class="sp-row"><span class="sp-label">{{ L.timezone }}</span><span class="sp-value">{{ settings.timezone }}<span class="sp-note">{{ L.timezoneNote }}</span></span></div>
+          <div class="sp-row"><span class="sp-label">{{ L.origin }}</span><span class="sp-value"><span class="sp-tag">{{ settings.source === 'database' ? S.fromUi : S.fromEnv }}</span><span v-if="settings.source === 'env'" class="sp-note">{{ L.envNote }}</span></span></div>
+          <div v-if="settings.error" class="sp-row"><span class="sp-label">État</span><span class="sp-value sp-bad" role="alert">{{ L.unreadable }}</span></div>
         </div>
       </div>
 
-      <div v-if="!settings.configured" class="sp-card">
-        <div class="sp-card-head">Activer les mails</div>
-        <div class="sp-card-body pad howto">
-          <p>{{ L.howto }}</p>
-          <pre><code>SMTP_HOST=ssl0.ovh.net
-SMTP_PORT=465
-SMTP_USER=notification@exemple.com
-SMTP_PASSWORD=mot-de-passe-de-la-boite
-SMTP_FROM="ntwrkperf &lt;notification@exemple.com&gt;"
-PUBLIC_URL=https://monitoring.exemple.com</code></pre>
-          <p>{{ L.howtoEnd }} <code>docker compose up -d api checker</code>.</p>
+      <form class="sp-card" @submit.prevent="send('PUT')">
+        <div class="sp-card-head">{{ L.form }}</div>
+        <div class="sp-card-body">
+          <div class="sp-row">
+            <label class="sp-label" for="m-host">{{ L.host }}</label>
+            <div class="sp-value"><input id="m-host" v-model="draft.host" class="input" placeholder="ssl0.ovh.net" autocomplete="off" spellcheck="false"><span class="sp-note">{{ L.hostNote }}</span></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="m-port">{{ L.port }}</label>
+            <div class="sp-value"><input id="m-port" v-model.number="draft.port" type="number" min="1" max="65535" class="input short"><span class="sp-note">{{ L.portNote }}</span></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="m-user">{{ L.login }}</label>
+            <div class="sp-value"><input id="m-user" v-model="draft.user" class="input" placeholder="notification@exemple.com" autocomplete="off" spellcheck="false"><span class="sp-note">{{ L.loginNote }}</span></div>
+          </div>
+          <div v-if="draft.user.trim()" class="sp-row">
+            <label class="sp-label" for="m-pass">{{ L.password }}</label>
+            <div class="sp-value">
+              <input id="m-pass" v-model="draft.password" type="password" class="input" autocomplete="new-password" :placeholder="settings.password_set ? '••••••••' : ''">
+              <span class="sp-note">{{ settings.password_set ? L.passwordKept : L.passwordNote }}</span>
+              <span v-if="!settings.secrets_key" class="sp-note sp-warn">{{ L.noKey }}</span>
+            </div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="m-from">{{ L.sender }}</label>
+            <div class="sp-value"><input id="m-from" v-model="draft.from" class="input" placeholder="ntwrkperf <notification@exemple.com>" autocomplete="off" spellcheck="false"><span class="sp-note">{{ L.senderNote }}</span></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="m-url">{{ L.publicUrl }}</label>
+            <div class="sp-value"><input id="m-url" v-model="draft.public_url" type="url" class="input" placeholder="https://monitoring.exemple.com" autocomplete="off" spellcheck="false"><span class="sp-note">{{ L.publicUrlNote }}</span></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="m-tz">{{ L.timezone }}</label>
+            <div class="sp-value"><input id="m-tz" v-model="draft.timezone" class="input" placeholder="Europe/Paris" autocomplete="off" spellcheck="false"><span class="sp-note">{{ L.timezoneNote }}</span></div>
+          </div>
         </div>
-      </div>
+        <div class="sp-actions">
+          <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
+          <button v-if="settings.source === 'database'" type="button" class="btn" :disabled="saving" @click="send('DELETE')">{{ L.backToEnv }}</button>
+          <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
+        </div>
+      </form>
 
-      <form v-else class="sp-card" @submit.prevent="sendTest">
+      <form class="sp-card" @submit.prevent="sendTest">
         <div class="sp-card-head">{{ L.test }}</div>
         <div class="sp-card-body">
           <div class="sp-row">
             <label class="sp-label" for="test-to">Destinataire</label>
-            <div class="sp-value"><input id="test-to" v-model="testTo" type="email" class="input" required placeholder="prenom.nom@entreprise.fr"></div>
+            <div class="sp-value"><input id="test-to" v-model="testTo" type="email" class="input" required placeholder="prenom.nom@entreprise.fr"><span class="sp-note">{{ L.testNote }}</span></div>
           </div>
         </div>
         <div class="sp-actions">
-          <button type="submit" class="btn" :disabled="testing || !testTo.trim()">{{ testing ? L.testSending : L.testSend }}</button>
+          <button type="submit" class="btn" :disabled="testing || !testTo.trim() || !draft.host.trim()">{{ testing ? L.testSending : L.testSend }}</button>
           <p v-if="testMsg" class="sp-msg" :class="testFailed ? 'sp-bad' : ''" role="status">{{ testMsg }}</p>
         </div>
       </form>
     </template>
   </SettingsPanel>
 </template>
-
-<style scoped>
-.howto p { margin: 0 0 12px; }
-.howto pre { overflow-x: auto; margin: 0 0 12px; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
-</style>

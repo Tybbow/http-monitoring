@@ -37,7 +37,7 @@ func exportName(id model.ID, from time.Time, format string) string {
 	return fmt.Sprintf("requetes-%s-%s.%s", id, from.Format("2006-01-02"), format)
 }
 
-// Un export parcourt toutes les mesures de la période (jusqu'à 90 jours) et il est public : quelques-uns à la fois
+// Un export parcourt toutes les mesures de la période (jusqu'à 365 jours) et il est public : quelques-uns à la fois
 // suffisent, au-delà la réponse est 429 plutôt que d'occuper toutes les connexions à la base.
 const maxExports = 2
 

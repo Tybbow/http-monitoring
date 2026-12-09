@@ -29,6 +29,7 @@ const form = reactive({
   body_regex: m?.body_regex ?? '',
   json_checks: m?.json_checks ?? '',
   expected_headers: m?.expected_headers ?? '',
+  maintenance_word: m?.maintenance_word ?? '',
   // Requête
   headers: Object.entries(m?.headers ?? {}).map(([name, value]): HeaderRow => ({ name, value })),
   browser_headers: m?.browser_headers ?? true,
@@ -62,6 +63,7 @@ const requestPayload = () => ({
   body_regex: form.body_regex.trim(),
   json_checks: form.json_checks.trim(),
   expected_headers: form.expected_headers.trim(),
+  maintenance_word: form.maintenance_word.trim(),
 })
 
 const createPayload = () => ({
@@ -138,11 +140,18 @@ const connectionSummary = computed(() => {
 const expectedSummary = computed(() => {
   const bits = [form.expected_status ? `code ${form.expected_status}` : 'code 2xx ou 3xx']
   if (form.expected_body.trim() || form.body_not_contains.trim() || form.body_regex.trim() || form.json_checks.trim() || form.expected_headers.trim()) bits.push('vérifications de la réponse')
+  if (form.maintenance_word.trim()) bits.push(`maintenance si « ${form.maintenance_word.trim()} »`)
   if (form.follow_redirects) bits.push('redirections suivies')
   return bits.join(', ')
 })
-const alertsSummary = computed(() =>
-  form.alert.alert_enabled ? `incident après ${form.alert.failure_threshold} échecs de suite` : 'alertes désactivées')
+const alertsSummary = computed(() => {
+  const a = form.alert
+  if (!a.alert_enabled && !a.alert_slow) return 'alertes désactivées'
+  const bits = []
+  if (a.alert_enabled) bits.push('pannes')
+  if (a.alert_slow) bits.push('lenteurs')
+  return `${bits.join(' et ')}, après ${a.failure_threshold} requêtes de suite`
+})
 // Un champ refusé par le navigateur (valeur hors limites…) ouvre le panneau qui le contient.
 function openInvalid(e: Event) {
   const key = (e.target as HTMLElement).closest<HTMLElement>('[data-panel]')?.dataset.panel as Panel | undefined
@@ -352,6 +361,11 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
                 <textarea v-model="form.expected_headers" class="input mono" rows="2" spellcheck="false" autocomplete="off" />
                 <span class="help">{{ L.respHeadersHelp }}</span>
               </label>
+              <label class="field wide">
+                <span>{{ L.maintenance }}</span>
+                <input v-model="form.maintenance_word" type="text" class="input" :placeholder="L.maintenancePlaceholder" autocomplete="off" maxlength="200">
+                <span class="help">{{ L.maintenanceHelp }}</span>
+              </label>
               <label class="check wide">
                 <input v-model="form.follow_redirects" type="checkbox"> {{ L.redirects }}
               </label>
@@ -388,7 +402,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
     <section v-if="result" class="result" aria-live="polite">
       <h2 class="section-title">{{ L.testResult }}</h2>
       <p class="verdict" :class="result.success ? 'ok' : 'ko'">
-        {{ result.success ? `Réponse ${result.status_code} en ${fmtMs(result.total_ms)}.` : result.error }}
+        {{ result.maintenance ? `En maintenance : la réponse (${result.status_code}) contient « ${form.maintenance_word.trim()} ».` : result.success ? `Réponse ${result.status_code} en ${fmtMs(result.total_ms)}.` : result.error }}
       </p>
       <template v-if="result.status_code">
         <div class="table-scroll">
@@ -409,7 +423,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
                 <td class="r num">{{ fmtBytes(result.size_bytes) }}</td>
                 <td class="mono nowrap">{{ result.ip || '—' }}</td>
                 <td class="nowrap">{{ result.dns_server ? dnsLabel(result.dns_server) : '—' }}</td>
-                <td :class="result.success ? 'muted' : 'slow'">{{ result.success ? 'OK' : result.error }}</td>
+                <td :class="result.success ? 'muted' : 'slow'">{{ result.maintenance ? 'Maintenance' : result.success ? 'OK' : result.error }}</td>
               </tr>
             </tbody>
           </table>

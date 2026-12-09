@@ -32,10 +32,12 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Requêtes présentées comme un navigateur (Chrome, HTTP/2) pour éviter les refus 403 ou 429 de certains sites.
 - Serveur DNS au choix : Cloudflare, Google, celui de la machine (pour les noms internes d'une entreprise) ou une adresse IP.
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
-- Graphiques de latence par phase, historique sur 1 h, 6 h, 24 h, 7 jours ou 30 jours.
-- Seuils de lenteur par phase, incidents ouverts et fermés automatiquement.
+- Graphiques de latence par phase, historique sur 1 h, 6 h, 24 h, 7 jours ou 30 jours, en moyennes ou en données brutes (une requête, un point).
+- Conservation en trois niveaux, réglable : mesures brutes 40 jours (de quoi relever le mois précédent avec `range=last_month`), résumés par heure 6 mois, résumés par jour sans limite.
+- Seuils de lenteur par phase, incidents ouverts et fermés automatiquement. Une URL peut aussi alerter quand elle devient nettement plus lente que d'habitude : son temps habituel (médiane et écart des 7 derniers jours) se calcule tout seul, sans seuil à régler.
+- Maintenance : un mot à saisir dans « Réponse attendue » ; si la réponse le contient, l'URL est en maintenance (ni incident ni alerte, page gardée, mention dans l'interface).
 - Alertes de panne par mail : chacun s'abonne aux domaines qui le concernent (avec confirmation par mail), un seul mail par domaine pour plusieurs URL tombées ensemble, l'étape où la requête bloque indiquée dans le mail, et un avertissement quand une grande partie des domaines tombe d'un coup (problème probable côté surveillance).
-- Expiration du certificat signalée en orange à moins de 30 jours, en rouge à moins de 7.
+- Expiration du certificat signalée en orange puis en rouge, avec des seuils réglables (30 et 7 jours par défaut), et une alerte une fois par seuil et par certificat.
 - Bouton « Tester » pour essayer une URL avant de l'enregistrer, et « Interroger maintenant » pour mesurer une URL tout de suite (la mesure est enregistrée). Fréquence libre, en secondes (5 au minimum).
 - Export des mesures et API JSON pour vos propres scripts (lecture libre, écriture avec la clé d'API).
 - Espace d'administration : tableau de bord, gestion des URL, alertes par mail, réglages du site. Session de 8 heures, essais de mot de passe limités.
@@ -80,11 +82,11 @@ Les réglages se font dans le fichier `.env` :
 | `API_PORT` | `8080` | Port de l'API. |
 | `API_HOST` | `127.0.0.1` | Adresse d'écoute de l'API : la machine seulement par défaut. |
 | `SECRETS_KEY` | *(vide)* | Chiffre les identifiants (mots de passe, jetons) enregistrés dans l'administration : 16 caractères au moins (`openssl rand -base64 32`). Facultative tant que vous n'enregistrez aucun identifiant ; à sauvegarder avec le `.env` (sans elle, les identifiants sont illisibles). |
-| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` ou une adresse IP (`10.0.0.53`). |
+| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` ou une adresse IP (`10.0.0.53`). Une liste séparée par des virgules ajoute jusqu'à deux serveurs de secours (`systeme,cloudflare`) : ils ne servent que si le principal ne répond pas, jamais pour un nom qui n'existe pas. Réglable aussi dans l'administration. |
 | `POSTGRES_PASSWORD` | `monitoring` | Mot de passe de la base. |
 | `DB_MEMORY` | `1g` | Mémoire de PostgreSQL ; ses réglages s'adaptent tout seuls. |
 | `CORS_ORIGIN` | `*` | Origine autorisée à appeler l'API directement. |
-| `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. |
+| `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. Ces réglages `SMTP_*`, `PUBLIC_URL` et `MAIL_TZ` servent tant que rien n'est enregistré dans l'administration. |
 | `SMTP_PORT` | `465` | `465` (SSL dès la connexion) ou `587` (STARTTLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | *(vides)* | Identifiants de la boîte d'envoi. |
 | `SMTP_FROM` | `SMTP_USER` | Expéditeur, par exemple `ntwrkperf <notification@exemple.com>`. |
@@ -93,10 +95,10 @@ Les réglages se font dans le fichier `.env` :
 
 ## Alertes par mail
 
-Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle uniquement dans `.env` : le mot de passe d'une messagerie n'a rien à faire dans une page web.
+Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle dans l'administration, **Paramètres > Notifications > Envoi des mails** : serveur, port, identifiant, mot de passe, expéditeur, avec un bouton de test qui essaie les valeurs du formulaire avant de les enregistrer. Le mot de passe est chiffré dans la base avec `SECRETS_KEY` et ne s'affiche plus ensuite ; les changements s'appliquent en quelques secondes, sans redémarrage. Sans réglage enregistré, ce sont les variables du fichier `.env` qui s'appliquent, et « Revenir au .env » retire le réglage de l'administration.
 
 1. Créez une boîte d'envoi, par exemple `notification@exemple.com`.
-2. Renseignez-la dans `.env` (exemple avec OVH) :
+2. Renseignez-la dans l'administration, ou dans `.env` (exemple avec OVH) :
 
    ```sh
    SMTP_HOST=ssl0.ovh.net
@@ -108,12 +110,20 @@ Les alertes partent d'une boîte mail ordinaire. Le serveur d'envoi se règle un
    ```
 
    `PUBLIC_URL` est l'adresse à laquelle les destinataires ouvrent l'interface : elle sert aux liens des mails.
-3. Relancez l'API et le checker : `docker compose up -d api checker`.
+3. Avec le `.env`, relancez l'API et le checker : `docker compose up -d api checker`.
 4. Ouvrez l'espace d'administration, **Paramètres > Notifications > Envoi des mails**, et envoyez un mail de test.
 
 Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. La page Paramètres > Notifications > Abonnés liste les abonnés et permet d'abonner une adresse à tous les domaines.
 
 Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
+
+## Pannes, lenteurs et certificats
+
+Chaque URL a deux cases dans **URL surveillées** : **Panne** (l'URL ne répond plus) et **Lenteur** (elle répond, mais trop lentement). Les cases en haut de la liste les règlent d'un coup pour toutes les URL affichées (recherche et filtre compris). Les mêmes réglages sont dans le formulaire de l'URL, et leurs valeurs par défaut dans **Paramètres > Valeurs par défaut**.
+
+- **Lenteur** : au-delà des seuils réglés sur l'URL par phase. Sans seuil Total, l'URL est comparée à son temps habituel : médiane et écart de ses requêtes réussies des 7 derniers jours, recalculés chaque heure, sans alerte avant 24 h de mesures. Dans **Paramètres > Notifications > Alertes**, la *sensibilité* (3 écarts habituels par défaut) et l'*écart minimal* (300 ms) règlent le déclenchement.
+- **Certificat** : une alerte quand il passe sous le seuil orange, une sous le seuil rouge (30 et 7 jours par défaut, réglables au même endroit, et couleurs de l'interface). Un certificat renouvelé repart de zéro.
+- **Maintenance** : dans « Réponse attendue » du formulaire d'une URL, un mot qui apparaît dans la page de maintenance. Si la réponse le contient, quel que soit le code, il n'y a ni incident ni alerte, et la page reçue est gardée.
 
 ## Connecteurs d'alerte
 
@@ -249,7 +259,7 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 ## Limites de cette version
 
 - **Un seul administrateur.** Un mot de passe unique ouvre l'administration : pas de comptes ni de rôles. La consultation est libre pour tous ceux qui atteignent le site ; sur Internet, placez-le derrière HTTPS (voir « Mettre en ligne »).
-- **Alertes de panne seulement** : par mail et vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy). Les lenteurs ne sont visibles que dans l'interface.
+- **Alertes** : pannes, lenteurs (case à cocher par URL, désactivée par défaut) et expiration de certificat, par mail et vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy). Pas de ping, de TCP ni de comparaison de plusieurs DNS.
 - Sondes HTTP seulement : pas de ping, TCP ou base de données en direct.
 
 ## Licence

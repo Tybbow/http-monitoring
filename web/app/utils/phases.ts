@@ -75,7 +75,7 @@ export function failureCause(c: Check | null | undefined): string {
  */
 export function outageStage(m: Monitor): string {
   if (m.status !== 'down') return ''
-  if (!m.alert_enabled) return 'Alertes désactivées sur cette URL : ni incident ni mail.'
+  if (!m.alert_enabled) return 'Alertes de panne désactivées sur cette URL : ni incident ni mail.'
   const n = Math.max(1, m.failure_threshold)
   if (m.fail_streak >= n) return ''
   return `Pas encore d'incident : ${m.fail_streak} échec${m.fail_streak > 1 ? 's' : ''} de suite sur ${n}. L'incident et le mail partent au ${n}e.`

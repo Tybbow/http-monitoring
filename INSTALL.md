@@ -122,7 +122,7 @@ La section [Mettre en ligne](README.md#mettre-en-ligne) du README explique le r�
 
 ### 6. Alertes par mail (facultatif)
 
-Renseignez une boîte d'envoi dans `.env`. Exemple avec OVH :
+Le plus simple : renseignez la boîte d'envoi dans l'administration, **Paramètres > Notifications > Envoi des mails** (le mot de passe y est chiffré, et un bouton envoie un mail de test). Sinon, dans `.env`. Exemple avec OVH :
 
 ```sh
 SMTP_HOST=ssl0.ovh.net
@@ -131,7 +131,7 @@ SMTP_USER=notification@exemple.com
 SMTP_PASSWORD=mot-de-passe-de-la-boite
 ```
 
-Relancez avec `docker compose up -d`, puis envoyez un mail de test depuis l'administration : **Paramètres > Notifications > Envoi des mails**.
+Si vous passez par `.env`, relancez avec `docker compose up -d`, puis envoyez un mail de test depuis la même page de l'administration.
 
 ### Mettre à jour
 
@@ -141,6 +141,8 @@ docker compose up -d --build
 ```
 
 Les données sont conservées. Les nouveautés de chaque version sont dans le [CHANGELOG](CHANGELOG.md).
+
+À la mise à jour vers la 1.8, la table des mesures est convertie en table partitionnée par jour. C'est automatique, en une seule transaction (en cas d'échec, rien ne change), et prend de quelques secondes à quelques minutes selon le volume : les nouvelles mesures attendent la fin. Prévoyez de la place libre pour le double de la table des mesures le temps de la copie, et faites une sauvegarde avant (section suivante).
 
 ### Sauvegarder
 
@@ -272,7 +274,7 @@ The [Going online](README.en.md#going-online) section of the README explains eac
 
 ### 6. Email alerts (optional)
 
-Set a sending mailbox in `.env`. Example with OVH:
+The easiest way: enter the sending mailbox in the administration area, **Paramètres > Notifications > Envoi des mails** (the password is encrypted there, and a button sends a test email). Otherwise, in `.env`. Example with OVH:
 
 ```sh
 SMTP_HOST=ssl0.ovh.net
@@ -281,7 +283,7 @@ SMTP_USER=notification@example.com
 SMTP_PASSWORD=mailbox-password
 ```
 
-Restart with `docker compose up -d`, then send a test email from the administration area: **Paramètres > Notifications > Envoi des mails** (Settings > Notifications > Sending emails).
+If you use `.env`, restart with `docker compose up -d`, then send a test email from the same administration page (Settings > Notifications > Sending emails).
 
 ### Updating
 
@@ -291,6 +293,8 @@ docker compose up -d --build
 ```
 
 Your data is kept. What's new in each version is in the [CHANGELOG](CHANGELOG.md).
+
+When updating to 1.8, the measurements table is converted into a table partitioned by day. This is automatic and done in a single transaction (nothing changes if it fails). It takes from a few seconds to a few minutes depending on the volume, and new measurements wait until it ends. Leave free disk space for twice the size of the measurements table while it is copied, and take a backup first (next section).
 
 ### Backing up
 

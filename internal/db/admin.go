@@ -37,8 +37,8 @@ func (s *Store) SetPresentation(ctx context.Context, on bool) error {
 // lignes) ; jamais inférieur au nombre réel des dernières 24 h, pour une base trop récente pour avoir des statistiques.
 func (s *Store) estimatedChecks(ctx context.Context, last24h int64) (int64, error) {
 	var n int64
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE((SELECT GREATEST(reltuples, 0)::bigint FROM pg_class
-		WHERE oid = 'checks'::regclass), 0)`).Scan(&n)
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(sum(GREATEST(c.reltuples, 0)), 0)::bigint
+		FROM pg_partition_tree('checks') t JOIN pg_class c ON c.oid = t.relid WHERE t.isleaf`).Scan(&n)
 	if last24h > n {
 		n = last24h
 	}

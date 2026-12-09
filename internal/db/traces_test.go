@@ -72,12 +72,19 @@ func TestTraces(t *testing.T) {
 		t.Fatalf("après purge : %v", kept)
 	}
 
-	// La page disparaît avec sa mesure.
-	if _, err := conn.ExecContext(ctx, `DELETE FROM checks WHERE id = $1`, oldFail.ID); err != nil {
+	// La page d'un échec s'en va avec la purge de sa mesure (60 h : la mesure de 72 h est trop vieille, celle d'il y a 1 h reste).
+	if _, err := s.PurgeChecks(ctx, 60*time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if kept, _ = s.TracedChecks(ctx, []model.ID{oldFail.ID}); kept[oldFail.ID] {
-		t.Error("la page d'une mesure supprimée doit disparaître")
+	if kept, _ = s.TracedChecks(ctx, []model.ID{oldFail.ID, recentOK.ID}); kept[oldFail.ID] || !kept[recentOK.ID] {
+		t.Errorf("après la purge des mesures : %v", kept)
+	}
+	// Elles s'en vont aussi avec leur URL.
+	if err := s.DeleteMonitor(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ = s.TracedChecks(ctx, []model.ID{recentOK.ID}); kept[recentOK.ID] {
+		t.Error("la page d'une URL supprimée doit disparaître")
 	}
 
 	// Durée de conservation : 48 h par défaut, bornée.

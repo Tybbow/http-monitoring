@@ -53,7 +53,8 @@ type Monitor struct {
 	IconURL string `json:"icon_url"`
 
 	// Alertes : seuils en ms par phase (nil = non surveillé).
-	AlertEnabled     bool     `json:"alert_enabled"`
+	AlertEnabled     bool     `json:"alert_enabled"` // alerter les pannes
+	AlertSlow        bool     `json:"alert_slow"`    // alerter aussi les lenteurs (seuils ci-dessous, sinon temps habituel de l'URL)
 	FailureThreshold int      `json:"failure_threshold"`
 	MaxDNSMs         *float64 `json:"max_dns_ms"`
 	MaxConnectMs     *float64 `json:"max_connect_ms"`
@@ -61,6 +62,8 @@ type Monitor struct {
 	MaxTTFBMs        *float64 `json:"max_ttfb_ms"`
 	MaxDownloadMs    *float64 `json:"max_download_ms"`
 	MaxTotalMs       *float64 `json:"max_total_ms"`
+	// Maintenance : si la réponse contient ce mot, l'URL est en maintenance (ni incident ni alerte).
+	MaintenanceWord string `json:"maintenance_word"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -71,23 +74,24 @@ func (m Monitor) Timeout() time.Duration  { return time.Duration(m.TimeoutSecond
 
 // Check est le résultat d'une requête. Les durées sont en millisecondes.
 type Check struct {
-	ID         ID         `json:"id"`
-	MonitorID  ID         `json:"monitor_id"`
-	CheckedAt  time.Time  `json:"checked_at"`
-	Success    bool       `json:"success"`
-	StatusCode int        `json:"status_code"`
-	Error      string     `json:"error,omitempty"`
-	DNSMs      float64    `json:"dns_ms"`
-	ConnectMs  float64    `json:"connect_ms"`
-	TLSMs      float64    `json:"tls_ms"`
-	TTFBMs     float64    `json:"ttfb_ms"`
-	DownloadMs float64    `json:"download_ms"`
-	TotalMs    float64    `json:"total_ms"`
-	SizeBytes  int64      `json:"size_bytes"`
-	TLSExpiry  *time.Time `json:"tls_expiry,omitempty"`
-	IP         string     `json:"ip,omitempty"`         // adresse du serveur contacté (résolue par le DNS)
-	DNSServer  string     `json:"dns_server,omitempty"` // serveur DNS interrogé pour la résolution
-	Trace      bool       `json:"trace,omitempty"`      // la page reçue est gardée (voir Store.GetTrace) ; rempli à la lecture d'une liste
+	ID          ID         `json:"id"`
+	MonitorID   ID         `json:"monitor_id"`
+	CheckedAt   time.Time  `json:"checked_at"`
+	Success     bool       `json:"success"`
+	StatusCode  int        `json:"status_code"`
+	Error       string     `json:"error,omitempty"`
+	DNSMs       float64    `json:"dns_ms"`
+	ConnectMs   float64    `json:"connect_ms"`
+	TLSMs       float64    `json:"tls_ms"`
+	TTFBMs      float64    `json:"ttfb_ms"`
+	DownloadMs  float64    `json:"download_ms"`
+	TotalMs     float64    `json:"total_ms"`
+	SizeBytes   int64      `json:"size_bytes"`
+	TLSExpiry   *time.Time `json:"tls_expiry,omitempty"`
+	IP          string     `json:"ip,omitempty"`          // adresse du serveur contacté (résolue par le DNS)
+	DNSServer   string     `json:"dns_server,omitempty"`  // serveur DNS interrogé pour la résolution
+	Maintenance bool       `json:"maintenance,omitempty"` // la réponse contient le mot de maintenance de l'URL : ni incident ni alerte
+	Trace       bool       `json:"trace,omitempty"`       // la page reçue est gardée (voir Store.GetTrace) ; rempli à la lecture d'une liste
 }
 
 // Report retourne un résumé lisible du check (utilisé par la CLI et les tests).
@@ -128,8 +132,9 @@ type MonitorView struct {
 	FailStreak  int        `json:"fail_streak"`  // échecs consécutifs sur les derniers checks lus (au plus 20)
 	Uptime24h   *float64   `json:"uptime_24h"`
 	P95Total24h *float64   `json:"p95_total_24h"`
-	IconManual  bool       `json:"icon_manual"` // icône du domaine saisie à la main : jamais remplacée automatiquement
-	IconV       int64      `json:"icon_v"`      // icône du domaine : 0 = pas d'image ; voir DomainSummary.IconV
+	Baseline    *Baseline  `json:"baseline,omitempty"` // temps habituel (détail d'une URL qui alerte sur les lenteurs)
+	IconManual  bool       `json:"icon_manual"`        // icône du domaine saisie à la main : jamais remplacée automatiquement
+	IconV       int64      `json:"icon_v"`             // icône du domaine : 0 = pas d'image ; voir DomainSummary.IconV
 }
 
 // Icon est l'image d'un domaine : son favicon.
@@ -279,6 +284,7 @@ type ErrorGroup struct {
 // AlertSettings : réglages d'alerte d'un monitor (par URL).
 type AlertSettings struct {
 	AlertEnabled     bool     `json:"alert_enabled"`
+	AlertSlow        bool     `json:"alert_slow"`
 	FailureThreshold int      `json:"failure_threshold"`
 	MaxDNSMs         *float64 `json:"max_dns_ms"`
 	MaxConnectMs     *float64 `json:"max_connect_ms"`
@@ -304,6 +310,9 @@ type SiteInfo struct {
 	Monitors     int   `json:"monitors"`
 	Checks       int64 `json:"checks"` // mesures enregistrées (estimation)
 	Alerts       bool  `json:"alerts"` // l'abonnement aux alertes par mail est disponible (envoi configuré)
+	// Certificat : jours restants sous lesquels il passe en orange, puis en rouge (Paramètres > Notifications > Alertes).
+	CertWarnDays int `json:"cert_warn_days"`
+	CertCritDays int `json:"cert_crit_days"`
 }
 
 // AdminStats : le tableau de bord de l'espace d'administration.
@@ -352,6 +361,7 @@ type MonitorDefaults struct {
 	FollowRedirects  bool     `json:"follow_redirects"`
 	BrowserHeaders   bool     `json:"browser_headers"`
 	AlertEnabled     bool     `json:"alert_enabled"`
+	AlertSlow        bool     `json:"alert_slow"`
 	FailureThreshold int      `json:"failure_threshold"`
 	MaxDNSMs         *float64 `json:"max_dns_ms"`
 	MaxConnectMs     *float64 `json:"max_connect_ms"`
@@ -375,4 +385,47 @@ type Channel struct {
 	LastSentAt    *time.Time  `json:"last_sent_at"`
 	LastError     string      `json:"last_error"` // vide : le dernier envoi a réussi
 	CreatedAt     time.Time   `json:"created_at"`
+}
+
+// Baseline : le temps habituel d'une URL, calculé sur ses requêtes réussies des 7 derniers jours.
+type Baseline struct {
+	Samples    int       `json:"samples"`
+	P50Ms      float64   `json:"p50_ms"`
+	P95Ms      float64   `json:"p95_ms"`
+	FirstAt    time.Time `json:"first_at"`
+	ComputedAt time.Time `json:"computed_at"`
+	Ready      bool      `json:"ready"`                   // assez de mesures et 24 h écoulées : la référence sert à alerter
+	SlowAfter  float64   `json:"slow_after_ms,omitempty"` // au-delà, une requête est lente (selon les réglages d'alerte)
+}
+
+// AlertGlobals : réglages d'alerte communs à toutes les URL (Paramètres > Notifications > Alertes).
+type AlertGlobals struct {
+	CertAlerts      bool    `json:"cert_alerts"`       // alerter quand un certificat approche de sa fin
+	CertWarnDays    int     `json:"cert_warn_days"`    // orange : jours restants
+	CertCritDays    int     `json:"cert_crit_days"`    // rouge : jours restants
+	BaselineFactor  float64 `json:"baseline_factor"`   // sensibilité : multiple de l'écart habituel toléré
+	BaselineFloorMs float64 `json:"baseline_floor_ms"` // dépassement minimal, en ms, pour parler de lenteur
+}
+
+// Retention : combien de temps chaque niveau de précision est gardé (Paramètres > Données > Base de données).
+// Les mesures brutes (une ligne par requête) alimentent des cumuls d'une heure, puis d'un jour, qui gardent le nombre de
+// requêtes, les moyennes par phase, le minimum, le maximum et le p95 de chaque tranche.
+type Retention struct {
+	RawDays    int `json:"raw_days"`    // mesures brutes, en jours (2 au minimum)
+	HourlyDays int `json:"hourly_days"` // cumuls d'une heure, en jours depuis maintenant (0 : pas gardés)
+	DailyDays  int `json:"daily_days"`  // cumuls d'un jour, en jours depuis maintenant (0 : sans limite)
+}
+
+// DefaultRetention : 40 jours bruts (de quoi relever le mois précédent), des heures jusqu'à 6 mois, des jours ensuite.
+func DefaultRetention() Retention { return Retention{RawDays: 40, HourlyDays: 183, DailyDays: 0} }
+
+// DefaultAlertGlobals : les valeurs tant que rien n'est enregistré.
+func DefaultAlertGlobals() AlertGlobals {
+	return AlertGlobals{CertAlerts: true, CertWarnDays: 30, CertCritDays: 7, BaselineFactor: 3, BaselineFloorMs: 300}
+}
+
+// SlowAfter : au-delà de ce temps (ms), une requête est lente par rapport à d'habitude : la médiane plus l'écart
+// habituel (p95 - médiane) multiplié par la sensibilité, avec un plancher pour ne pas s'alarmer d'un écart de quelques ms.
+func (g AlertGlobals) SlowAfter(b Baseline) float64 {
+	return b.P50Ms + max(g.BaselineFloorMs, g.BaselineFactor*(b.P95Ms-b.P50Ms))
 }

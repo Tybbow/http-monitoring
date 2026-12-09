@@ -34,10 +34,12 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Requests look like a browser (Chrome, HTTP/2) to avoid 403 or 429 rejections from some sites.
 - Choice of DNS server: Cloudflare, Google, the host's own resolver (for internal company names) or an IP address.
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
-- Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days.
-- Per-phase slowness thresholds, incidents opened and closed automatically.
+- Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days, averaged or as raw data (one request, one point).
+- Three-level retention, adjustable: raw measurements for 40 days (enough to export the previous month with `range=last_month`), hourly summaries for 6 months, daily summaries without limit.
+- Per-phase slowness thresholds, incidents opened and closed automatically. A URL can also alert when it becomes clearly slower than usual: its usual time (median and spread over the last 7 days) is computed automatically, with no threshold to set.
+- Maintenance: a word to enter in "Expected response"; if the response contains it, the URL is in maintenance (no incident, no alert, page kept, shown in the interface).
 - Outage alerts by email: anyone can subscribe to the domains they care about (confirmed by email), one email per domain when several URLs go down together, the step where the request got stuck stated in the email, and a warning when a large share of domains goes down at once (likely a problem on the monitoring side).
-- Certificate expiry flagged in orange under 30 days, in red under 7.
+- Certificate expiry flagged in orange then red, with adjustable thresholds (30 and 7 days by default), and one alert per threshold and per certificate.
 - "Test" button to try a URL before saving it.
 - Measurement export and a JSON API for your own scripts (reading is open, writing needs the API key).
 - Administration area: dashboard, URL management, email alerts, site settings. 8-hour session, rate-limited password attempts.
@@ -82,11 +84,11 @@ Settings live in the `.env` file:
 | `API_PORT` | `8080` | API port. |
 | `API_HOST` | `127.0.0.1` | API listen address: this machine only by default. |
 | `SECRETS_KEY` | *(empty)* | Encrypts the credentials (passwords, tokens) saved in the administration area: at least 16 characters (`openssl rand -base64 32`). Optional until you save a credential; back it up with the `.env` (without it, saved credentials are unreadable). |
-| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). |
+| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (host resolver) or an IP address (`10.0.0.53`). A comma-separated list adds up to two fallback servers (`systeme,cloudflare`): they are only used when the primary does not answer, never for a name that does not exist. Also adjustable in the administration area. |
 | `POSTGRES_PASSWORD` | `monitoring` | Database password. |
 | `DB_MEMORY` | `1g` | PostgreSQL memory; its settings adapt automatically. |
 | `CORS_ORIGIN` | `*` | Origin allowed to call the API directly. |
-| `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. |
+| `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. These `SMTP_*`, `PUBLIC_URL` and `MAIL_TZ` settings apply as long as nothing is saved in the administration area. |
 | `SMTP_PORT` | `465` | `465` (TLS from the start) or `587` (STARTTLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | *(empty)* | Credentials of the sending mailbox. |
 | `SMTP_FROM` | `SMTP_USER` | Sender, for example `ntwrkperf <notification@example.com>`. |
@@ -95,10 +97,10 @@ Settings live in the `.env` file:
 
 ## Email alerts
 
-Alerts are sent from an ordinary mailbox. The mail server is configured in `.env` only: a mailbox password has no business in a web page.
+Alerts are sent from an ordinary mailbox. The mail server is set in the administration area, **Settings > Notifications > Sending emails**: server, port, login, password, sender, with a test button that tries the form's values before saving them. The password is encrypted in the database with `SECRETS_KEY` and is never shown again; changes apply within seconds, with no restart. While nothing is saved there, the variables of the `.env` file apply, and "Revenir au .env" (back to .env) removes the administration setting.
 
 1. Create a sending mailbox, for example `notification@example.com`.
-2. Add it to `.env` (OVH example):
+2. Enter it in the administration area, or in `.env` (OVH example):
 
    ```sh
    SMTP_HOST=ssl0.ovh.net
@@ -110,12 +112,20 @@ Alerts are sent from an ordinary mailbox. The mail server is configured in `.env
    ```
 
    `PUBLIC_URL` is the address recipients use to open the interface; it is used for the links in emails.
-3. Restart the API and the checker: `docker compose up -d api checker`.
+3. With `.env`, restart the API and the checker: `docker compose up -d api checker`.
 4. Open the administration area, **Paramètres > Notifications > Envoi des mails** (Settings > Notifications > Mail sending), and send a test email.
 
 From then on, anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. The administration's email alerts page lists subscribers and can subscribe an address to every domain.
 
 To keep emails out of spam folders, make sure the sender's domain publishes an SPF record and signs its mail with DKIM.
+
+## Outages, slowness and certificates
+
+Every URL has two checkboxes in **URL surveillées** (monitored URLs): **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once (search and filter included). The same settings are in the URL's form, and their defaults in **Settings > Valeurs par défaut**.
+
+- **Slowness**: beyond the thresholds set on the URL per phase. With no Total threshold, the URL is compared to its usual time: median and spread of its successful requests over the last 7 days, recomputed every hour, with no alert before 24 hours of measurements. In **Settings > Notifications > Alertes**, the *sensitivity* (3 usual spreads by default) and the *minimum gap* (300 ms) tune the trigger.
+- **Certificate**: one alert when it goes under the orange threshold, one under the red threshold (30 and 7 days by default, adjustable in the same place, and the colours in the interface). A renewed certificate starts over.
+- **Maintenance**: in the URL form's "Expected response", a word that appears on the maintenance page. If the response contains it, whatever the status code, there is no incident and no alert, and the received page is kept.
 
 ## Alert connectors
 
@@ -251,7 +261,7 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 ## Limitations of this version
 
 - **A single administrator.** One password opens the administration area: no accounts or roles. Anyone who can reach the site can look at it; on the Internet, put it behind HTTPS (see "Going online").
-- **Outage alerts only**: by email and to connectors (webhook, Slack, Discord, Teams, Telegram, ntfy). Slowness is only visible in the interface.
+- **Alerts**: outages, slowness (a per-URL checkbox, off by default) and certificate expiry, by email and to connectors (webhook, Slack, Discord, Teams, Telegram, ntfy). No ping, TCP or multi-DNS comparison.
 - HTTP probes only: no ping, raw TCP or direct database checks.
 
 ## License

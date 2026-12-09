@@ -174,12 +174,15 @@ type Notice struct {
 	FailureThreshold int
 	OpenPending      bool // ouverture pas encore traitée
 	ResolvePending   bool // fermeture pas encore traitée
+	AlertDown        bool // l'URL alerte sur les pannes
+	AlertSlow        bool // l'URL alerte sur les lenteurs
 }
 
 // PendingNotices : les incidents dont l'ouverture ou la fermeture n'a pas encore été traitée par les mails.
 func (s *Store) PendingNotices(ctx context.Context) ([]Notice, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, m.id, m.name, m.url, d.id, d.name, i.kind, i.started_at, i.resolved_at,
-			i.last_error, m.failure_threshold, i.opened_notified_at IS NULL, i.resolved_at IS NOT NULL AND i.resolved_notified_at IS NULL
+			i.last_error, m.failure_threshold, i.opened_notified_at IS NULL, i.resolved_at IS NOT NULL AND i.resolved_notified_at IS NULL,
+			m.alert_enabled, m.alert_slow
 		FROM incidents i JOIN monitors m ON m.id = i.monitor_id JOIN domains d ON d.id = m.domain_id
 		WHERE i.opened_notified_at IS NULL OR (i.resolved_at IS NOT NULL AND i.resolved_notified_at IS NULL)
 		ORDER BY d.name, m.name, i.id`)
@@ -191,7 +194,8 @@ func (s *Store) PendingNotices(ctx context.Context) ([]Notice, error) {
 	for rows.Next() {
 		var n Notice
 		if err := rows.Scan(&n.IncidentID, &n.MonitorID, &n.MonitorName, &n.URL, &n.DomainID, &n.Domain, &n.Kind,
-			&n.StartedAt, &n.ResolvedAt, &n.LastError, &n.FailureThreshold, &n.OpenPending, &n.ResolvePending); err != nil {
+			&n.StartedAt, &n.ResolvedAt, &n.LastError, &n.FailureThreshold, &n.OpenPending, &n.ResolvePending,
+			&n.AlertDown, &n.AlertSlow); err != nil {
 			return nil, err
 		}
 		out = append(out, n)

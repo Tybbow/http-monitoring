@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"monitoring/internal/model"
@@ -80,14 +81,15 @@ func (s *Store) UpdateMonitor(ctx context.Context, m *model.Monitor) error {
 		max_dns_ms=$17, max_connect_ms=$18, max_tls_ms=$19, max_ttfb_ms=$20,
 		max_download_ms=$21, max_total_ms=$22, is_home=$23,
 		body_type=$24, browser_headers=$25, target_ip=$26, ip_version=$27, insecure_tls=$28, credential_id=$29,
-		body_not_contains=$30, body_regex=$31, json_checks=$32, expected_headers=$33, trace_all=$34, updated_at=now()
+		body_not_contains=$30, body_regex=$31, json_checks=$32, expected_headers=$33, trace_all=$34, alert_slow=$35, maintenance_word=$36, updated_at=now()
 		WHERE id=$1 RETURNING updated_at`,
 		m.ID, m.DomainID, m.Name, m.URL, m.Method, headers, m.Body, m.IntervalSeconds,
 		m.TimeoutSeconds, m.ExpectedStatus, m.ExpectedBody, m.MaxBodyBytes,
 		m.FollowRedirects, m.Enabled, m.AlertEnabled, m.FailureThreshold,
 		m.MaxDNSMs, m.MaxConnectMs, m.MaxTLSMs, m.MaxTTFBMs, m.MaxDownloadMs, m.MaxTotalMs, m.IsHome,
 		m.BodyType, m.BrowserHeaders, m.TargetIP, m.IPVersion, m.InsecureTLS, m.CredentialID,
-		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders, m.TraceAll).Scan(&m.UpdatedAt)
+		m.BodyNotContains, m.BodyRegex, m.JSONChecks, m.ExpectedHeaders, m.TraceAll,
+		m.AlertSlow, m.MaintenanceWord).Scan(&m.UpdatedAt)
 	if err != nil {
 		return err // sql.ErrNoRows si le monitor n'existe pas
 	}
@@ -103,6 +105,10 @@ func (s *Store) DeleteMonitor(ctx context.Context, id model.ID) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Les pages gardées n'ont plus de clé étrangère vers les mesures (table partitionnée) : on les retire ici.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM check_traces WHERE check_id IN (SELECT id FROM checks WHERE monitor_id = $1)`, id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM monitors WHERE id=$1`, id)
 	if err != nil {
 		return err
@@ -119,12 +125,12 @@ func (s *Store) DeleteMonitor(ctx context.Context, id model.ID) error {
 // ---------- checks ----------
 
 const checkCols = `id, monitor_id, checked_at, success, status_code, error, dns_ms, connect_ms,
-	tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server`
+	tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server, maintenance`
 
 func scanCheck(sc interface{ Scan(...any) error }) (model.Check, error) {
 	var c model.Check
 	err := sc.Scan(&c.ID, &c.MonitorID, &c.CheckedAt, &c.Success, &c.StatusCode, &c.Error, &c.DNSMs,
-		&c.ConnectMs, &c.TLSMs, &c.TTFBMs, &c.DownloadMs, &c.TotalMs, &c.SizeBytes, &c.TLSExpiry, &c.IP, &c.DNSServer)
+		&c.ConnectMs, &c.TLSMs, &c.TTFBMs, &c.DownloadMs, &c.TotalMs, &c.SizeBytes, &c.TLSExpiry, &c.IP, &c.DNSServer, &c.Maintenance)
 	return c, err
 }
 
@@ -150,10 +156,17 @@ func (s *Store) ListChecks(ctx context.Context, monitorID model.ID, from, to, be
 	return out, rows.Err()
 }
 
-// MonitorStats agrège les checks de [from, to[.
+// MonitorStats agrège les checks de [from, to[. La partie de la période qui n'a plus de mesures brutes se lit dans les
+// cumuls (voir addRollupStats) : la disponibilité, le minimum et le maximum restent exacts, les moyennes sont pondérées,
+// le p95 et la moyenne tronquée approchés, et il n'y a plus de médiane ni de p99.
 func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to time.Time) (model.Stats, error) {
 	st := model.Stats{Since: from, Until: to}
-	err := s.DB.QueryRowContext(ctx, `SELECT
+	plan, err := s.planTiers(ctx, ByMonitor, []model.ID{monitorID}, from, to, true, true)
+	if err != nil {
+		return st, err
+	}
+	rawFrom := plan.raw
+	err = s.DB.QueryRowContext(ctx, `SELECT
 		COUNT(*), COUNT(*) FILTER (WHERE success),
 		AVG(dns_ms) FILTER (WHERE success), AVG(connect_ms) FILTER (WHERE success),
 		AVG(tls_ms) FILTER (WHERE success), AVG(ttfb_ms) FILTER (WHERE success),
@@ -163,7 +176,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE success),
 		percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE success),
 		MAX(total_ms) FILTER (WHERE success), AVG(size_bytes) FILTER (WHERE success)
-		FROM checks WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3`, monitorID, from, to).Scan(
+		FROM checks WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3`, monitorID, rawFrom, to).Scan(
 		&st.Checks, &st.Successes, &st.AvgDNSMs, &st.AvgConnectMs, &st.AvgTLSMs, &st.AvgTTFBMs,
 		&st.AvgDownload, &st.AvgTotalMs, &st.MinTotalMs, &st.P50TotalMs, &st.P95TotalMs, &st.P99TotalMs,
 		&st.MaxTotalMs, &st.AvgSizeBytes)
@@ -178,8 +191,44 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 	err = s.DB.QueryRowContext(ctx, `SELECT AVG(total_ms) FROM (
 			SELECT total_ms, row_number() OVER (ORDER BY total_ms) AS rn, COUNT(*) OVER () AS n
 			FROM checks WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3 AND success) t
-		WHERE rn <= n - floor(n * 0.05)`, monitorID, from, to).Scan(&st.TrimMeanMs)
+		WHERE rn <= n - floor(n * 0.05)`, monitorID, rawFrom, to).Scan(&st.TrimMeanMs)
+	if err != nil {
+		return st, err
+	}
+	if rawFrom.After(from) {
+		err = s.addRollupStats(ctx, &st, monitorID, from, plan)
+	}
 	return st, err
+}
+
+// addRollupStats ajoute aux statistiques des mesures brutes celles des cumuls de [from, plan.raw[.
+func (s *Store) addRollupStats(ctx context.Context, st *model.Stats, monitorID model.ID, from time.Time, plan tierPlan) error {
+	var checks, successes, measured int
+	var dns, connect, tls, ttfb, download, total, p95, trim, minMs, maxMs, size *float64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(checks), 0), COALESCE(SUM(successes), 0), COALESCE(SUM(measured), 0),
+			`+strings.Join([]string{wavg("avg_dns_ms"), wavg("avg_connect_ms"), wavg("avg_tls_ms"), wavg("avg_ttfb_ms"),
+		wavg("avg_download_ms"), wavg("avg_total_ms"), wavg("p95_total_ms"), wavg("trim_mean_ms")}, ", ")+`,
+			MIN(r.min_total_ms), MAX(r.max_total_ms), `+wavg("avg_size_bytes")+`
+		FROM (SELECT * FROM checks_daily WHERE monitor_id = $1 AND t >= $2 AND t < $3
+			UNION ALL SELECT * FROM checks_hourly WHERE monitor_id = $1 AND t >= $3 AND t < $4) r`,
+		monitorID, from, plan.hourly, plan.raw).Scan(&checks, &successes, &measured, &dns, &connect, &tls, &ttfb, &download,
+		&total, &p95, &trim, &minMs, &maxMs, &size)
+	if err != nil || checks == 0 {
+		return err
+	}
+	w := st.Successes // les moyennes des mesures brutes ne portent que sur les requêtes réussies
+	st.AvgDNSMs, st.AvgConnectMs = weighted(st.AvgDNSMs, w, dns, measured), weighted(st.AvgConnectMs, w, connect, measured)
+	st.AvgTLSMs, st.AvgTTFBMs = weighted(st.AvgTLSMs, w, tls, measured), weighted(st.AvgTTFBMs, w, ttfb, measured)
+	st.AvgDownload, st.AvgTotalMs = weighted(st.AvgDownload, w, download, measured), weighted(st.AvgTotalMs, w, total, measured)
+	st.P95TotalMs, st.TrimMeanMs = weighted(st.P95TotalMs, w, p95, measured), weighted(st.TrimMeanMs, w, trim, measured)
+	st.AvgSizeBytes = weighted(st.AvgSizeBytes, w, size, measured)
+	st.MinTotalMs, st.MaxTotalMs = lower(st.MinTotalMs, minMs), higher(st.MaxTotalMs, maxMs)
+	st.P50TotalMs, st.P99TotalMs = nil, nil // une médiane ne se retrouve pas depuis des cumuls
+	st.Checks += checks
+	st.Successes += successes
+	u := 100 * float64(st.Successes) / float64(st.Checks)
+	st.UptimePct = &u
+	return nil
 }
 
 // ---------- domains ----------
@@ -283,9 +332,9 @@ func (s *Store) ListIncidents(ctx context.Context, status string, monitorID, dom
 
 func (s *Store) GetAlert(ctx context.Context, monitorID model.ID) (model.AlertSettings, error) {
 	var a model.AlertSettings
-	err := s.DB.QueryRowContext(ctx, `SELECT alert_enabled, failure_threshold, max_dns_ms, max_connect_ms,
+	err := s.DB.QueryRowContext(ctx, `SELECT alert_enabled, alert_slow, failure_threshold, max_dns_ms, max_connect_ms,
 		max_tls_ms, max_ttfb_ms, max_download_ms, max_total_ms FROM monitors WHERE id=$1`, monitorID).Scan(
-		&a.AlertEnabled, &a.FailureThreshold, &a.MaxDNSMs, &a.MaxConnectMs, &a.MaxTLSMs,
+		&a.AlertEnabled, &a.AlertSlow, &a.FailureThreshold, &a.MaxDNSMs, &a.MaxConnectMs, &a.MaxTLSMs,
 		&a.MaxTTFBMs, &a.MaxDownloadMs, &a.MaxTotalMs)
 	return a, err
 }
@@ -295,8 +344,8 @@ func (s *Store) SetAlert(ctx context.Context, monitorID model.ID, a model.AlertS
 	// bump updated_at : le checker relit ainsi la configuration.
 	res, err := s.DB.ExecContext(ctx, `UPDATE monitors SET alert_enabled=$2, failure_threshold=$3,
 		max_dns_ms=$4, max_connect_ms=$5, max_tls_ms=$6, max_ttfb_ms=$7, max_download_ms=$8,
-		max_total_ms=$9, updated_at=now() WHERE id=$1`, monitorID, a.AlertEnabled, a.FailureThreshold,
-		a.MaxDNSMs, a.MaxConnectMs, a.MaxTLSMs, a.MaxTTFBMs, a.MaxDownloadMs, a.MaxTotalMs)
+		max_total_ms=$9, alert_slow=$10, updated_at=now() WHERE id=$1`, monitorID, a.AlertEnabled, a.FailureThreshold,
+		a.MaxDNSMs, a.MaxConnectMs, a.MaxTLSMs, a.MaxTTFBMs, a.MaxDownloadMs, a.MaxTotalMs, a.AlertSlow)
 	if err != nil {
 		return err
 	}

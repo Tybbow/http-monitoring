@@ -37,8 +37,13 @@ CREATE TABLE IF NOT EXISTS monitors (
 );
 CREATE INDEX IF NOT EXISTS idx_monitors_domain ON monitors(domain_id);
 
+-- Les mesures brutes : une table partitionnée par jour (UTC). PostgreSQL range chaque mesure dans la partition de son jour
+-- (checks_AAAAMMJJ), ne lit que celles de la période demandée, et la purge supprime un jour entier d'un coup au lieu de
+-- millions de lignes. Les partitions sont créées à la demande et par avance (voir partition.go). Une table « checks »
+-- ordinaire, celle des versions précédentes, est convertie au démarrage (migrateChecks).
+CREATE SEQUENCE IF NOT EXISTS checks_seq;
 CREATE TABLE IF NOT EXISTS checks (
-    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    id          BIGINT      NOT NULL DEFAULT nextval('checks_seq'),
     monitor_id  BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
     checked_at  TIMESTAMPTZ NOT NULL,
     success     BOOLEAN     NOT NULL,
@@ -53,14 +58,12 @@ CREATE TABLE IF NOT EXISTS checks (
     size_bytes  BIGINT      NOT NULL DEFAULT 0,
     tls_expiry  TIMESTAMPTZ,
     ip          TEXT        NOT NULL DEFAULT '',
-    dns_server  TEXT        NOT NULL DEFAULT ''
-);
+    dns_server  TEXT        NOT NULL DEFAULT '',
+    PRIMARY KEY (id, checked_at)
+) PARTITION BY RANGE (checked_at);
 -- Index « couvrant » : les calculs sur 24 h (dispo, p95) et les derniers checks se lisent dans l'index
--- seul, sans toucher à la table (success et total_ms y sont inclus).
+-- seul, sans toucher à la table (success et total_ms y sont inclus). Créé dans chaque partition.
 CREATE INDEX IF NOT EXISTS idx_checks_monitor_time ON checks(monitor_id, checked_at DESC) INCLUDE (success, total_ms);
--- Les checks sont insérés dans l'ordre du temps : un index BRIN (quelques Ko) suffit pour les requêtes
--- sans monitor (disponibilité globale) et pour la purge des anciens checks.
-CREATE INDEX IF NOT EXISTS idx_checks_time ON checks USING brin(checked_at);
 
 CREATE TABLE IF NOT EXISTS incidents (
     id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -190,10 +193,6 @@ ALTER TABLE checks   ADD COLUMN IF NOT EXISTS ip                TEXT    NOT NULL
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS kind              TEXT    NOT NULL DEFAULT 'down';
 ALTER TABLE checks   ADD COLUMN IF NOT EXISTS dns_server        TEXT    NOT NULL DEFAULT '';
 
--- Table qui ne fait que grossir : nettoyage et statistiques plus fréquents (2 % de nouvelles lignes au lieu de 20 %).
--- Les lectures dans l'index seul (voir idx_checks_monitor_time) restent ainsi rapides et le planificateur bien informé.
-ALTER TABLE checks SET (autovacuum_vacuum_insert_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02);
-
 -- Un index créé avec l'ancienne définition (sans INCLUDE) est remplacé par le nouveau.
 DO $$
 BEGIN
@@ -232,7 +231,7 @@ CREATE INDEX IF NOT EXISTS idx_incidents_to_notify ON incidents(id)
 -- une page d'erreur ou de maintenance. Une requête en échec garde sa page autant que la mesure. Les requêtes réussies ne
 -- gardent la leur que pour une URL qui le demande (trace_all) et plus brièvement (voir les réglages).
 CREATE TABLE IF NOT EXISTS check_traces (
-    check_id   BIGINT      PRIMARY KEY REFERENCES checks(id) ON DELETE CASCADE,
+    check_id   BIGINT      PRIMARY KEY,           -- la mesure (checks.id) : pas de clé étrangère, la table checks est partitionnée
     checked_at TIMESTAMPTZ NOT NULL,
     success    BOOLEAN     NOT NULL,
     size_bytes INTEGER     NOT NULL,           -- taille de la page avant compression, en octets
@@ -274,3 +273,86 @@ CREATE TABLE IF NOT EXISTS channel_deliveries (
     sent_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (channel_id, incident_id, event)
 );
+
+-- Alertes de lenteur et de certificat, maintenance, référence automatique (version 1.8).
+-- alert_slow : alerter aussi les lenteurs de cette URL (les pannes ont alert_enabled).
+-- maintenance_word : un mot dont la présence dans la réponse met l'URL « en maintenance » : ni incident ni alerte.
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS alert_slow       BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE monitors ADD COLUMN IF NOT EXISTS maintenance_word TEXT    NOT NULL DEFAULT '';
+ALTER TABLE checks   ADD COLUMN IF NOT EXISTS maintenance      BOOLEAN NOT NULL DEFAULT false;
+
+-- Temps habituel d'une URL (médiane et p95 des requêtes réussies des 7 derniers jours), recalculé chaque heure pour les
+-- URL qui alertent sur les lenteurs. first_at : la plus ancienne mesure retenue (24 h d'apprentissage).
+CREATE TABLE IF NOT EXISTS monitor_baselines (
+    monitor_id  BIGINT           PRIMARY KEY REFERENCES monitors(id) ON DELETE CASCADE,
+    computed_at TIMESTAMPTZ      NOT NULL DEFAULT now(),
+    first_at    TIMESTAMPTZ      NOT NULL,
+    samples     INTEGER          NOT NULL,
+    p50_ms      DOUBLE PRECISION NOT NULL,
+    p95_ms      DOUBLE PRECISION NOT NULL
+);
+
+-- Alertes d'expiration de certificat : une par URL, par certificat (sa date de fin) et par niveau (warn : orange,
+-- crit : rouge). Un certificat renouvelé a une autre date de fin : il redéclenche ses alertes.
+CREATE TABLE IF NOT EXISTS cert_alerts (
+    id          BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    monitor_id  BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    not_after   TIMESTAMPTZ NOT NULL,
+    level       TEXT        NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    notified_at TIMESTAMPTZ,
+    UNIQUE (monitor_id, not_after, level)
+);
+CREATE INDEX IF NOT EXISTS idx_cert_alerts_pending ON cert_alerts(id) WHERE notified_at IS NULL;
+CREATE TABLE IF NOT EXISTS channel_cert_deliveries (
+    channel_id    BIGINT      NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    cert_alert_id BIGINT      NOT NULL REFERENCES cert_alerts(id) ON DELETE CASCADE,
+    sent_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (channel_id, cert_alert_id)
+);
+
+-- Cumuls des mesures : une ligne par URL et par heure (checks_hourly), ou par jour (checks_daily), calculés depuis les
+-- mesures brutes une fois la tranche terminée. Ils prennent le relais des mesures brutes quand celles-ci sont purgées.
+-- measured : requêtes mesurées (réussies, ou en échec avec une durée relevée) ; les moyennes ne portent que sur elles.
+CREATE TABLE IF NOT EXISTS checks_hourly (
+    monitor_id      BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    t               TIMESTAMPTZ NOT NULL,
+    checks          INTEGER     NOT NULL,
+    successes       INTEGER     NOT NULL,
+    measured        INTEGER     NOT NULL,
+    violations      INTEGER     NOT NULL,
+    avg_dns_ms      DOUBLE PRECISION,
+    avg_connect_ms  DOUBLE PRECISION,
+    avg_tls_ms      DOUBLE PRECISION,
+    avg_ttfb_ms     DOUBLE PRECISION,
+    avg_download_ms DOUBLE PRECISION,
+    avg_total_ms    DOUBLE PRECISION,
+    p95_total_ms    DOUBLE PRECISION,
+    trim_mean_ms    DOUBLE PRECISION,
+    min_total_ms    DOUBLE PRECISION,
+    max_total_ms    DOUBLE PRECISION,
+    avg_size_bytes  DOUBLE PRECISION,
+    PRIMARY KEY (monitor_id, t)
+);
+CREATE INDEX IF NOT EXISTS idx_checks_hourly_t ON checks_hourly(t);
+CREATE TABLE IF NOT EXISTS checks_daily (
+    monitor_id      BIGINT      NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+    t               TIMESTAMPTZ NOT NULL,
+    checks          INTEGER     NOT NULL,
+    successes       INTEGER     NOT NULL,
+    measured        INTEGER     NOT NULL,
+    violations      INTEGER     NOT NULL,
+    avg_dns_ms      DOUBLE PRECISION,
+    avg_connect_ms  DOUBLE PRECISION,
+    avg_tls_ms      DOUBLE PRECISION,
+    avg_ttfb_ms     DOUBLE PRECISION,
+    avg_download_ms DOUBLE PRECISION,
+    avg_total_ms    DOUBLE PRECISION,
+    p95_total_ms    DOUBLE PRECISION,
+    trim_mean_ms    DOUBLE PRECISION,
+    min_total_ms    DOUBLE PRECISION,
+    max_total_ms    DOUBLE PRECISION,
+    avg_size_bytes  DOUBLE PRECISION,
+    PRIMARY KEY (monitor_id, t)
+);
+CREATE INDEX IF NOT EXISTS idx_checks_daily_t ON checks_daily(t);

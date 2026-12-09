@@ -1,6 +1,7 @@
 // Package mail envoie les mails de l'application (alertes, confirmation d'abonnement, test) par SMTP.
 //
-// Réglages lus dans l'environnement (fichier .env) : jamais dans l'interface, qui n'a pas d'authentification.
+// Réglages : choisis dans l'administration (Paramètres > Notifications > Envoi des mails, mot de passe chiffré en base
+// avec SECRETS_KEY), sinon lus dans l'environnement (fichier .env) :
 //
 //	SMTP_HOST      serveur (OVH : ssl0.ovh.net) ; vide = envoi désactivé
 //	SMTP_PORT      465 (SSL dès la connexion, défaut) ou 587 (STARTTLS)
@@ -43,39 +44,49 @@ type Config struct {
 	Location  *time.Location
 }
 
-// FromEnv lit la configuration dans l'environnement. Une valeur invalide est signalée ; SMTP_HOST vide n'est pas
-// une erreur (envoi désactivé, voir Configured).
-func FromEnv() (Config, error) {
+// Input : les réglages d'envoi tels qu'ils sont saisis (variables du .env ou formulaire de l'administration).
+// Valeurs vides = valeurs par défaut ; From vide = l'identifiant.
+type Input struct {
+	Host      string
+	Port      int // 0 = 465
+	User      string
+	Password  string
+	From      string // « adresse » ou « Nom <adresse> »
+	PublicURL string
+	Timezone  string // défaut : Europe/Paris ; un fuseau inconnu donne UTC
+}
+
+// New construit la configuration à partir de réglages saisis ; erreur si le port ou l'expéditeur est invalide.
+func New(in Input) (Config, error) {
 	c := Config{
-		Host:      strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		Port:      465,
-		User:      strings.TrimSpace(os.Getenv("SMTP_USER")),
-		Password:  os.Getenv("SMTP_PASSWORD"),
-		PublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/"),
+		Host:      strings.TrimSpace(in.Host),
+		Port:      in.Port,
+		User:      strings.TrimSpace(in.User),
+		Password:  in.Password,
+		PublicURL: strings.TrimRight(strings.TrimSpace(in.PublicURL), "/"),
 		Location:  time.UTC,
 	}
-	if p := strings.TrimSpace(os.Getenv("SMTP_PORT")); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return c, fmt.Errorf("SMTP_PORT invalide : %q", p)
-		}
-		c.Port = n
+	if c.Port == 0 {
+		c.Port = 465
 	}
-	tz := strings.TrimSpace(os.Getenv("MAIL_TZ"))
+	if c.Port < 1 || c.Port > 65535 {
+		return c, fmt.Errorf("port SMTP invalide : %d", c.Port)
+	}
+	tz := strings.TrimSpace(in.Timezone)
 	if tz == "" {
 		tz = "Europe/Paris"
 	}
 	if l, err := time.LoadLocation(tz); err == nil {
 		c.Location = l
 	}
-	from := strings.TrimSpace(os.Getenv("SMTP_FROM"))
+	from := strings.TrimSpace(in.From)
 	if from == "" {
 		from = c.User
 	}
 	if from != "" {
 		a, err := netmail.ParseAddress(from)
 		if err != nil {
-			return c, fmt.Errorf("SMTP_FROM invalide : %q", from)
+			return c, fmt.Errorf("expéditeur invalide : %q", from)
 		}
 		c.From, c.FromName = a.Address, a.Name
 	}
@@ -85,8 +96,41 @@ func FromEnv() (Config, error) {
 	return c, nil
 }
 
+// FromEnv lit la configuration dans l'environnement. Une valeur invalide est signalée ; SMTP_HOST vide n'est pas
+// une erreur (envoi désactivé, voir Configured).
+func FromEnv() (Config, error) {
+	in := Input{
+		Host:      os.Getenv("SMTP_HOST"),
+		User:      os.Getenv("SMTP_USER"),
+		Password:  os.Getenv("SMTP_PASSWORD"),
+		From:      os.Getenv("SMTP_FROM"),
+		PublicURL: os.Getenv("PUBLIC_URL"),
+		Timezone:  os.Getenv("MAIL_TZ"),
+	}
+	if p := strings.TrimSpace(os.Getenv("SMTP_PORT")); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return Config{}, fmt.Errorf("SMTP_PORT invalide : %q", p)
+		}
+		in.Port = n
+	}
+	c, err := New(in)
+	if err != nil && strings.HasPrefix(err.Error(), "expéditeur") {
+		return c, fmt.Errorf("SMTP_FROM invalide : %q", strings.TrimSpace(in.From))
+	}
+	return c, err
+}
+
 // Configured dit si les mails peuvent partir : serveur et expéditeur connus.
 func (c Config) Configured() bool { return c.Host != "" && c.From != "" }
+
+// Sender : l'expéditeur tel qu'on le saisit (« adresse » ou « Nom <adresse> »).
+func (c Config) Sender() string {
+	if c.From == "" || c.FromName == "ntwrkperf" {
+		return c.From
+	}
+	return c.FromName + " <" + c.From + ">"
+}
 
 // Link construit un lien vers une page de l'application (chemin commençant par « / »).
 func (c Config) Link(path string) string { return c.PublicURL + path }

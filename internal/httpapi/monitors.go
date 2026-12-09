@@ -80,6 +80,10 @@ func validateMonitor(m *model.Monitor) error {
 	if m.Body != "" && (m.Method == "GET" || m.Method == "HEAD") {
 		return errors.New("un corps ne s'envoie qu'avec POST, PUT ou PATCH")
 	}
+	m.MaintenanceWord = strings.TrimSpace(m.MaintenanceWord)
+	if len([]rune(m.MaintenanceWord)) > 200 {
+		return errors.New("maintenance_word : 200 caractères au plus")
+	}
 	m.TargetIP = strings.TrimSpace(m.TargetIP)
 	if m.TargetIP != "" {
 		ip := net.ParseIP(m.TargetIP)

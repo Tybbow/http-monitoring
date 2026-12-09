@@ -55,6 +55,11 @@ func initSchema(ctx context.Context, d *sql.DB) error {
 		return err
 	}
 	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock(727274)`)
-	_, err = conn.ExecContext(ctx, schema)
-	return err
+	if _, err = conn.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	if err := migrateChecks(ctx, conn); err != nil {
+		return fmt.Errorf("partitionnement de la table checks: %w", err)
+	}
+	return ensureInitialPartitions(ctx, conn)
 }

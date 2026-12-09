@@ -24,8 +24,8 @@ type Server struct {
 	store      *db.Store
 	apiKey     string
 	corsOrigin string
-	mail       mail.Config
-	DNSEnv     string // DNS_SERVER du .env : le réglage de repli quand rien n'est choisi dans Paramètres
+	mailEnv    mail.Config // réglages du .env : repli tant que rien n'est enregistré dans l'administration
+	DNSEnv     string      // DNS_SERVER du .env : le réglage de repli quand rien n'est choisi dans Paramètres
 	budget     mailBudget
 
 	pollMu   sync.Mutex
@@ -33,7 +33,7 @@ type Server struct {
 }
 
 func New(store *db.Store, apiKey, corsOrigin string, mailCfg mail.Config) *Server {
-	return &Server{store: store, apiKey: apiKey, corsOrigin: corsOrigin, mail: mailCfg}
+	return &Server{store: store, apiKey: apiKey, corsOrigin: corsOrigin, mailEnv: mailCfg}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -81,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/subscribers", s.listSubscribers)
 	mux.HandleFunc("DELETE /api/subscribers/{id}", s.deleteSubscriber)
 	mux.HandleFunc("GET /api/settings/mail", s.mailSettings)
+	mux.HandleFunc("PUT /api/settings/mail", s.putMail)
+	mux.HandleFunc("DELETE /api/settings/mail", s.deleteMail)
 	mux.HandleFunc("POST /api/settings/mail/test", s.testMail)
 
 	mux.HandleFunc("GET /api/credentials", s.listCredentials)
@@ -102,6 +104,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/settings/dns", s.putDNS)
 	mux.HandleFunc("GET /api/settings/traces", s.getTraceSettings)
 	mux.HandleFunc("PUT /api/settings/traces", s.putTraceSettings)
+	mux.HandleFunc("GET /api/settings/retention", s.getRetention)
+	mux.HandleFunc("PUT /api/settings/retention", s.putRetention)
+	mux.HandleFunc("DELETE /api/settings/retention", s.deleteRetention)
+	mux.HandleFunc("GET /api/settings/alerts", s.getAlertSettings)
+	mux.HandleFunc("PUT /api/settings/alerts", s.putAlertSettings)
+	mux.HandleFunc("DELETE /api/settings/alerts", s.deleteAlertSettings)
+	mux.HandleFunc("POST /api/monitors/alerts", s.bulkAlerts)
 	mux.HandleFunc("GET /api/settings/defaults", s.getDefaults)
 	mux.HandleFunc("PUT /api/settings/defaults", s.putDefaults)
 	mux.HandleFunc("DELETE /api/settings/defaults", s.deleteDefaults)

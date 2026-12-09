@@ -18,14 +18,16 @@ import (
 	"monitoring/internal/model"
 )
 
-// dnsAddr : serveur DNS imposé (« 1.1.1.1:53 »), vide pour le résolveur du système. Réglable pendant l'exécution
+// dnsAddr : serveur DNS imposé (« 1.1.1.1:53 »), ou la liste du principal et de ses secours séparés par des virgules ;
+// vide pour le résolveur du système. Réglable pendant l'exécution
 // (page Paramètres) : lu et écrit de plusieurs goroutines.
 var dnsAddr atomic.Value
 
 // SetDNSServer impose le serveur DNS interrogé (voir DNSServerFor). Vide : résolveur du système.
 func SetDNSServer(addr string) { dnsAddr.Store(addr) }
 
-// DNSAddr : le serveur DNS imposé en ce moment (« 1.1.1.1:53 »), vide pour le résolveur du système.
+// DNSAddr : le serveur DNS imposé en ce moment (« 1.1.1.1:53 », ou « 1.1.1.1:53,8.8.8.8:53 » avec un secours), vide
+// pour le résolveur du système.
 func DNSAddr() string { v, _ := dnsAddr.Load().(string); return v }
 
 // UserAgent est celui d'un navigateur (Chrome sous Windows) ; la recherche des icônes l'utilise aussi.
@@ -219,22 +221,22 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 	}
 
 	// Résolveur Go : sa fonction Dial reçoit l'adresse du serveur DNS réellement interrogé.
+	onServer := func(host string) { mu.Lock(); dnsServer = host; mu.Unlock() }
 	resolver := &net.Resolver{
 		PreferGo: true,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			if a := DNSAddr(); a != "" {
+			if a := primaryDNS(); a != "" {
 				address = a
 			}
 			if host, _, err := net.SplitHostPort(address); err == nil {
-				mu.Lock()
-				dnsServer = host
-				mu.Unlock()
+				onServer(host)
 			}
 			var d net.Dialer
 			return d.DialContext(ctx, network, address)
 		},
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, Resolver: resolver}
+	servers := DNSAddrs() // plus d'un : le principal puis ses secours, voir lookupWithFallback
 
 	// IP imposée : la connexion part vers cette adresse, mais l'URL garde son nom (Host et SNI), comme curl --resolve.
 	// Seul l'hôte de l'URL est redirigé : une redirection vers un autre site se résout normalement.
@@ -244,8 +246,11 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 		if network != "" {
 			nw = network
 		}
-		if host, port, err := net.SplitHostPort(addr); err == nil && m.TargetIP != "" && strings.ToLower(host) == urlHost {
+		host, port, err := net.SplitHostPort(addr)
+		if err == nil && m.TargetIP != "" && strings.ToLower(host) == urlHost {
 			addr = net.JoinHostPort(m.TargetIP, port)
+		} else if err == nil && len(servers) > 1 && net.ParseIP(host) == nil {
+			return dialWithFallback(ctx, dialer, servers, nw, host, port, onServer)
 		}
 		return dialer.DialContext(ctx, nw, addr)
 	}
@@ -376,6 +381,12 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 		chk.Error = "lecture du body: " + cleanErr(copyErr)
 		return chk
 	}
+	// Maintenance : le mot est dans la réponse, quel que soit le code. Ni échec ni lenteur : le site dit lui-même qu'il
+	// est en maintenance, et les autres vérifications (code, texte attendu…) n'ont plus de sens.
+	if inMaintenance(m.MaintenanceWord, data) {
+		chk.Maintenance, chk.Success = true, true
+		return chk
+	}
 	if chk.Error = checkResponse(m, resp.StatusCode, resp.Header, data, truncated); chk.Error == "" {
 		chk.Success = true
 	}
@@ -395,8 +406,14 @@ func cleanErr(err error) string {
 	// Go cite le serveur DNS du système dans ses erreurs (« lookup x on 127.0.0.11:53 »), même quand la question
 	// est partie vers le serveur imposé par DNS_SERVER : on remet le bon.
 	var dnsErr *net.DNSError
-	if a := DNSAddr(); a != "" && errors.As(err, &dnsErr) && dnsErr.Server != "" {
+	if a := primaryDNS(); a != "" && errors.As(err, &dnsErr) && dnsErr.Server != "" {
 		dnsErr.Server = a
 	}
 	return err.Error()
+}
+
+// inMaintenance : la réponse contient le mot de maintenance (sans tenir compte des majuscules). Mot vide : jamais.
+func inMaintenance(word string, body []byte) bool {
+	word = strings.ToLower(strings.TrimSpace(word))
+	return word != "" && strings.Contains(strings.ToLower(string(body)), word)
 }

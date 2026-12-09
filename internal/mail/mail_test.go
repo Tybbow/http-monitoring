@@ -72,3 +72,27 @@ func TestNormalizeAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestNew(t *testing.T) {
+	c, err := New(Input{Host: " smtp.exemple.com ", User: "notif@exemple.com", PublicURL: "https://suivi.exemple.com/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Host != "smtp.exemple.com" || c.Port != 465 || c.From != "notif@exemple.com" || c.FromName != "ntwrkperf" ||
+		c.PublicURL != "https://suivi.exemple.com" || c.Location.String() != "Europe/Paris" || !c.Configured() {
+		t.Errorf("valeurs par défaut : %+v", c)
+	}
+	if c.Sender() != "notif@exemple.com" {
+		t.Errorf("Sender = %q", c.Sender())
+	}
+	c, _ = New(Input{Host: "h", From: "Équipe <a@exemple.com>"})
+	if c.FromName != "Équipe" || c.From != "a@exemple.com" || c.Sender() != "Équipe <a@exemple.com>" {
+		t.Errorf("expéditeur nommé : %+v %q", c, c.Sender())
+	}
+	if _, err := New(Input{Host: "h", From: "pas une adresse"}); err == nil {
+		t.Error("expéditeur invalide accepté")
+	}
+	if _, err := New(Input{Host: "h", Port: 99999}); err == nil {
+		t.Error("port invalide accepté")
+	}
+}

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.8.0 (9 décembre 2026)
+
+Mise à jour : la table des mesures est convertie en table partitionnée par jour au premier démarrage. C'est automatique, en une transaction (en cas d'échec, rien ne change), et les nouvelles mesures attendent la fin de la copie. Faites une sauvegarde avant et prévoyez de la place libre pour le double de la table des mesures. Voir INSTALL.md.
+
+Alertes :
+
+- Connecteurs d'alerte : webhook JSON (signature HMAC facultative), Slack, Discord, Teams (Workflows), Telegram et ntfy, en plus du mail. Paramètres > Notifications > Connecteurs, avec un bouton « Tester », un filtre par domaine et une configuration chiffrée avec `SECRETS_KEY`.
+- Envoi des mails réglable dans l'interface (Paramètres > Notifications > Envoi des mails) : serveur, port, identifiant, mot de passe chiffré, expéditeur, test. Le `.env` sert de repli tant que rien n'est enregistré. Plus de redémarrage nécessaire.
+- Lenteurs : une case « Lenteur » par URL, à côté de « Panne », dans la liste des URL et le formulaire. Une URL qui alerte sur les lenteurs envoie « Lenteur » puis « Temps de réponse normal », par mail et par connecteur.
+- Temps habituel : sans seuil Total réglé, une URL est comparée à son propre temps habituel (médiane et écart des 7 derniers jours, recalculés chaque heure, 24 h d'apprentissage). Réglage de la sensibilité dans Paramètres > Notifications > Alertes.
+- Certificats : une alerte quand un certificat passe sous le seuil orange (30 jours par défaut), une autre sous le seuil rouge (7 jours), une fois par certificat. Les mêmes seuils colorent la date dans l'interface. Un message regroupé par domaine.
+- Liste des URL : colonnes Panne et Lenteur avec une case par URL et une case « tout cocher » en tête de chaque colonne. `POST /api/monitors/alerts` pour le faire par l'API.
+
+Surveillance :
+
+- Maintenance : un champ « Maintenance » dans « Réponse attendue ». Si la réponse contient ce mot, quel que soit le code, il n'y a ni incident ni alerte, la page est gardée et un badge s'affiche. Le mot est masqué aux visiteurs du site public.
+- DNS de secours : jusqu'à deux serveurs de secours en plus du principal (Paramètres > Résolution DNS, ou une liste dans `DNS_SERVER`). Ils ne servent que si le principal échoue ou reste muet 3 secondes, jamais pour un nom qui n'existe pas. Le temps perdu compte dans la phase DNS et le serveur qui a répondu est noté.
+- Pages gardées : la réponse reçue est gardée pour une requête en échec (en public comme en interne) et, pour une URL qui le demande, pour chaque requête réussie en mode interne. Bouton « Page » dans le tableau des requêtes. Durée des succès réglable.
+- Tableau des requêtes : colonne « Adresse IP » en deuxième position, avec le changement d'IP marqué.
+
+Conservation des mesures :
+
+- Trois niveaux de précision, réglables dans Paramètres > Données > Base de données : mesures brutes 40 jours (de quoi relever le mois précédent), résumés par heure 6 mois, résumés par jour sans limite. Chaque résumé garde le nombre de requêtes, les moyennes par phase, le minimum, le maximum et le p95, calculés depuis les mesures brutes. Au-delà des mesures brutes, graphiques et statistiques se lisent dans les résumés, sans médiane ni p99.
+- Les mesures brutes sont rangées par jour (partitions PostgreSQL) : une lecture 24 h ne touche que 2 jours, et la purge supprime des jours entiers d'un coup. Le réglage `-retention` du checker disparaît.
+- API : `range=last_month` (mois civil précédent, selon `tz`) et durées jusqu'à 365 jours. `GET/PUT/DELETE /api/settings/retention`.
+- Page d'une URL : le mode « Données brutes » est disponible en 7 j et en 30 j.
+
 ## 1.7.1 (7 décembre 2026)
 
 - Dépôt GitHub renommé : `Tybbow/http-monitoring` devient `Tybbow/ntwrkperf`. Les anciennes adresses redirigent vers la nouvelle. Les liens du site (présentation, À propos, pages légales, notes de version de l'administration) et les commandes d'installation des README suivent.

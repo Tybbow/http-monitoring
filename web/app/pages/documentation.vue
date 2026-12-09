@@ -59,7 +59,8 @@ const RANGES_DOC = [
   { value: '24h', role: 'Les dernières 24 heures, jusqu\'à maintenant (valeur par défaut).' },
   { value: 'yesterday', role: 'Hier, de minuit à minuit.' },
   { value: 'week', role: 'La semaine en cours : depuis lundi minuit jusqu\'à maintenant.' },
-  { value: '1h, 7d, 90m…', role: 'Toute durée écoulée jusqu\'à maintenant : minutes (90m), heures (12h) ou jours (45d), 90 jours au plus. Toute autre valeur donne 24h.' },
+  { value: 'last_month', role: 'Le mois civil précédent, du 1er à minuit au 1er suivant. Avec 40 jours de mesures brutes, il se relève en entier jusqu\'au 9 du mois.' },
+  { value: '1h, 7d, 90m…', role: 'Toute durée écoulée jusqu\'à maintenant : minutes (90m), heures (12h) ou jours (45d), 365 jours au plus. Toute autre valeur donne 24h.' },
 ]
 
 const READS = [
@@ -73,17 +74,17 @@ const READS = [
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
   { path: '/api/monitors/{id}/export', params: 'range, tz, format', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json). Deux exports à la fois au plus : au-delà, 429 (réessayer quelques secondes après).' },
-  { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max.' },
+  { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max. Au-delà des mesures brutes, les moyennes viennent des résumés par heure et par jour, sans médiane ni p99.' },
   { path: '/api/monitors/{id}/series', params: 'range, tz, points, status', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max. status limite aux requêtes d\'un code ou d\'une classe (status=2xx,404 ; 0xx : sans réponse).' },
   { path: '/api/monitors/{id}/codes', params: 'range, tz', role: 'Les codes HTTP reçus sur la période, avec le nombre de requêtes de chacun (code 0 : aucune réponse).' },
   { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
   { path: '/api/monitors/{id}/alert', params: '', role: 'Réglages d\'alerte de l\'URL.' },
   { path: '/api/incidents', params: 'status, domain_id, monitor_id, range, tz, limit', role: 'Incidents (panne ou lenteur).' },
   { path: '/api/site', params: '', role: 'Le mode du site (presentation : true en mode public), le nombre de domaines, d\'URL et de requêtes enregistrées, et alerts (l\'abonnement par mail est disponible).' },
-  { path: '/api/settings/mail', params: '', role: 'Clé d\'API requise. État de l\'envoi des mails : configuré ou non, serveur, port, expéditeur, adresse de l\'interface, fuseau horaire. Jamais le mot de passe.' },
+  { path: '/api/settings/mail', params: '', role: 'Clé d\'API requise. Réglages d\'envoi des mails : configuré ou non, origine (base ou .env), serveur, port, identifiant, expéditeur, adresse de l\'interface, fuseau horaire, password_set. Jamais le mot de passe.' },
   { path: '/api/subscribers', params: '', role: 'Clé d\'API requise. Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
   { path: '/api/admin/system', params: '', role: 'Clé d\'API requise. Version installée, version de Go, présence de SECRETS_KEY et de la configuration mail (jamais les valeurs).' },
-  { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
+  { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP, ou une liste séparée par des virgules avec jusqu\'à deux secours), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
   { path: '/api/settings/defaults', params: '', role: 'Clé d\'API requise. Les valeurs par défaut de l\'ajout d\'une URL (fréquence, délai, redirections, en-têtes de navigateur, alertes). Le champ stored est faux tant que rien n\'est enregistré.' },
   { path: '/api/admin/stats', params: '', role: 'Clé d\'API requise. Les chiffres du tableau de bord de l\'administration : domaines, URL, requêtes, incidents, abonnés, taille de la base.' },
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
@@ -94,7 +95,7 @@ const WRITES = [
   { call: 'GET /api/channels', role: 'Clé d\'API requise. Les connecteurs d\'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy), sans leur adresse ni leurs jetons : seul le nom du serveur est renvoyé (hint). POST /api/channels crée un connecteur (name, kind, config, all_domains ou domain_ids, enabled), PATCH /api/channels/{id} le modifie (un secret laissé vide est conservé), DELETE le supprime. SECRETS_KEY est nécessaire.' },
   { call: 'POST /api/channels/test', role: 'Clé d\'API requise. Envoie un message de test, sans rien enregistrer. Corps : kind, config, et id d\'un connecteur enregistré (les champs vides de config viennent alors de lui). Répond {ok: true} ou {ok: false, error}.' },
   { call: 'GET /api/monitors/{id}/checks/{check}/trace', role: 'Clé d\'API requise en mode public (libre en mode interne). La page reçue par une requête : proto, status_code, content_type, headers, truncated, size_bytes et body (en base64). Les requêtes qui en ont une portent "trace": true dans /checks. Une requête en échec garde sa page. Les autres ne la gardent que si l\'URL a trace_all (mode interne).' },
-  { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299. Vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, trace_all (garder la page de chaque requête), follow_redirects, seuils, icon_url (adresse de l\'icône du domaine, vide pour chercher le favicon du site).' },
+  { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299. Vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, trace_all (garder la page de chaque requête), maintenance_word (un mot dont la présence dans la réponse met l\'URL en maintenance : ni incident ni alerte), alert_enabled (alerter les pannes), alert_slow (alerter aussi les lenteurs), follow_redirects, seuils, icon_url (adresse de l\'icône du domaine, vide pour chercher le favicon du site).' },
   { call: 'PATCH /api/monitors/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés (par exemple {"enabled": false} pour mettre en pause). icon_url vide relance la recherche du favicon. Une adresse devient l\'icône du domaine, commune à toutes ses URL (400 si elle ne renvoie pas une image).' },
   { call: 'DELETE /api/monitors/{id}', role: 'Clé d\'API requise. Supprime l\'URL, ses requêtes et ses incidents.' },
   { call: 'POST /api/monitors/{id}/poll', role: 'Clé d\'API requise. Mesure l\'URL tout de suite, enregistre la mesure et la renvoie. Une fois toutes les 10 secondes au plus par URL (429 au-delà).' },
@@ -106,7 +107,11 @@ const WRITES = [
   { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
   { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
   { call: 'DELETE /api/subscribers/{id}', role: 'Clé d\'API requise. Retire un abonné.' },
-  { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to. Un toutes les 20 secondes au plus.' },
+  { call: 'PUT /api/settings/mail', role: 'Clé d\'API requise. Enregistre les réglages d\'envoi, qui l\'emportent sur le .env et s\'appliquent sans redémarrage. Corps JSON : host, port, user, password, from, public_url, timezone. Un password vide garde l\'ancien ; il est chiffré avec SECRETS_KEY. DELETE /api/settings/mail revient au .env.' },
+  { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to, et config (mêmes champs que PUT) pour essayer des réglages sans les enregistrer. Un toutes les 20 secondes au plus ; en cas d\'échec, la raison donnée par le serveur.' },
+  { path: '/api/settings/alerts', params: '', role: 'Clé d\'API requise. Réglages d\'alerte communs : cert_alerts, cert_warn_days (orange), cert_crit_days (rouge), baseline_factor (sensibilité des lenteurs), baseline_floor_ms (écart minimal), stored. Les seuils de certificat sont aussi dans GET /api/site.' },
+  { call: 'PUT /api/settings/alerts', role: 'Clé d\'API requise. Enregistre ces réglages (un champ absent reprend sa valeur d\'origine). DELETE revient aux valeurs d\'origine.' },
+  { call: 'POST /api/monitors/alerts', role: 'Clé d\'API requise. Règle les alertes de plusieurs URL à la fois. Corps JSON : ids, et alert_enabled (pannes) et/ou alert_slow (lenteurs). Réponse : updated, le nombre d\'URL modifiées.' },
   { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP, vide pour revenir à DNS_SERVER du .env).' },
   { call: 'PUT /api/settings/defaults', role: 'Clé d\'API requise. Enregistre les valeurs par défaut de l\'ajout d\'une URL (mêmes champs que la lecture). Un champ absent d\'un POST /api/monitors prend cette valeur. DELETE /api/settings/defaults revient aux valeurs d\'origine.' },
   { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation en mode public, false : liste des domaines en mode interne).' },
@@ -131,7 +136,7 @@ const PARAMS = [
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
-  { name: 'data', where: 'URL', values: 'raw', role: 'Graphique de latence en données brutes (de 1 h à 24 h)' },
+  { name: 'data', where: 'URL', values: 'raw', role: 'Graphique de latence en données brutes (toutes les périodes, de 1 h à 30 j)' },
 ]
 </script>
 
@@ -163,7 +168,7 @@ const PARAMS = [
             <dt>Checker</dt>
             <dd>Envoie les requêtes à la fréquence de chaque URL, mesure les phases, enregistre le résultat et ouvre ou ferme les incidents.</dd>
             <dt>Base de données</dt>
-            <dd>PostgreSQL. Conserve chaque requête pendant 30 jours.</dd>
+            <dd>PostgreSQL. Conserve chaque requête pendant 40 jours (réglable), puis des résumés par heure et par jour.</dd>
             <dt>API</dt>
             <dd>Calcule les états, les statistiques et les courbes à partir de la base.</dd>
             <dt>Interface</dt>
@@ -347,7 +352,7 @@ const PARAMS = [
             <dt>Taille</dt><dd>Octets reçus, lus jusqu'à 10 Mo au maximum.</dd>
             <dt>Adresse IP</dt><dd>Adresse du serveur contacté (dernier saut en cas de redirection). Elle est suivie de « résolue par le DNS », ou de « imposée, sans DNS » quand l'URL a une IP à contacter, ou « sans résolution DNS » quand l'adresse est écrite dans l'URL.</dd>
             <dt>Serveur DNS</dt><dd>Serveur qui a répondu à la résolution.</dd>
-            <dt>Certificat</dt><dd>Date d'expiration du certificat HTTPS. Affichée en orange à moins de 30 jours, en rouge à moins de 7.</dd>
+            <dt>Certificat</dt><dd>Date d'expiration du certificat HTTPS. Affichée en orange puis en rouge sous des seuils réglables dans l'administration (30 et 7 jours par défaut).</dd>
           </dl>
         </section>
 
@@ -455,7 +460,7 @@ const PARAMS = [
             </dd>
             <dt>Données brutes</dt>
             <dd>
-              De 1 h à 24 h : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne et Maximum
+              Sur toutes les périodes, de 1 h à 30 j : une requête, un point, sans regroupement ni moyenne. Les longues périodes chargent plus de points : à une requête par minute, 30 j en comptent environ 43 000. Minimum, Moyenne et Maximum
               sont alors désactivés. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour voir où elle a bloqué, comme en
               mode moyenné. Le graphique couvre
               toute la période choisie, comme en mode moyenné. Le choix est gardé dans l'adresse (<code>?data=raw</code>).
@@ -484,8 +489,14 @@ const PARAMS = [
           </p>
           <dl class="defs">
             <dt>Panne</dt><dd>S'ouvre après N échecs de suite. Se ferme à la première réussite.</dd>
-            <dt>Lenteur</dt><dd>S'ouvre après N requêtes réussies de suite au-delà d'un seuil. Se ferme à la première requête normale.</dd>
+            <dt>Lenteur</dt><dd>S'ouvre après N requêtes réussies de suite au-delà d'un seuil. Se ferme à la première requête normale. Sans seuil Total, une URL qui alerte sur les lenteurs est comparée à son temps habituel (médiane et écart de ses 7 derniers jours, recalculés chaque heure, sans alerte avant 24 h de mesures).</dd>
+            <dt>Maintenance</dt><dd>Si la réponse contient le mot de maintenance de l'URL (« Réponse attendue »), ni incident ni alerte : les incidents ouverts ne bougent pas, et la page reçue est gardée.</dd>
           </dl>
+          <p>
+            Chaque URL a deux cases dans la liste d'administration : <strong>Panne</strong> et <strong>Lenteur</strong>.
+            Celles du haut de la liste les règlent pour toutes les URL affichées. Les réglages communs (sensibilité des
+            lenteurs, seuils orange et rouge des certificats) sont dans Paramètres > Notifications > Alertes.
+          </p>
           <p>
             Le début d'un incident est l'heure de la première requête de la série. Une URL n'a qu'un incident
             ouvert à la fois, et aucun si ses alertes sont désactivées. Mettre une URL en pause ferme son
@@ -513,7 +524,9 @@ const PARAMS = [
         <section id="mails">
           <h2>Alertes par mail</h2>
           <p>
-            Un mail part quand un incident de panne s'ouvre, puis quand il se ferme. Les lenteurs n'envoient rien.
+            Un mail part quand un incident de panne s'ouvre, puis quand il se ferme. Pour une URL dont la case Lenteur est
+            cochée, les lenteurs font de même (« Lenteur », puis « Temps de réponse normal »). Un certificat qui passe sous
+            le seuil orange, puis sous le seuil rouge, envoie une alerte à chaque seuil, une fois par certificat.
             Toutes les 30 secondes, les pannes et les retours à la normale apparus depuis le passage précédent sont
             réunis en un seul mail par abonné, regroupés par domaine : trois URL d'un domaine tombées ensemble font un
             mail, pas trois. Une panne ouverte et refermée entre deux passages n'envoie rien.
@@ -539,8 +552,12 @@ const PARAMS = [
           </p>
           <h3>Configurer l'envoi</h3>
           <p>
-            Le serveur d'envoi se règle dans le fichier <code>.env</code>, jamais dans l'interface : le mot de passe d'une
-            messagerie n'a rien à faire dans une page web. Sans <code>SMTP_HOST</code>,
+            Le serveur d'envoi se règle dans l'administration (Paramètres > Notifications > Envoi des mails) : serveur,
+            port, identifiant, mot de passe, expéditeur. Le mot de passe est chiffré dans la base avec
+            <code>SECRETS_KEY</code> et ne s'affiche plus ensuite ; un bouton envoie un mail de test avec les valeurs du
+            formulaire, avant de les enregistrer. Les changements s'appliquent en quelques secondes. Tant que rien n'y
+            est enregistré, les variables du fichier <code>.env</code> ci-dessous s'appliquent (« Revenir au .env »
+            retire le réglage de l'administration). Sans serveur réglé,
             aucun mail ne part, et les incidents ne sont pas gardés en attente.
           </p>
           <pre class="inline-code" tabindex="0"><code>SMTP_HOST=ssl0.ovh.net             # serveur SMTP (exemple : OVH)
@@ -551,7 +568,7 @@ SMTP_FROM="ntwrkperf &lt;notification@exemple.com&gt;"   # défaut : SMTP_USER
 PUBLIC_URL=https://monitoring.exemple.com           # adresse du site : liens des mails, balises SEO, sitemap.xml
 MAIL_TZ=Europe/Paris                                # fuseau des heures écrites dans les mails</code></pre>
           <p>
-            Puis <code>docker compose up -d api checker</code>. Le mot de passe ne circule jamais en clair : sur le port
+            Avec le fichier <code>.env</code>, relancez ensuite <code>docker compose up -d api checker</code>. Le mot de passe ne circule jamais en clair : sur le port
             587, un serveur qui ne propose pas STARTTLS est refusé. Si le serveur est injoignable, les mails attendent et
             repartent plus tard (nouvel essai de plus en plus espacé, jusqu'à 15 minutes). L'API envoie au plus
             30 mails par heure (confirmations et tests) : le formulaire est ouvert à tous.
@@ -798,12 +815,24 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
         <section id="donnees">
           <h2>Données et accès</h2>
           <p>
-            Les requêtes sont conservées 30 jours, puis supprimées automatiquement chaque heure. Les incidents
-            sont conservés.
+            Les mesures brutes (une ligne par requête) sont conservées 40 jours par défaut, de quoi relever tout le mois
+            précédent avec <code>range=last_month</code>. Chaque heure puis chaque jour terminé en est résumé en une ligne par URL
+            (nombre de requêtes, moyennes par phase, minimum, maximum, p95) : les heures sont gardées 6 mois, les jours
+            sans limite. Les durées se règlent dans Paramètres, Données, Base de données. Les mesures brutes sont rangées dans une
+            table par jour (partitions PostgreSQL) : chaque heure, les jours trop vieux sont supprimés d'un coup. Les incidents sont conservés.
+          </p>
+          <p>
+            Sur une période plus longue que les mesures brutes, les stats et la série se lisent dans les résumés : la
+            disponibilité, le minimum et le maximum restent exacts, les moyennes sont pondérées, mais il n'y a plus de médiane
+            ni de p99, ni de filtre par code HTTP. Le journal des requêtes, les erreurs, les codes reçus et l'export ne portent
+            que sur les mesures brutes.
           </p>
           <p>
             Le serveur DNS utilisé pour les résolutions se choisit au démarrage, avec la variable
-            <code>DNS_SERVER</code> (fichier <code>.env</code>). Il vaut pour le checker comme pour le bouton « Tester » :
+            <code>DNS_SERVER</code> (fichier <code>.env</code>), ou dans Paramètres > Résolution DNS. Une liste séparée par
+            des virgules ajoute jusqu'à deux serveurs de secours (<code>systeme,cloudflare</code>) : ils ne servent que
+            si le principal ne répond pas (erreur, ou rien au bout de 3 secondes), jamais pour un nom qui n'existe pas,
+            et chaque requête note le serveur qui a répondu. Il vaut pour le checker comme pour le bouton « Tester » :
           </p>
           <ul>
             <li><code>cloudflare</code> (1.1.1.1, par défaut) ou <code>google</code> (8.8.8.8) : DNS publics.</li>

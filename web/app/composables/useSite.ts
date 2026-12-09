@@ -12,5 +12,8 @@ export function useSite() {
   async function refreshSite() {
     site.value = await $fetch<SiteInfo>('/api/site').catch(() => site.value) // API indisponible : on garde le dernier mode connu
   }
-  return { site, isPublic, home, refreshSite }
+  // Certificat : jours restants sous lesquels il passe en orange, puis en rouge (réglés dans l'administration).
+  const certWarnDays = computed(() => site.value?.cert_warn_days || 30)
+  const certCritDays = computed(() => site.value?.cert_crit_days || 7)
+  return { site, isPublic, home, refreshSite, certWarnDays, certCritDays }
 }

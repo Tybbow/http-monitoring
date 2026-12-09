@@ -12,7 +12,13 @@ func (s *Server) siteInfo(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
-	in.Alerts = s.mail.Configured() && s.mail.PublicURL != ""
+	in.Alerts = s.mailCfg(r.Context()).Configured() && s.mailCfg(r.Context()).PublicURL != ""
+	g, err := s.store.AlertGlobals(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	in.CertWarnDays, in.CertCritDays = g.CertWarnDays, g.CertCritDays
 	writeJSON(w, http.StatusOK, in)
 }
 

@@ -27,7 +27,6 @@ func main() {
 		dsn       = flag.String("db", envOr("DATABASE_URL", "postgres://monitoring:monitoring@localhost:5432/monitoring?sslmode=disable"), "URL de connexion PostgreSQL")
 		probeURL  = flag.String("probe", "", "exécute un check unique sur cette URL et quitte")
 		syncEvery = flag.Duration("sync", 10*time.Second, "fréquence de relecture des monitors")
-		retention = flag.Duration("retention", 30*24*time.Hour, "durée de conservation des checks")
 		dnsName   = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS : systeme (défaut hors Docker), cloudflare, google ou adresse IP")
 	)
 	flag.Parse()
@@ -56,12 +55,6 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if mailCfg.Configured() {
-		slog.Info("mails d'alerte activés", "serveur", mailCfg.Host, "port", mailCfg.Port, "expéditeur", mailCfg.From)
-	} else {
-		slog.Info("mails d'alerte désactivés (SMTP_HOST non défini)")
-	}
-
 	slog.Info("checker démarré", "dns", cmp.Or(probe.DNSAddr(), "système"))
 	box, err := secrets.New(os.Getenv("SECRETS_KEY"))
 	if err != nil {
@@ -73,11 +66,18 @@ func main() {
 		os.Exit(1)
 	}
 	store.Secrets = box
+	if cfg, fromDB, err := store.MailConfig(context.Background(), mailCfg); err != nil {
+		slog.Error("réglages d'envoi des mails illisibles : aucun mail ne partira avant leur correction", "err", err)
+	} else if cfg.Configured() {
+		slog.Info("mails d'alerte activés", "serveur", cfg.Host, "port", cfg.Port, "expéditeur", cfg.From, "réglé dans l'administration", fromDB)
+	} else {
+		slog.Info("mails d'alerte désactivés (aucun serveur SMTP réglé)")
+	}
 	icons, notices, channels := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { iconLoop(ctx, store); close(icons) }()
 	go func() { notifyLoop(ctx, store, mailCfg); close(notices) }()
 	go func() { channelLoop(ctx, store, mailCfg); close(channels) }()
-	sched := NewScheduler(store, *syncEvery, *retention)
+	sched := NewScheduler(store, *syncEvery)
 	sched.DNSEnv = *dnsName
 	sched.Run(ctx)
 	<-icons

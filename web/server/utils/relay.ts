@@ -19,13 +19,13 @@ const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'cont
 const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|incidents|subscription)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
 // Une page gardée (la réponse du serveur surveillé) peut contenir des données privées : voir TRACE_READ.
-const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces)|admin\/(stats|system)|credentials|channels|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace)$/
+const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention)|admin\/(stats|system)|credentials|channels|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace)$/
 const TRACE_READ = /^monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
-  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
+  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|monitors\/alerts|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
   PATCH: { admin: /^(monitors|credentials|channels)\/[0-9A-Za-z]{10}$/ },
-  PUT: { admin: /^settings\/(site|dns|defaults|traces)$/ },
-  DELETE: { admin: /^((monitors|subscribers|credentials|channels)\/[0-9A-Za-z]{10}|settings\/defaults)$/ },
+  PUT: { admin: /^settings\/(site|dns|defaults|traces|mail|alerts|retention)$/ },
+  DELETE: { admin: /^((monitors|subscribers|credentials|channels)\/[0-9A-Za-z]{10}|settings\/(defaults|mail|alerts|retention))$/ },
 }
 
 /** Cet appel existe-t-il pour ce niveau d'accès ? */
@@ -55,7 +55,7 @@ function publicError(method: string, status: number, message: string | undefined
 // Tout ce qui touche à la façon d'interroger un serveur (en-têtes, corps, IP imposée, identifiant, vérifications) ne
 // sort que par l'administration : jetons d'accès éventuels, adresses internes, noms d'identifiants.
 const PRIVATE_FIELDS = ['headers', 'body', 'body_type', 'target_ip', 'ip_version', 'insecure_tls', 'credential_id',
-  'body_not_contains', 'body_regex', 'json_checks', 'expected_headers', 'trace_all']
+  'body_not_contains', 'body_regex', 'json_checks', 'expected_headers', 'trace_all', 'maintenance_word']
 function hideSecrets(path: string, data: any) {
   const strip = (m: any) => { if (m && typeof m === 'object') for (const k of PRIVATE_FIELDS) delete m[k] }
   if (path === 'monitors' && Array.isArray(data)) data.forEach(strip)
