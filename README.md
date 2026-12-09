@@ -153,15 +153,18 @@ Un webhook reçoit :
 
 L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est liée depuis aucune page, ne figure pas dans `robots.txt`, et toute autre adresse reçoit une erreur 404 : c'est une première protection, qui double celle du mot de passe.
 
-- **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base.
-- **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Les pages publiques n'ont aucun bouton d'écriture.
-- **Paramètres** : un sommaire par thème, puis une page par réglage avec son aide à droite, et le menu de tous les thèmes à gauche.
-  - *Surveillance* : les **identifiants** (Basic, Bearer ou en-tête personnalisé, à choisir dans le formulaire de chaque URL ; valeurs chiffrées dans la base avec AES-256-GCM et la clé `SECRETS_KEY`, jamais réaffichées ; changer une valeur met à jour toutes les URL qui l'utilisent), les **valeurs par défaut** de l'ajout d'une URL (fréquence, délai, redirections, alertes) et le **serveur DNS** (choisi ici, il l'emporte sur `DNS_SERVER` sans redémarrage).
-  - *Notifications* : l'état de l'envoi des mails et le mail de test, les abonnés.
-  - *Site public* : le mode Public ou Interne (voir ci-dessous), l'adresse publique et le référencement.
-  - *Données* : taille de la base et de chaque table, mesures, conservation.
-  - *Système et sécurité* : accès à l'administration, clés (présence seulement), version et état du checker.
-  Les réglages qui viennent du `.env` sont affichés en lecture seule.
+![Paramètres de l'administration, rangés par thème](docs/captures/parametres.png)
+
+- **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base. Un bandeau prévient quand le checker ne répond plus.
+- **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Chaque URL a ses cases **Panne** et **Lenteur**, avec une case « tout cocher » en tête de chaque colonne. Les pages publiques n'ont aucun bouton d'écriture.
+- **Paramètres** : le sommaire ci-dessus, un bloc par thème, puis une page par réglage avec son aide à droite et le menu de tous les thèmes à gauche. Ce que l'on peut y faire :
+  - *Surveillance* : les **identifiants** (Basic, Bearer ou en-tête personnalisé, à choisir dans le formulaire de chaque URL, valeurs chiffrées dans la base avec AES-256-GCM et la clé `SECRETS_KEY`, jamais réaffichées, et changer une valeur met à jour toutes les URL qui l'utilisent), les **valeurs par défaut** de l'ajout d'une URL (fréquence, délai, redirections, alertes) et la **résolution DNS** (un serveur principal et jusqu'à deux de secours, choisis ici : ils l'emportent sur `DNS_SERVER` sans redémarrage).
+  - *Notifications* : les **alertes** (sensibilité des lenteurs, certificats, noms de domaine, garde-fou du réseau du checker, adresses prévenues quand le checker s'arrête), l'**envoi des mails** (serveur SMTP et mail de test), les **connecteurs** (webhook, Slack, Discord, Teams, Telegram, ntfy) et les **abonnés** (qui reçoit quoi).
+  - *Site public* : le **mode** Public ou Interne (voir ci-dessous), l'**adresse publique** et le référencement.
+  - *Données* : la **base de données** (taille de chaque table, durée de conservation des mesures en trois niveaux) et les **pages gardées** (combien de temps la page d'une requête réussie est conservée).
+  - *Système et sécurité* : l'**accès** à l'administration, les **clés** (leur présence seulement, jamais leur valeur), la **version** et l'état du checker (dernier battement, réseau).
+
+  Les réglages qui viennent du `.env` sont affichés en lecture seule. Les autres s'appliquent en quelques secondes, sans redémarrage.
 
 La connexion se fait avec `ADMIN_PASSWORD` seul. Après 5 erreurs, elle est bloquée un quart d'heure. La session dure 8 heures (cookie `HttpOnly`, `SameSite=Strict`, limité à l'espace d'administration) ; changer `ADMIN_PASSWORD` ou `API_KEY` ferme toutes les sessions. Les écritures ne sont acceptées que depuis les pages du site (contrôle `Origin` en plus du cookie).
 

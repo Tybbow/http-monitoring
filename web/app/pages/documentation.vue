@@ -641,6 +641,11 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
           <pre class="inline-code" tabindex="0"><code>ADMIN_PATH=gestion-x7k2           # adresse secrète : https://…/gestion-x7k2 (6 à 40 caractères : minuscules, chiffres, - et _)
 ADMIN_PASSWORD=un-mot-de-passe-long   # 12 caractères au moins
 API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</code></pre>
+          <figure class="shot">
+            <img src="/captures/parametres.png" width="1440" height="992" loading="lazy" decoding="async"
+                 alt="Les paramètres de l'administration : cinq blocs, Surveillance, Notifications, Site public, Données, Système et sécurité, avec leurs pages">
+            <figcaption class="muted">Les paramètres de l'administration, rangés par thème.</figcaption>
+          </figure>
           <dl class="defs">
             <dt>Adresse secrète</dt>
             <dd>
@@ -656,9 +661,32 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             </dd>
             <dt>Contenu</dt>
             <dd>
-              Tableau de bord (domaines, URL, requêtes, incidents, abonnés, taille de la base), URL surveillées (ajouter,
-              modifier, mettre en pause, supprimer) et Paramètres, rangés par thème : Surveillance (identifiants, valeurs par défaut des URL, serveur DNS), Notifications (envoi des mails, abonnés), Site public (mode, adresse et référencement), Données et Système et sécurité (accès, clés, version et état). Chaque page de réglages a son aide à droite.
+              Tableau de bord (domaines, URL, requêtes, incidents, abonnés, taille de la base, et un bandeau quand le checker ne
+              répond plus), URL surveillées (ajouter, modifier, mettre en pause, supprimer, cases Panne et Lenteur de chaque URL)
+              et Paramètres, rangés par thème. Chaque page de réglages a son aide à droite, et les réglages s'appliquent en quelques
+              secondes, sans redémarrage. Ceux qui viennent du fichier <code>.env</code> sont affichés en lecture seule.
             </dd>
+            <dt>Surveillance</dt>
+            <dd>
+              Les identifiants (Basic, Bearer ou en-tête, chiffrés dans la base et jamais réaffichés), les valeurs par défaut de
+              l'ajout d'une URL (fréquence, délai, redirections, alertes) et la résolution DNS (un serveur principal et jusqu'à
+              deux de secours).
+            </dd>
+            <dt>Notifications</dt>
+            <dd>
+              Les alertes (sensibilité des lenteurs, certificats, noms de domaine, garde-fou du réseau du checker, adresses
+              prévenues quand le checker s'arrête), l'envoi des mails (serveur SMTP et mail de test), les connecteurs (webhook,
+              Slack, Discord, Teams, Telegram, ntfy) et les abonnés.
+            </dd>
+            <dt>Site public</dt>
+            <dd>Le mode Public ou Interne, l'adresse publique et le référencement.</dd>
+            <dt>Données</dt>
+            <dd>
+              La taille de chaque table, la durée de conservation des mesures (brutes, par heure, par jour) et celle des pages
+              gardées.
+            </dd>
+            <dt>Système et sécurité</dt>
+            <dd>L'accès à l'administration, les clés (leur présence seulement) et la version avec l'état du checker.</dd>
           </dl>
 
           <h3>Mode du site</h3>
@@ -898,6 +926,9 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
 
 .example { margin: 8px 0 24px; padding: 18px 20px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .example figcaption { margin-top: 12px; font-size: var(--step--1); }
+.shot { margin: 8px 0 24px; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.shot figcaption { margin-top: 10px; font-size: var(--step--1); }
 
 /* Les phases forment une séquence : liste numérotée, nom en couleur de phase. */
 .prose .phases { padding-left: 22px; display: grid; gap: 12px; margin-bottom: 18px; }

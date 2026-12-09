@@ -125,11 +125,11 @@ const BENEFITS = [
     <section class="opener">
       <div class="wrap open-grid">
         <div class="open-text">
-          <h1>Votre site est lent ou en panne{{ NBSP }}? Voyez à quelle étape.</h1>
+          <h1>Les performances de votre site se dégradent{{ NBSP }}? Voyez à quelle étape.</h1>
           <p class="lead">
             ntwrkperf surveille la disponibilité de vos sites et de vos API. Chaque requête est découpée en cinq phases{{ NBSP }}:
-            DNS, connexion, TLS, TTFB (l'attente du serveur) et Download (le téléchargement). Quand un site ralentit ou tombe,
-            vous savez où chercher.
+            DNS, connexion, TLS, TTFB (l'attente du serveur) et Download (le téléchargement). Quand les performances se dégradent
+            ou que le site tombe, vous savez où chercher.
           </p>
           <div class="cta">
             <NuxtLink :to="home" class="btn primary big">Voir le tableau de bord</NuxtLink>

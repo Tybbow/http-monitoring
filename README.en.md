@@ -155,15 +155,18 @@ A webhook receives:
 
 The administration area is at `/<ADMIN_PATH>`. That address is linked from no page, is not in `robots.txt`, and any other address gets a 404: a first protection, on top of the password.
 
-- **Dashboard**: domains, active or paused URLs, requests, open incidents, subscribers, database size.
-- **Monitored URLs**: add, edit, pause, delete. Public pages have no write button at all.
-- **Settings**: a summary by theme, then one page per setting with its help on the right, and the menu of every theme on the left.
-  - *Monitoring*: **credentials** (Basic, Bearer or custom header, picked in each URL's form; values encrypted in the database with AES-256-GCM and `SECRETS_KEY`, never shown again; changing a value updates every URL that uses it), the **defaults** for adding a URL (frequency, timeout, redirects, alerts) and the **DNS server** (chosen here, it overrides `DNS_SERVER` without a restart).
-  - *Notifications*: mail sending status and test email, subscribers.
-  - *Public site*: Public or Internal mode (see below), public address and search-engine settings.
-  - *Data*: size of the database and of each table, measurements, retention.
-  - *System and security*: administration access, keys (presence only), version and checker state.
-  Settings that come from `.env` are shown read-only.
+![Administration settings, grouped by theme](docs/captures/parametres.png)
+
+- **Dashboard**: domains, active or paused URLs, requests, open incidents, subscribers, database size. A banner warns when the checker stops answering.
+- **Monitored URLs**: add, edit, pause, delete. Each URL has its **Outage** and **Slowness** checkboxes, with a "check all" box at the top of each column. Public pages have no write button at all.
+- **Settings**: the summary above, one block per theme, then one page per setting with its help on the right and the menu of every theme on the left. What you can do there:
+  - *Monitoring*: **credentials** (Basic, Bearer or custom header, picked in each URL's form, values encrypted in the database with AES-256-GCM and `SECRETS_KEY`, never shown again, and changing a value updates every URL that uses it), the **defaults** for adding a URL (frequency, timeout, redirects, alerts) and **DNS resolution** (a primary server and up to two fallbacks, chosen here: they override `DNS_SERVER` without a restart).
+  - *Notifications*: **alerts** (slowness sensitivity, certificates, domain names, the checker network guard, addresses warned when the checker stops), **sending emails** (SMTP server and test email), **connectors** (webhook, Slack, Discord, Teams, Telegram, ntfy) and **subscribers** (who receives what).
+  - *Public site*: the Public or Internal **mode** (see below), the **public address** and search-engine settings.
+  - *Data*: the **database** (size of each table, three-level retention of measurements) and **kept pages** (how long the page of a successful request is kept).
+  - *System and security*: administration **access**, **keys** (presence only, never the value), **version** and checker state (last heartbeat, network).
+
+  Settings that come from `.env` are shown read-only. The others apply within seconds, without a restart.
 
 Sign-in uses `ADMIN_PASSWORD` alone. After 5 wrong attempts it is blocked for a quarter of an hour. The session lasts 8 hours (`HttpOnly`, `SameSite=Strict` cookie, limited to the administration area); changing `ADMIN_PASSWORD` or `API_KEY` closes every session. Writes are only accepted from the site's own pages (an `Origin` check on top of the cookie).
 

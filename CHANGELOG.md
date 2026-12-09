@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.4 (9 décembre 2026)
+
+- Documentation : le sommaire des paramètres de l'administration est en capture (README fr et en, page de documentation), avec ce que permet chaque thème : surveillance, notifications, site public, données, système et sécurité. Les descriptions du tableau de bord et de la liste des URL suivent (bandeau du checker, cases Panne et Lenteur).
+- Menu des paramètres : les résumés des pages Alertes, Base de données et Version et état décrivent ce qu'elles font aujourd'hui.
+- Page de présentation : le titre parle de la dégradation des performances (« Les performances de votre site se dégradent ? Voyez à quelle étape. »).
+
 ## 1.8.3 (9 décembre 2026)
 
 Attention à la mise à jour : `POSTGRES_PASSWORD` devient obligatoire dans `.env`. Docker Compose refuse de démarrer sans lui, avec un message qui le dit. Une base créée avec l'ancien mot de passe par défaut continue de fonctionner : ajoutez `POSTGRES_PASSWORD=monitoring` à `.env`, rien d'autre ne change. Le guide INSTALL.md explique comment en choisir un meilleur ensuite.

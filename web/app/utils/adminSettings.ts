@@ -14,7 +14,7 @@ export const settingsMenu: SettingsGroup[] = [
   },
   {
     id: 'notifications', title: 'Notifications', icon: 'bell', items: [
-      { slug: 'alertes', label: 'Alertes', summary: 'Lenteurs, certificats, sensibilité' },
+      { slug: 'alertes', label: 'Alertes', summary: 'Lenteurs, certificats, noms de domaine, réseau du checker' },
       { slug: 'mail', label: 'Envoi des mails', summary: 'Serveur SMTP, mail de test' },
       { slug: 'connecteurs', label: 'Connecteurs', summary: 'Webhook, Slack, Discord, Teams, Telegram, ntfy' },
       { slug: 'abonnes', label: 'Abonnés', summary: 'Adresses abonnées aux alertes' },
@@ -28,7 +28,7 @@ export const settingsMenu: SettingsGroup[] = [
   },
   {
     id: 'donnees', title: 'Données', icon: 'data', items: [
-      { slug: 'base', label: 'Base de données', summary: 'Taille, mesures, conservation' },
+      { slug: 'base', label: 'Base de données', summary: 'Taille des tables, conservation des mesures' },
       { slug: 'pages', label: 'Pages gardées', summary: 'Réponses des serveurs, durée de conservation' },
     ],
   },
@@ -36,7 +36,7 @@ export const settingsMenu: SettingsGroup[] = [
     id: 'systeme', title: 'Système et sécurité', icon: 'shield', items: [
       { slug: 'acces', label: 'Accès à l\'administration', summary: 'Session, mot de passe, essais' },
       { slug: 'cles', label: 'Clés et chiffrement', summary: 'Clé d\'API, SECRETS_KEY' },
-      { slug: 'version', label: 'Version et état', summary: 'Version, vérificateur de mesures' },
+      { slug: 'version', label: 'Version et état', summary: 'Version, état et battement du checker' },
     ],
   },
 ]
