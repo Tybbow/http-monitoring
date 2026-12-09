@@ -19,6 +19,7 @@ test('configuration : refuse un chemin vide, trop court, mal formé ou réservé
   assert.match(adminProblem('a/b/c/d/e/f', PASSWORD), /6 à 40/)
   assert.match(adminProblem('_nuxt-admin', PASSWORD), /6 à 40/) // ne commence pas par un tiret bas
   assert.match(adminProblem('documentation', PASSWORD), /déjà pris/)
+  assert.match(adminProblem('rapport', PASSWORD), /déjà pris/) // la page Rapport
   assert.match(adminProblem('api', PASSWORD), /6 à 40|déjà pris/)
 })
 

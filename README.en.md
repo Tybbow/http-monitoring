@@ -35,6 +35,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Choice of DNS server: Cloudflare, Google, the host's own resolver (for internal company names) or an IP address.
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
 - Per-phase latency charts, history over 1 h, 6 h, 24 h, 7 days or 30 days, averaged or as raw data (one request, one point).
+- **Report** page: two scripts (Python and PowerShell) that fetch every domain and URL with their availability and measurements for yesterday and last month through the API, as CSV files for Power BI, and the steps to build a report from them.
 - CSV or JSON export of every request, or of hourly and daily summaries (`precision=hour` or `day`) for periods older than the raw measurements.
 - Three-level retention, adjustable: raw measurements for 40 days (enough to export the previous month with `range=last_month`), hourly summaries for 6 months, daily summaries without limit.
 - Per-phase slowness thresholds, incidents opened and closed automatically. A URL can also alert when it becomes clearly slower than usual: its usual time (median and spread over the last 7 days) is computed automatically, with no threshold to set.

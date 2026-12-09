@@ -10,7 +10,7 @@ const { data: o } = useApi<Overview>('/api/overview') // même donnée que la ba
 
 const section = computed(() =>
   route.path.startsWith('/incidents') ? 'incidents' : route.path.startsWith('/documentation') ? 'doc'
-    : route.path.startsWith('/abonnement') ? 'abonnement' : 'domaines')
+    : route.path.startsWith('/rapport') ? 'rapport' : route.path.startsWith('/abonnement') ? 'abonnement' : 'domaines')
 </script>
 
 <template>
@@ -26,10 +26,11 @@ const section = computed(() =>
           Incidents
           <span v-if="o?.open_incidents" class="badge">{{ o.open_incidents }}<span class="visually-hidden"> en cours</span></span>
         </NuxtLink>
+        <NuxtLink to="/rapport" :class="{ on: section === 'rapport' }">Rapport</NuxtLink>
         <NuxtLink to="/documentation" :class="{ on: section === 'doc' }">Documentation</NuxtLink>
       </nav>
       <div class="tools">
-        <div v-if="section !== 'doc' && section !== 'abonnement'" class="range" role="group" aria-label="Période affichée">
+        <div v-if="section !== 'doc' && section !== 'rapport' && section !== 'abonnement'" class="range" role="group" aria-label="Période affichée">
           <button
             v-for="r in RANGES" :key="r.value" type="button"
             :aria-pressed="range === r.value" @click="setRange(r.value)"
@@ -49,7 +50,7 @@ const section = computed(() =>
   display: flex; align-items: center; gap: 10px; text-decoration: none; width: 184px;
   font-family: var(--font-mono); font-weight: 600; font-size: var(--step-0); letter-spacing: -0.02em;
 }
-.nav { display: flex; gap: 4px; }
+.nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .nav a {
   display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--radius);
   text-decoration: none; color: var(--ink-2); transition: background-color 150ms, color 150ms;
@@ -71,5 +72,10 @@ const section = computed(() =>
   .brand { width: auto; }
   .tools { margin-left: 0; width: 100%; justify-content: space-between; }
   .live-small { display: flex; } /* la barre de gauche est masquée : la mise à jour passe ici */
+}
+/* Quatre onglets sur un téléphone : on serre un peu les marges pour qu'ils tiennent sur une ligne. */
+@media (max-width: 520px) {
+  .nav { gap: 0; }
+  .nav a { padding: 6px 8px; }
 }
 </style>

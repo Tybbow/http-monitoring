@@ -33,6 +33,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Serveur DNS au choix : Cloudflare, Google, celui de la machine (pour les noms internes d'une entreprise) ou une adresse IP.
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
 - Graphiques de latence par phase, historique sur 1 h, 6 h, 24 h, 7 jours ou 30 jours, en moyennes ou en données brutes (une requête, un point).
+- Page **Rapport** : deux scripts (Python et PowerShell) qui récupèrent par l'API tous les domaines et toutes les URL avec leur disponibilité et leurs mesures d'hier et du mois précédent, en CSV pour Power BI, et la marche à suivre pour en faire un rapport.
 - Export CSV ou JSON de chaque requête, ou des résumés par heure et par jour (`precision=hour` ou `day`) pour les périodes plus anciennes que les mesures brutes.
 - Conservation en trois niveaux, réglable : mesures brutes 40 jours (de quoi relever le mois précédent avec `range=last_month`), résumés par heure 6 mois, résumés par jour sans limite.
 - Seuils de lenteur par phase, incidents ouverts et fermés automatiquement. Une URL peut aussi alerter quand elle devient nettement plus lente que d'habitude : son temps habituel (médiane et écart des 7 derniers jours) se calcule tout seul, sans seuil à régler.

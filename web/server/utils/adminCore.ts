@@ -12,7 +12,7 @@ export const MIN_PASSWORD = 12
 // Adresses déjà prises par le site : l'espace d'administration ne peut pas porter ces noms.
 const RESERVED = new Set([
   'api', 'domains', 'domaines', 'monitors', 'incidents', 'documentation', 'abonnement', 'parametres',
-  'fonts', 'captures', 'robots', 'sitemap', 'favicon', 'nuxt', 'a-propos',
+  'fonts', 'captures', 'robots', 'sitemap', 'favicon', 'nuxt', 'a-propos', 'rapport',
 ])
 const PATH_RE = /^[a-z0-9][a-z0-9_-]{5,39}$/
 

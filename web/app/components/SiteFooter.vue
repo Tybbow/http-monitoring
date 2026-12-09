@@ -36,6 +36,7 @@ const VUES = [
           <h2 id="foot-ressources" class="col-title">Ressources</h2>
           <ul>
             <li><NuxtLink to="/incidents">Incidents</NuxtLink></li>
+            <li><NuxtLink to="/rapport">Rapport</NuxtLink></li>
             <li><NuxtLink to="/documentation">Documentation</NuxtLink></li>
             <li><NuxtLink to="/abonnement">Alertes par mail</NuxtLink></li>
             <li><NuxtLink to="/a-propos">À propos</NuxtLink></li>

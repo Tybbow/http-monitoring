@@ -46,14 +46,6 @@ const lang = ref<Lang>('curl')
 const origin = ref('http://localhost:3000') // remplacé par l'adresse réelle une fois dans le navigateur
 onMounted(() => { origin.value = location.origin })
 const code = (c: Record<Lang, string>) => c[lang.value].replaceAll('http://localhost:3000', origin.value)
-const copied = ref('')
-async function copy(id: string, text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    copied.value = id
-    setTimeout(() => { if (copied.value === id) copied.value = '' }, 1500)
-  } catch { /* presse-papiers indisponible (page non sécurisée) : le code reste sélectionnable */ }
-}
 
 const RANGES_DOC = [
   { value: '24h', role: 'Les dernières 24 heures, jusqu\'à maintenant (valeur par défaut).' },
@@ -825,6 +817,10 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             <code>PERIODE</code> du script d'export. Ils n'utilisent que des outils déjà présents :
             curl avec jq, Python sans module à installer, PowerShell avec <code>Invoke-RestMethod</code>.
           </p>
+          <p>
+            Pour un rapport complet (disponibilité et mesures de tous les domaines, en CSV pour Power BI), voir la page
+            <NuxtLink to="/rapport">Rapport</NuxtLink>.
+          </p>
           <div class="langs" role="group" aria-label="Langage des exemples">
             <button v-for="l in LANGS" :key="l.value" type="button" :aria-pressed="lang === l.value" @click="lang = l.value">{{ l.label }}</button>
           </div>
@@ -833,10 +829,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
               <strong>{{ s.title }}</strong>
               <span class="muted">{{ s.intro }}</span>
             </figcaption>
-            <div class="code">
-              <button type="button" class="copy" @click="copy(s.id, code(s.code))">{{ copied === s.id ? 'Copié' : 'Copier' }}</button>
-              <pre tabindex="0"><code>{{ code(s.code) }}</code></pre>
-            </div>
+            <CodeBlock :code="code(s.code)" :lang="lang === 'curl' ? 'bash' : lang" />
           </figure>
         </section>
 
@@ -953,17 +946,6 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
 .script { margin: 0 0 24px; }
 .script figcaption { display: grid; gap: 2px; margin-bottom: 8px; }
 .script figcaption span { font-size: var(--step--1); }
-.code { position: relative; }
-.code pre {
-  margin: 0; padding: 14px 16px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 10px; font-size: 0.82rem; line-height: 1.55; tab-size: 4;
-}
-.code pre code { background: none; border: 0; padding: 0; font-size: inherit; }
-.copy {
-  position: absolute; top: 8px; right: 8px; z-index: 1; font: inherit; font-size: var(--step--1); color: var(--ink-2);
-  background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
-}
-.copy:hover { color: var(--ink); border-color: var(--ink-2); }
 .note { margin: 18px 0 0; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--phase-ttfb) 40%, var(--line)); background: var(--surface); border-radius: 8px; }
 .note p:last-child { margin-bottom: 0; }
 
