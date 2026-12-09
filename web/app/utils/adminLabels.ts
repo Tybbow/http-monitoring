@@ -197,7 +197,7 @@ export const adminLabels = {
     maintenancePlaceholder: 'En maintenance',
     maintenanceHelp: 'Un mot qui apparaît dans la page quand le site est en maintenance. Si la réponse le contient (majuscules sans importance), l\'URL est en maintenance : ni incident ni alerte, quel que soit le code reçu. La page reçue est gardée pour la voir après coup. Vide : pas de maintenance.',
     traceAll: 'Garder la page de chaque requête',
-    traceAllHelp: 'Une requête en échec garde toujours sa page. Cochez pour garder aussi celles des requêtes réussies, le temps réglé dans Paramètres > Données > Pages gardées. Mode interne seulement : le site public ne montre pas ces pages.',
+    traceAllHelp: 'Une requête en échec garde toujours sa page. Cochez pour garder aussi celles des requêtes réussies, le temps réglé dans Paramètres > Données > Pages gardées. Tous ceux qui voient le site peuvent lire ces pages, y compris en mode public : ne cochez pas pour une URL dont la réponse contient des données privées.',
     traceAllPublic: 'Indisponible tant que le site est en mode public.',
     connection: 'Connexion',
     targetIp: 'IP à contacter',

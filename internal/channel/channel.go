@@ -34,7 +34,7 @@ type Config struct {
 
 // Alert : une panne, une lenteur, un certificat qui expire ou un retour à la normale, tels que les reçoit un webhook.
 type Alert struct {
-	// down, resolved (panne finie), slow, slow_resolved (lenteur finie) ou certificate
+	// down, resolved (panne finie), slow, slow_resolved (lenteur finie), certificate ou domain (nom de domaine)
 	Event      string     `json:"event"`
 	Domain     string     `json:"domain"`
 	MonitorID  string     `json:"monitor_id"`
@@ -43,14 +43,14 @@ type Alert struct {
 	Cause      string     `json:"cause,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"` // certificate : fin du certificat
-	Level      string     `json:"level,omitempty"`      // certificate : warn (orange) ou crit (rouge)
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"` // certificate, domain : fin du certificat ou du nom de domaine
+	Level      string     `json:"level,omitempty"`      // certificate, domain : warn (orange) ou crit (rouge)
 	Link       string     `json:"link,omitempty"`
 }
 
 // Message : ce qui part vers un canal.
 type Message struct {
-	Status string // down, slow, certificate, resolved ou test
+	Status string // down, slow, certificate, domain, checker_down, network_down, resolved ou test
 	Title  string
 	Text   string // texte brut, plusieurs lignes
 	Link   string // page à ouvrir (facultatif)
@@ -212,9 +212,9 @@ func Send(ctx context.Context, kind string, cfg Config, msg Message) error {
 		target = u.String()
 		prio, tag := 3, "white_check_mark"
 		switch msg.Status {
-		case "down":
+		case "down", "checker_down", "network_down":
 			prio, tag = 4, "rotating_light"
-		case "slow", "certificate":
+		case "slow", "certificate", "domain":
 			prio, tag = 3, "warning"
 		case "test":
 			tag = "bell"

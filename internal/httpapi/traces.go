@@ -9,8 +9,8 @@ import (
 )
 
 // Pages gardées (voir la table check_traces) : la page reçue lors d'une requête, et la durée pendant laquelle celles des
-// requêtes réussies sont gardées. Le serveur web décide qui peut lire une page : tout visiteur en mode interne,
-// l'administration (ou la clé d'API) en mode public.
+// requêtes réussies sont gardées. Tout visiteur peut lire une page, en mode public comme en mode interne (démonstration) :
+// l'administrateur choisit, URL par URL, celles dont il garde la page des requêtes réussies.
 
 // getTrace : GET /api/monitors/{id}/checks/{check}/trace : la page reçue par cette requête.
 func (s *Server) getTrace(w http.ResponseWriter, r *http.Request) {

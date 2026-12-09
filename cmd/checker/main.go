@@ -19,6 +19,7 @@ import (
 	"monitoring/internal/mail"
 	"monitoring/internal/model"
 	"monitoring/internal/probe"
+	"monitoring/internal/rdap"
 	"monitoring/internal/secrets"
 )
 
@@ -73,13 +74,17 @@ func main() {
 	} else {
 		slog.Info("mails d'alerte désactivés (aucun serveur SMTP réglé)")
 	}
-	icons, notices, channels := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	sched := NewScheduler(store, *syncEvery)
+	sched.DNSEnv = *dnsName
+	icons, notices, channels, beats, expiry := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() { beatLoop(ctx, store, sched.guard); close(beats) }()
+	go func() { expiryLoop(ctx, store, rdap.NewClient()); close(expiry) }()
 	go func() { iconLoop(ctx, store); close(icons) }()
 	go func() { notifyLoop(ctx, store, mailCfg); close(notices) }()
 	go func() { channelLoop(ctx, store, mailCfg); close(channels) }()
-	sched := NewScheduler(store, *syncEvery)
-	sched.DNSEnv = *dnsName
 	sched.Run(ctx)
+	<-beats
+	<-expiry
 	<-icons
 	<-notices
 	<-channels

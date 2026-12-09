@@ -2,7 +2,7 @@
 import type { Bucket, Check, CodeCount, ErrorGroup, Monitor, Series, Stats } from '~/utils/types'
 
 const route = useRoute()
-const { home, isPublic, certWarnDays, certCritDays } = useSite()
+const { home, certWarnDays, certCritDays } = useSite()
 // Identifiant : 10 chiffres ou lettres ; tout autre texte donne une page introuvable.
 const id = computed(() => String(route.params.id ?? '').match(/^[0-9A-Za-z]{10}$/)?.[0] ?? '0000000000')
 const { range, label: rangeLabel } = useRange()
@@ -44,10 +44,9 @@ async function loadMore() {
 }
 
 // ---- page reçue ----
-// Le bouton « Page » ouvre la réponse gardée d'une requête. Seul le mode interne l'offre : en mode public, les pages
-// gardées ne se lisent qu'avec la clé d'API (elles peuvent contenir des données privées).
+// Le bouton « Page » ouvre la réponse gardée d'une requête, en mode public comme en mode interne.
 const traceOf = ref<Check | null>(null)
-const hasTrace = computed(() => !isPublic.value && allChecks.value.some(c => c.trace))
+const hasTrace = computed(() => allChecks.value.some(c => c.trace))
 // L'adresse contactée a changé depuis la requête d'avant (le DNS a répondu autre chose) : à rapprocher des erreurs.
 const ipChanged = (i: number) => {
   const here = allChecks.value[i]?.ip, before = allChecks.value[i + 1]?.ip

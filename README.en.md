@@ -119,13 +119,19 @@ From then on, anyone can subscribe from a domain's page. The address receives no
 
 To keep emails out of spam folders, make sure the sender's domain publishes an SPF record and signs its mail with DKIM.
 
-## Outages, slowness and certificates
+## Outages, slowness, certificates and domain names
 
 Every URL has two checkboxes in **URL surveillées** (monitored URLs): **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once (search and filter included). The same settings are in the URL's form, and their defaults in **Settings > Valeurs par défaut**.
 
 - **Slowness**: beyond the thresholds set on the URL per phase. With no Total threshold, the URL is compared to its usual time: median and spread of its successful requests over the last 7 days, recomputed every hour, with no alert before 24 hours of measurements. In **Settings > Notifications > Alertes**, the *sensitivity* (3 usual spreads by default) and the *minimum gap* (300 ms) tune the trigger.
 - **Certificate**: one alert when it goes under the orange threshold, one under the red threshold (30 and 7 days by default, adjustable in the same place, and the colours in the interface). A renewed certificate starts over.
+- **Domain name**: one alert when the domain name approaches its end (30 and 7 days by default). The end date is read once a day from the registry's public directory (RDAP): only the domain name is sent to it, and the alert can be turned off in **Settings > Notifications > Alerts**. Some extensions do not publish this date. It shows on the domain page.
 - **Maintenance**: in the URL form's "Expected response", a word that appears on the maintenance page. If the response contains it, whatever the status code, there is no incident and no alert, and the received page is kept.
+
+## Monitoring reliability
+
+- **"My network is down" guard**: when a measurement fails, the checker checks that it can still reach the Internet (a TCP connection to 1.1.1.1, 8.8.8.8 and 9.9.9.9, or your own addresses). If it cannot, its own connection is down, not your sites: the measurement is ignored, with no incident or alert, instead of declaring every site down. It only applies once those addresses have answered at least once, so an installation without Internet access keeps all its alerts. Adjustable in **Settings > Notifications > Alerts**. If the interruption lasts more than 2 minutes, the API warns (same addresses and connectors as for the heartbeat), then again when the network is back, with its duration.
+- **Checker heartbeat**: the checker writes a heartbeat every 15 seconds. With no news for 3 minutes, the API warns by email (addresses set on the same page) and through the connectors that follow every domain, then once more when it resumes. **Settings > System and security > Version and status** shows its state.
 
 ## Alert connectors
 
@@ -154,7 +160,7 @@ The administration area is at `/<ADMIN_PATH>`. That address is linked from no pa
   - *Monitoring*: **credentials** (Basic, Bearer or custom header, picked in each URL's form; values encrypted in the database with AES-256-GCM and `SECRETS_KEY`, never shown again; changing a value updates every URL that uses it), the **defaults** for adding a URL (frequency, timeout, redirects, alerts) and the **DNS server** (chosen here, it overrides `DNS_SERVER` without a restart).
   - *Notifications*: mail sending status and test email, subscribers.
   - *Public site*: Public or Internal mode (see below), public address and search-engine settings.
-  - *Data*: database size, measurements, retention.
+  - *Data*: size of the database and of each table, measurements, retention.
   - *System and security*: administration access, keys (presence only), version and checker state.
   Settings that come from `.env` are shown read-only.
 
@@ -261,7 +267,7 @@ browser ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► PostgreS
 ## Limitations of this version
 
 - **A single administrator.** One password opens the administration area: no accounts or roles. Anyone who can reach the site can look at it; on the Internet, put it behind HTTPS (see "Going online").
-- **Alerts**: outages, slowness (a per-URL checkbox, off by default) and certificate expiry, by email and to connectors (webhook, Slack, Discord, Teams, Telegram, ntfy). No ping, TCP or multi-DNS comparison.
+- **Alerts**: outages, slowness (a per-URL checkbox, off by default), certificate and domain name expiry, by email and to connectors (webhook, Slack, Discord, Teams, Telegram, ntfy). No ping, TCP or multi-DNS comparison.
 - HTTP probes only: no ping, raw TCP or direct database checks.
 
 ## License

@@ -268,7 +268,8 @@ func alertBody(cfg mail.Config, opens, resolves []db.Notice, certs []db.CertNoti
 		}
 		b.WriteString("\n")
 	}
-	for _, g := range certsByDomain(certs) {
+	certsOnly, names := splitExpiry(certs)
+	for _, g := range certsByDomain(certsOnly) {
 		fmt.Fprintf(&b, "Certificat : %s\n", g[0].Domain)
 		for _, c := range g {
 			fmt.Fprintf(&b, "\n  %s\n  %s\n", c.MonitorName, c.URL)
@@ -276,6 +277,9 @@ func alertBody(cfg mail.Config, opens, resolves []db.Notice, certs []db.CertNoti
 			detail(c.MonitorID)
 		}
 		b.WriteString("\n")
+	}
+	for _, c := range names {
+		fmt.Fprintf(&b, "Nom de domaine : %s\n  %s\n\n", c.Domain, certLine(c, now))
 	}
 	for _, g := range byDomain(downRes) {
 		fmt.Fprintf(&b, "Rétabli : %s\n", g[0].Domain)
@@ -304,22 +308,42 @@ func alertBody(cfg mail.Config, opens, resolves []db.Notice, certs []db.CertNoti
 	return b.String()
 }
 
-// dedupeCerts garde une alerte par URL, la plus urgente : un certificat tombé en orange puis en rouge entre deux
-// passages ne fait qu'une ligne.
+// dedupeCerts garde une alerte par URL (certificat) ou par domaine (nom de domaine), la plus urgente : un certificat tombé en
+// orange puis en rouge entre deux passages ne fait qu'une ligne.
 func dedupeCerts(cs []db.CertNotice) []db.CertNotice {
-	best := map[model.ID]int{}
+	type key struct {
+		kind string
+		id   model.ID
+	}
+	best := map[key]int{}
 	var out []db.CertNotice
 	for _, c := range cs {
-		i, seen := best[c.MonitorID]
+		k := key{c.Kind, c.MonitorID}
+		if c.Kind == "domain" {
+			k.id = c.DomainID
+		}
+		i, seen := best[k]
 		switch {
 		case !seen:
-			best[c.MonitorID] = len(out)
+			best[k] = len(out)
 			out = append(out, c)
 		case c.Level == "crit" || out[i].Level != "crit":
 			out[i] = c
 		}
 	}
 	return out
+}
+
+// splitExpiry sépare les alertes de certificat de celles de nom de domaine.
+func splitExpiry(cs []db.CertNotice) (certs, names []db.CertNotice) {
+	for _, c := range cs {
+		if c.Kind == "domain" {
+			names = append(names, c)
+		} else {
+			certs = append(certs, c)
+		}
+	}
+	return certs, names
 }
 
 // splitKind sépare les pannes des lenteurs.
@@ -396,8 +420,12 @@ func alertSubject(opens, resolves []db.Notice, certs []db.CertNotice, mass bool,
 	if len(slows) > 0 {
 		add("Lenteur", domainsLabel(slows))
 	}
-	if len(certs) > 0 {
-		add("Certificat", certsLabel(certs))
+	certsOnly, names := splitExpiry(certs)
+	if len(certsOnly) > 0 {
+		add("Certificat", certsLabel(certsOnly))
+	}
+	if len(names) > 0 {
+		add("Nom de domaine", certsLabel(names))
 	}
 	if len(downRes) > 0 {
 		add("Rétabli", domainsLabel(downRes))

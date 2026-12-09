@@ -6,12 +6,13 @@ import { allowed } from '../server/utils/relay.ts'
 const MON = 'JQnOb8zykC'
 const CHK = 'a1B2c3D4e5'
 
-test('une page gardée ne se lit qu\'avec le droit d\'administration (le mode interne l\'accorde dans relay)', () => {
+test('une page gardée se lit par tout visiteur, en mode public aussi', () => {
   const path = `monitors/${MON}/checks/${CHK}/trace`
-  assert.equal(allowed('GET', path, 'public'), false)
+  assert.equal(allowed('GET', path, 'public'), true)
   assert.equal(allowed('GET', path, 'admin'), true)
-  assert.equal(allowed('GET', `monitors/${MON}/checks/12345/trace`, 'admin'), false) // pas un identifiant
-  assert.equal(allowed('GET', `monitors/${MON}/checks/${CHK}/trace/x`, 'admin'), false)
+  assert.equal(allowed('GET', `monitors/${MON}/checks/12345/trace`, 'public'), false) // pas un identifiant
+  assert.equal(allowed('GET', `monitors/${MON}/checks/${CHK}/trace/x`, 'public'), false)
+  assert.equal(allowed('POST', path, 'admin'), false)
 })
 
 test('la durée de conservation des pages est un réglage d\'administration', () => {

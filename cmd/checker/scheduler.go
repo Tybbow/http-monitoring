@@ -20,13 +20,11 @@ type Scheduler struct {
 	syncEvery time.Duration
 	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
 
-	// Mode du site (relu à chaque synchronisation) : seul le mode interne garde la page de chaque requête, voir check.
-	public atomic.Bool
-
 	// Réglages d'alerte communs et temps habituel des URL (relus à chaque synchronisation, voir syncAlerts).
 	alerts    atomic.Pointer[model.AlertGlobals]
 	baselines atomic.Pointer[baselineSet]
-	certSeen  sync.Map // URL -> dernière alerte de certificat enregistrée (évite d'écrire à chaque requête)
+	guard     *netGuard // garde-fou « panne de mon réseau » (voir network.go)
+	certSeen  sync.Map  // URL -> dernière alerte de certificat enregistrée (évite d'écrire à chaque requête)
 
 	wg      sync.WaitGroup
 	running map[model.ID]*job
@@ -38,7 +36,7 @@ type job struct {
 }
 
 func NewScheduler(s *db.Store, syncEvery time.Duration) *Scheduler {
-	return &Scheduler{store: s, syncEvery: syncEvery, running: map[model.ID]*job{}}
+	return &Scheduler{store: s, syncEvery: syncEvery, guard: newNetGuard(), running: map[model.ID]*job{}}
 }
 
 func (s *Scheduler) Run(ctx context.Context) {
@@ -88,11 +86,6 @@ func (s *Scheduler) syncDNS(ctx context.Context) {
 func (s *Scheduler) sync(ctx context.Context) {
 	s.syncDNS(ctx)
 	s.syncAlerts(ctx)
-	if p, err := s.store.Presentation(ctx); err != nil {
-		slog.Error("lecture du mode du site", "err", err)
-	} else {
-		s.public.Store(p)
-	}
 	monitors, err := s.store.ListEnabledMonitors(ctx)
 	if err != nil {
 		slog.Error("lecture des monitors", "err", err)
@@ -152,6 +145,7 @@ func (s *Scheduler) syncAlerts(ctx context.Context) {
 		slog.Error("lecture des réglages d'alerte", "err", err)
 	} else {
 		s.alerts.Store(&g)
+		s.guard.configure(g.NetworkGuard, g.NetworkTargets)
 	}
 	b, err := s.store.Baselines(ctx)
 	if err != nil {
@@ -234,6 +228,11 @@ func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 	if ctx.Err() != nil { // arrêt en cours : résultat non fiable
 		return
 	}
+	// Une mesure en échec alors que le checker n'atteint plus Internet n'est pas une panne du site : on l'ignore.
+	if !c.Success && s.guard.Down(ctx) {
+		slog.Warn("réseau du checker interrompu : mesure ignorée", "monitor", m.Name, "err", c.Error)
+		return
+	}
 	// Contexte dédié : l'écriture ne doit pas être annulée par un changement de config.
 	wctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -249,10 +248,10 @@ func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 }
 
 // keepPage range la page reçue : toujours pour une requête en échec (on veut voir ce que le serveur a répondu), et pour
-// une page de maintenance (on veut la voir après coup), et pour une requête réussie seulement si l'URL le demande et que le site est en mode interne. Pas de page (aucune réponse) :
+// une page de maintenance (on veut la voir après coup), et pour une requête réussie seulement si l'URL le demande (trace_all). Pas de page (aucune réponse) :
 // rien à ranger, l'erreur de la mesure dit déjà ce qui s'est passé.
 func (s *Scheduler) keepPage(ctx context.Context, m model.Monitor, c model.Check, page probe.Trace) {
-	if page.Status == 0 || (c.Success && !c.Maintenance && !(m.TraceAll && !s.public.Load())) {
+	if page.Status == 0 || (c.Success && !c.Maintenance && !m.TraceAll) {
 		return
 	}
 	data, raw, err := probe.EncodeTrace(page)

@@ -356,3 +356,15 @@ CREATE TABLE IF NOT EXISTS checks_daily (
     PRIMARY KEY (monitor_id, t)
 );
 CREATE INDEX IF NOT EXISTS idx_checks_daily_t ON checks_daily(t);
+
+-- Expiration des noms de domaine : la date de fin lue dans l'annuaire du registre (RDAP) une fois par jour. expiry_status :
+-- vide (date connue), nodate (le registre ne la publie pas), unsupported (pas d'annuaire pour ce nom) ou error (à réessayer).
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS expires_at         TIMESTAMPTZ;
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS expiry_checked_at  TIMESTAMPTZ;
+ALTER TABLE domains ADD COLUMN IF NOT EXISTS expiry_status      TEXT NOT NULL DEFAULT '';
+-- Les alertes de domaine partagent la table des alertes de certificat (même circuit : mails, canaux, 24 h de fenêtre) :
+-- une alerte de domaine n'a pas d'URL, mais un domaine.
+ALTER TABLE cert_alerts ALTER COLUMN monitor_id DROP NOT NULL;
+ALTER TABLE cert_alerts ADD COLUMN IF NOT EXISTS kind      TEXT NOT NULL DEFAULT 'certificate';
+ALTER TABLE cert_alerts ADD COLUMN IF NOT EXISTS domain_id BIGINT REFERENCES domains(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_alerts_domain ON cert_alerts(domain_id, not_after, level) WHERE domain_id IS NOT NULL;

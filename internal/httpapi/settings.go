@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"monitoring/internal/db"
 	"monitoring/internal/model"
 	"monitoring/internal/probe"
 	"monitoring/internal/version"
@@ -160,16 +161,32 @@ func (s *Server) newMonitorBase(r *http.Request) (model.Monitor, error) {
 // ---------- informations système ----------
 
 type systemInfo struct {
-	Version        string `json:"version"`
-	GoVersion      string `json:"go_version"`
-	SecretsKey     bool   `json:"secrets_key"` // SECRETS_KEY valide : les identifiants peuvent être chiffrés
-	MailConfigured bool   `json:"mail_configured"`
+	Version        string        `json:"version"`
+	GoVersion      string        `json:"go_version"`
+	SecretsKey     bool          `json:"secrets_key"` // SECRETS_KEY valide : les identifiants peuvent être chiffrés
+	MailConfigured bool          `json:"mail_configured"`
+	Checker        *db.Heartbeat `json:"checker"` // dernier battement du checker, null s'il n'a jamais battu
 }
 
 // systemInfo : GET /api/admin/system.
 func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
+	hb, err := s.store.LastHeartbeat(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, systemInfo{
 		Version: version.Version, GoVersion: runtime.Version(),
-		SecretsKey: s.store.Secrets != nil, MailConfigured: s.mailCfg(r.Context()).Configured(),
+		SecretsKey: s.store.Secrets != nil, MailConfigured: s.mailCfg(r.Context()).Configured(), Checker: hb,
 	})
+}
+
+// adminTables : GET /api/admin/tables : la taille de chaque table de la base.
+func (s *Server) adminTables(w http.ResponseWriter, r *http.Request) {
+	t, err := s.store.TableSizes(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
 }

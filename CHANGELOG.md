@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.2 (9 décembre 2026)
+
+Fiabilité de la surveillance :
+
+- Garde-fou « panne de mon réseau » : quand une mesure échoue, le checker vérifie qu'il atteint encore Internet (TCP vers 1.1.1.1, 8.8.8.8 et 9.9.9.9, ou vos adresses). Sinon, la mesure est ignorée : ni incident ni alerte, un trou dans le graphique au lieu d'une bande rouge sur tous les sites. Il ne s'active que si ces adresses ont déjà répondu, donc une installation sans accès à Internet garde toutes ses alertes. Une interruption de plus de 2 minutes est annoncée (mail et connecteurs), puis le retour du réseau avec sa durée.
+- Battement du checker : il écrit un battement toutes les 15 secondes. Sans nouvelle depuis 3 minutes, l'API prévient par mail (adresses réglées dans Paramètres > Notifications > Alertes) et par les connecteurs qui suivent tous les domaines, puis à nouveau quand il reprend. L'état et le dernier battement s'affichent dans Paramètres > Système > Version et état, et dans `GET /api/admin/system`.
+- Expiration des noms de domaine : la date de fin est lue une fois par jour dans l'annuaire du registre (RDAP), seuils orange et rouge réglables (30 et 7 jours), une alerte par seuil, par mail et vers les connecteurs. Elle s'affiche sur la page du domaine (`domain_expiry`). Certaines extensions ne publient pas la date. L'alerte se coupe, et plus rien n'est interrogé.
+
+Autres changements :
+
+- Pages gardées : lisibles par tous, en mode public comme en mode interne (démonstration), et gardées aussi pour les requêtes réussies des URL dont la case « Garder la page de chaque requête » est cochée, quel que soit le mode. Cette case reste le moyen d'exclure une URL dont la réponse contient des données privées.
+- Paramètres > Données > Base de données : la taille et le nombre de lignes de chaque table (`GET /api/admin/tables`), les mesures brutes comptées en une seule ligne avec leurs partitions.
+- Correction : la taille des cumuls d'une heure et d'un jour s'affichait à zéro dans la page de conservation.
+- Captures du README refaites avec des données de démonstration.
+
 ## 1.8.0 (9 décembre 2026)
 
 Mise à jour : la table des mesures est convertie en table partitionnée par jour au premier démarrage. C'est automatique, en une transaction (en cas d'échec, rien ne change), et les nouvelles mesures attendent la fin de la copie. Faites une sauvegarde avant et prévoyez de la place libre pour le double de la table des mesures. Voir INSTALL.md.

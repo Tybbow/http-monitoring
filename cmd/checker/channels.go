@@ -159,7 +159,7 @@ func composeChannel(cfg mail.Config, opens, resolves []db.Notice, certs []db.Cer
 		return cfg.Link("/monitors/" + id.String())
 	}
 	// Le statut du message est le plus grave de ce qu'il annonce : panne, lenteur, certificat, puis retour à la normale.
-	rank := map[string]int{"resolved": 0, "certificate": 1, "slow": 2, "down": 3}
+	rank := map[string]int{"resolved": 0, "certificate": 1, "domain": 1, "slow": 2, "down": 3}
 	raise := func(status string) {
 		if rank[status] > rank[msg.Status] {
 			msg.Status = status
@@ -179,8 +179,13 @@ func composeChannel(cfg mail.Config, opens, resolves []db.Notice, certs []db.Cer
 			URL: n.URL, Cause: cause, StartedAt: n.StartedAt, Link: link(n.MonitorID)})
 	}
 	for _, c := range certs {
-		raise("certificate")
 		exp := c.NotAfter
+		if c.Kind == "domain" { // un nom de domaine n'a pas d'URL
+			raise("domain")
+			msg.Alerts = append(msg.Alerts, channel.Alert{Event: "domain", Domain: c.Domain, ExpiresAt: &exp, Level: c.Level, StartedAt: time.Now().UTC()})
+			continue
+		}
+		raise("certificate")
 		msg.Alerts = append(msg.Alerts, channel.Alert{Event: "certificate", Domain: c.Domain, MonitorID: c.MonitorID.String(), Name: c.MonitorName,
 			URL: c.URL, ExpiresAt: &exp, Level: c.Level, StartedAt: time.Now().UTC(), Link: link(c.MonitorID)})
 	}

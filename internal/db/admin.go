@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"monitoring/internal/model"
 )
@@ -93,3 +94,56 @@ func (s *Store) AdminStats(ctx context.Context) (model.AdminStats, error) {
 	a.Checks.Total, err = s.estimatedChecks(ctx, a.Checks.Last24h)
 	return a, err
 }
+
+// TableSize : ce qu'occupe une table (index et données stockées à part comprises).
+type TableSize struct {
+	Name       string `json:"name"`
+	Rows       int64  `json:"rows"` // estimation de PostgreSQL, ou nombre exact pour une petite table
+	Bytes      int64  `json:"bytes"`
+	Partitions int    `json:"partitions"` // pour une table partitionnée (les mesures) : le nombre de partitions
+}
+
+// TableSizes : la taille de chaque table de la base, de la plus grosse à la plus petite. Une table partitionnée compte
+// pour une seule ligne (la somme de ses partitions).
+func (s *Store) TableSizes(ctx context.Context) ([]TableSize, error) {
+	// pg_partition_tree ne dit rien d'une table ordinaire : elle est comptée par elle-même.
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.relname,
+			COALESCE(sum(pg_total_relation_size(m.relid)), 0)::bigint,
+			COALESCE(sum(GREATEST(l.reltuples, 0)), 0)::bigint,
+			count(*) FILTER (WHERE m.is_part)::int
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		CROSS JOIN LATERAL (
+			SELECT c.oid AS relid, false AS is_part WHERE c.relkind <> 'p'
+			UNION ALL SELECT t.relid, true FROM pg_partition_tree(c.oid) t WHERE t.isleaf
+		) m
+		JOIN pg_class l ON l.oid = m.relid
+		WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+		GROUP BY c.relname ORDER BY 2 DESC, 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TableSize
+	for rows.Next() {
+		var t TableSize
+		if err := rows.Scan(&t.Name, &t.Bytes, &t.Rows, &t.Partitions); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Une petite table n'a souvent pas encore de statistiques : on la compte pour de vrai.
+	for i := range out {
+		if out[i].Bytes < 64<<20 {
+			if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM `+pgIdent(out[i].Name)).Scan(&out[i].Rows); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// pgIdent met un nom de table entre guillemets (il vient du catalogue de PostgreSQL, jamais d'une saisie).
+func pgIdent(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }

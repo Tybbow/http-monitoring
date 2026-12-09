@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Alertes : les réglages communs à toutes les URL (certificats, sensibilité des lenteurs). Les cases Panne et Lenteur
+// Alertes : les réglages communs à toutes les URL (certificats, noms de domaine, sensibilité des lenteurs, garde-fou du
+// réseau du checker, alertes du système). Les cases Panne et Lenteur
 // de chaque URL sont dans la liste des URL.
 import type { AlertSettings } from '~/utils/types'
 
@@ -11,18 +12,27 @@ const root = computed(() => `/${String(route.params.espace)}`)
 const { api } = useAdmin()
 const { data, error } = useAdminData<AlertSettings>('settings/alerts')
 
-const form = reactive({ cert_alerts: true, cert_warn_days: 30, cert_crit_days: 7, baseline_factor: 3, baseline_floor_ms: 300 })
+const KEYS = ['cert_alerts', 'cert_warn_days', 'cert_crit_days', 'baseline_factor', 'baseline_floor_ms', 'domain_alerts', 'domain_warn_days',
+  'domain_crit_days', 'network_guard', 'network_targets', 'system_email'] as const
+const form = reactive({ cert_alerts: true, cert_warn_days: 30, cert_crit_days: 7, baseline_factor: 3, baseline_floor_ms: 300,
+  domain_alerts: true, domain_warn_days: 30, domain_crit_days: 7, network_guard: true, network_targets: '', system_email: '' })
 function load(d: AlertSettings) {
-  Object.assign(form, { cert_alerts: d.cert_alerts, cert_warn_days: d.cert_warn_days, cert_crit_days: d.cert_crit_days,
-    baseline_factor: d.baseline_factor, baseline_floor_ms: d.baseline_floor_ms })
+  for (const k of KEYS) (form as Record<string, unknown>)[k] = d[k]
 }
+// Les champs numériques peuvent contenir du texte tant qu'on tape : on compare et on envoie des nombres.
+const body = () => ({
+  ...form, cert_warn_days: Number(form.cert_warn_days), cert_crit_days: Number(form.cert_crit_days),
+  baseline_factor: Number(form.baseline_factor), baseline_floor_ms: Number(form.baseline_floor_ms),
+  domain_warn_days: Number(form.domain_warn_days), domain_crit_days: Number(form.domain_crit_days),
+})
 watch(data, (d) => { if (d) load(d) }, { immediate: true })
 const dirty = computed(() => {
   const d = data.value
-  return !!d && (form.cert_alerts !== d.cert_alerts || Number(form.cert_warn_days) !== d.cert_warn_days || Number(form.cert_crit_days) !== d.cert_crit_days
-    || Number(form.baseline_factor) !== d.baseline_factor || Number(form.baseline_floor_ms) !== d.baseline_floor_ms)
+  if (!d) return false
+  const now = body() as Record<string, unknown>
+  return KEYS.some(k => now[k] !== d[k])
 })
-const badDays = computed(() => Number(form.cert_crit_days) >= Number(form.cert_warn_days))
+const badDays = computed(() => Number(form.cert_crit_days) >= Number(form.cert_warn_days) || Number(form.domain_crit_days) >= Number(form.domain_warn_days))
 // Un exemple chiffré qui suit les réglages : médiane 200 ms, pointes à 300 ms.
 const example = computed(() => {
   const limit = 200 + Math.max(Number(form.baseline_floor_ms) || 0, (Number(form.baseline_factor) || 0) * 100)
@@ -47,11 +57,7 @@ async function run(call: () => Promise<AlertSettings>) {
     saving.value = false
   }
 }
-const save = () => run(() => api<AlertSettings>('settings/alerts', {
-  method: 'PUT',
-  body: { cert_alerts: form.cert_alerts, cert_warn_days: Number(form.cert_warn_days), cert_crit_days: Number(form.cert_crit_days),
-    baseline_factor: Number(form.baseline_factor), baseline_floor_ms: Number(form.baseline_floor_ms) },
-}))
+const save = () => run(() => api<AlertSettings>('settings/alerts', { method: 'PUT', body: body() }))
 const reset = () => run(() => api<AlertSettings>('settings/alerts', { method: 'DELETE' }))
 </script>
 
@@ -98,6 +104,60 @@ const reset = () => run(() => api<AlertSettings>('settings/alerts', { method: 'D
           <div class="sp-row">
             <label class="sp-label" for="al-crit">Rouge (urgent)</label>
             <div class="sp-value"><input id="al-crit" v-model.number="form.cert_crit_days" type="number" min="1" max="364" step="1" class="input short" required> jours restants<span class="sp-note">Par défaut 7. Doit être plus petit que le seuil orange.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-card">
+        <div class="sp-card-head">Noms de domaine</div>
+        <div class="sp-card-body">
+          <div class="sp-row">
+            <span class="sp-label">Alerte d'expiration</span>
+            <div class="sp-value">
+              <label class="check"><input v-model="form.domain_alerts" type="checkbox"> Prévenir quand un nom de domaine approche de sa fin</label>
+              <span class="sp-note">La date de fin est lue chaque jour dans l'annuaire public du registre (RDAP) : seul le nom du domaine est envoyé. Pour les domaines dont une URL a ses alertes de panne activées. Certaines extensions ne publient pas cette date.</span>
+            </div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="al-dwarn">Orange</label>
+            <div class="sp-value"><input id="al-dwarn" v-model.number="form.domain_warn_days" type="number" min="2" max="365" step="1" class="input short" required> jours restants<span class="sp-note">Par défaut 30.</span></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="al-dcrit">Rouge (urgent)</label>
+            <div class="sp-value"><input id="al-dcrit" v-model.number="form.domain_crit_days" type="number" min="1" max="364" step="1" class="input short" required> jours restants<span class="sp-note">Par défaut 7. Doit être plus petit que le seuil orange.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-card">
+        <div class="sp-card-head">Réseau du checker</div>
+        <div class="sp-card-body">
+          <div class="sp-row">
+            <span class="sp-label">Garde-fou</span>
+            <div class="sp-value">
+              <label class="check"><input v-model="form.network_guard" type="checkbox"> Ne pas compter les pannes quand c'est le réseau du checker qui est tombé</label>
+              <span class="sp-note">Quand une mesure échoue, le checker vérifie qu'il atteint encore Internet. Sinon, la mesure est ignorée : ni incident ni alerte, un trou dans le graphique. Il ne s'applique que si ces adresses ont déjà répondu une fois : sans accès à Internet, vos pannes restent comptées.</span>
+            </div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="al-net">Adresses de test</label>
+            <div class="sp-value">
+              <input id="al-net" v-model="form.network_targets" type="text" class="input" spellcheck="false" placeholder="1.1.1.1:443, 8.8.8.8:443, 9.9.9.9:443" maxlength="300">
+              <span class="sp-note">Hôte:port séparés par des virgules, 5 au plus (par exemple la passerelle de votre réseau). Vide : 1.1.1.1, 8.8.8.8 et 9.9.9.9 sur le port 443. Une connexion TCP seulement, au démarrage puis quand une mesure échoue.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-card">
+        <div class="sp-card-head">Alertes du système</div>
+        <div class="sp-card-body">
+          <div class="sp-row">
+            <label class="sp-label" for="al-sys">Adresses mail</label>
+            <div class="sp-value">
+              <input id="al-sys" v-model="form.system_email" type="text" class="input" spellcheck="false" placeholder="exploitation@exemple.com" maxlength="300" autocomplete="off">
+              <span class="sp-note">Prévenues quand le checker, qui fait les mesures, s'arrête ou que son réseau est interrompu plus de 2 minutes, puis quand il reprend. 5 adresses au plus, séparées par des virgules. Les connecteurs qui suivent tous les domaines sont prévenus aussi. L'envoi des mails se règle dans Envoi des mails.</span>
+            </div>
           </div>
         </div>
       </div>

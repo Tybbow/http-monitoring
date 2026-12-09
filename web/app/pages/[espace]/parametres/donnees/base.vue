@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Base de données : taille et volume des mesures, et la durée de conservation de chaque niveau de précision.
-import type { AdminStats, RetentionSettings } from '~/utils/types'
+import type { AdminStats, RetentionSettings, TableSize } from '~/utils/types'
 
 const S = settingsLabels
 useHead({ title: `Base de données · ${S.title} · Administration · ntwrkperf` })
@@ -8,6 +8,7 @@ useHead({ title: `Base de données · ${S.title} · Administration · ntwrkperf`
 const { data: st, error } = useAdminData<AdminStats>('admin/stats')
 const n = (v: number) => v.toLocaleString('fr-FR')
 
+const { data: tables } = useAdminData<TableSize[]>('admin/tables')
 const { api } = useAdmin()
 const { data: ret, error: retError } = useAdminData<RetentionSettings>('settings/retention')
 const form = reactive({ raw_days: 40, hourly_days: 183, daily_days: 0 })
@@ -55,6 +56,16 @@ const since = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('f
           <div class="sp-row"><span class="sp-label">Domaines</span><span class="sp-value">{{ n(st.domains) }}</span></div>
           <div class="sp-row"><span class="sp-label">URL</span><span class="sp-value">{{ n(st.monitors.total) }} <span class="muted">({{ n(st.monitors.active) }} actives, {{ n(st.monitors.paused) }} en pause)</span></span></div>
           <div class="sp-row"><span class="sp-label">Incidents</span><span class="sp-value">{{ n(st.incidents.open) }} en cours <span class="muted">· {{ n(st.incidents.last_24h) }} sur 24 h</span></span></div>
+        </div>
+      </div>
+      <div v-if="tables?.length" class="sp-card">
+        <div class="sp-card-head">Tables</div>
+        <div class="sp-card-body">
+          <div v-for="t in tables" :key="t.name" class="sp-row">
+            <span class="sp-label"><code>{{ t.name }}</code></span>
+            <span class="sp-value">{{ fmtBytes(t.bytes) }}
+              <span class="sp-note">{{ n(t.rows) }} lignes<template v-if="t.partitions"> · {{ n(t.partitions) }} partitions (une par jour)</template></span></span>
+          </div>
         </div>
       </div>
       <p v-if="retError" class="sp-msg sp-bad" role="alert">{{ adminLabels.common.error }}</p>

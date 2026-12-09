@@ -157,7 +157,8 @@ type DomainSummary struct {
 	UptimeSource  string     `json:"uptime_source"`   // "home" (page d'accueil) ou "urls" (aucune page d'accueil surveillée)
 	UptimeURLs24h *float64   `json:"uptime_urls_24h"` // moyenne des disponibilités de toutes les URL
 	P95Total24h   *float64   `json:"p95_total_24h"`
-	TLSExpiry     *time.Time `json:"tls_expiry"` // certificat le plus proche de l'expiration
+	TLSExpiry     *time.Time `json:"tls_expiry"`    // certificat le plus proche de l'expiration
+	DomainExpiry  *time.Time `json:"domain_expiry"` // fin du nom de domaine (annuaire RDAP), nil si inconnue
 	// IconV : 0 s'il n'y a pas d'icône, sinon un nombre qui change avec l'image. L'image est servie par
 	// GET /api/domains/{id}/icon?v=… : ajouter la version à l'adresse renouvelle le cache du navigateur.
 	IconV int64 `json:"icon_v"`
@@ -405,6 +406,14 @@ type AlertGlobals struct {
 	CertCritDays    int     `json:"cert_crit_days"`    // rouge : jours restants
 	BaselineFactor  float64 `json:"baseline_factor"`   // sensibilité : multiple de l'écart habituel toléré
 	BaselineFloorMs float64 `json:"baseline_floor_ms"` // dépassement minimal, en ms, pour parler de lenteur
+
+	DomainAlerts   bool `json:"domain_alerts"`    // alerter quand un nom de domaine approche de sa fin
+	DomainWarnDays int  `json:"domain_warn_days"` // orange : jours restants
+	DomainCritDays int  `json:"domain_crit_days"` // rouge : jours restants
+
+	NetworkGuard   bool   `json:"network_guard"`   // ne pas compter les pannes quand c'est le réseau du checker qui est tombé
+	NetworkTargets string `json:"network_targets"` // adresses hôte:port séparées par des virgules qui disent « le réseau marche » (vide : celles d'origine)
+	SystemEmail    string `json:"system_email"`    // adresses (séparées par des virgules) prévenues quand le checker s'arrête
 }
 
 // Retention : combien de temps chaque niveau de précision est gardé (Paramètres > Données > Base de données).
@@ -421,7 +430,8 @@ func DefaultRetention() Retention { return Retention{RawDays: 40, HourlyDays: 18
 
 // DefaultAlertGlobals : les valeurs tant que rien n'est enregistré.
 func DefaultAlertGlobals() AlertGlobals {
-	return AlertGlobals{CertAlerts: true, CertWarnDays: 30, CertCritDays: 7, BaselineFactor: 3, BaselineFloorMs: 300}
+	return AlertGlobals{CertAlerts: true, CertWarnDays: 30, CertCritDays: 7, BaselineFactor: 3, BaselineFloorMs: 300,
+		DomainAlerts: true, DomainWarnDays: 30, DomainCritDays: 7, NetworkGuard: true}
 }
 
 // SlowAfter : au-delà de ce temps (ms), une requête est lente par rapport à d'habitude : la médiane plus l'écart

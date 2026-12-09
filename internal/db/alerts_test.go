@@ -162,3 +162,45 @@ func TestBaselinesCertificatesAndBulkAlerts(t *testing.T) {
 		t.Errorf("encore en attente : %d", len(p))
 	}
 }
+
+// Les réglages du garde-fou réseau, des alertes du système et des noms de domaine sont vérifiés avant d'être enregistrés.
+func TestValidAlertGlobalsNetworkAndDomain(t *testing.T) {
+	ok := func(mod func(*model.AlertGlobals)) error {
+		g := model.DefaultAlertGlobals()
+		mod(&g)
+		return ValidAlertGlobals(g)
+	}
+	if err := ok(func(g *model.AlertGlobals) {}); err != nil {
+		t.Fatalf("valeurs d'origine : %v", err)
+	}
+	good := []func(*model.AlertGlobals){
+		func(g *model.AlertGlobals) { g.NetworkTargets = "192.168.1.1:443, passerelle.local:80" },
+		func(g *model.AlertGlobals) { g.NetworkTargets = "[2606:4700:4700::1111]:443" },
+		func(g *model.AlertGlobals) { g.SystemEmail = "ops@example.com, Admin@example.com" },
+		func(g *model.AlertGlobals) { g.DomainWarnDays, g.DomainCritDays = 60, 14 },
+	}
+	for i, mod := range good {
+		if err := ok(mod); err != nil {
+			t.Errorf("cas valide %d refusé : %v", i, err)
+		}
+	}
+	bad := map[string]func(*model.AlertGlobals){
+		"adresse sans port":           func(g *model.AlertGlobals) { g.NetworkTargets = "1.1.1.1" },
+		"port hors limites":           func(g *model.AlertGlobals) { g.NetworkTargets = "1.1.1.1:99999" },
+		"adresse avec un chemin":      func(g *model.AlertGlobals) { g.NetworkTargets = "exemple.com/x:443" },
+		"six adresses":                func(g *model.AlertGlobals) { g.NetworkTargets = "a:1,b:2,c:3,d:4,e:5,f:6" },
+		"mail invalide":               func(g *model.AlertGlobals) { g.SystemEmail = "pas-une-adresse" },
+		"six mails":                   func(g *model.AlertGlobals) { g.SystemEmail = "a@x.fr,b@x.fr,c@x.fr,d@x.fr,e@x.fr,f@x.fr" },
+		"seuil de domaine incohérent": func(g *model.AlertGlobals) { g.DomainWarnDays, g.DomainCritDays = 7, 7 },
+		"seuil de domaine nul":        func(g *model.AlertGlobals) { g.DomainCritDays = 0 },
+	}
+	for name, mod := range bad {
+		err := ok(mod)
+		if err == nil || !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s : doit être refusé comme donnée invalide (%v)", name, err)
+		}
+	}
+	if got := NetworkTargets(" a:1;b:2 ,c:3\nd:4"); len(got) != 4 {
+		t.Errorf("liste d'adresses : %v", got)
+	}
+}

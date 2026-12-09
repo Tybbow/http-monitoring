@@ -194,10 +194,12 @@ func (s *Store) RetentionUsage(ctx context.Context) (RetentionUsage, error) {
 		if t.name == "checks" {
 			oldest = oldestCheckSQL
 		}
-		// pg_partition_tree : toutes les partitions de checks (pour une table ordinaire, la table elle-même).
-		if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(sum(pg_total_relation_size(t.relid)), 0)::bigint,
+		// Toutes les partitions de checks, ou la table elle-même (pg_partition_tree ne dit rien d'une table ordinaire).
+		if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(sum(pg_total_relation_size(m.relid)), 0)::bigint,
 			COALESCE(sum(GREATEST(c.reltuples, 0)), 0)::bigint
-			FROM pg_partition_tree($1::regclass) t JOIN pg_class c ON c.oid = t.relid WHERE t.isleaf`, t.name).
+			FROM (SELECT oid AS relid FROM pg_class WHERE oid = $1::regclass AND relkind <> 'p'
+				UNION ALL SELECT relid FROM pg_partition_tree($1::regclass) WHERE isleaf) m
+			JOIN pg_class c ON c.oid = m.relid`, t.name).
 			Scan(&t.tier.Bytes, &t.tier.Rows); err != nil {
 			return u, err
 		}

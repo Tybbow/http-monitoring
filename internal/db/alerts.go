@@ -5,7 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net"
+	"strconv"
+	"strings"
 	"time"
+
+	"monitoring/internal/mail"
 
 	"monitoring/internal/model"
 )
@@ -38,8 +43,66 @@ func ValidAlertGlobals(g model.AlertGlobals) error {
 		return invalid("sensibilité : entre 1 et 20")
 	case g.BaselineFloorMs < 0 || g.BaselineFloorMs > 600000:
 		return invalid("écart minimal : entre 0 et 600 000 ms")
+	case g.DomainWarnDays < 1 || g.DomainWarnDays > 365:
+		return invalid("nom de domaine orange : entre 1 et 365 jours")
+	case g.DomainCritDays < 1 || g.DomainCritDays > 365:
+		return invalid("nom de domaine rouge : entre 1 et 365 jours")
+	case g.DomainCritDays >= g.DomainWarnDays:
+		return invalid("le seuil rouge d'un nom de domaine doit être plus proche de la fin que le seuil orange")
+	}
+	targets := NetworkTargets(g.NetworkTargets)
+	if len(targets) > 5 {
+		return invalid("réseau : 5 adresses au plus")
+	}
+	for _, t := range targets {
+		if err := ValidNetworkTarget(t); err != nil {
+			return err
+		}
+	}
+	if _, err := SystemEmails(g.SystemEmail); err != nil {
+		return err
 	}
 	return nil
+}
+
+// NetworkTargets lit la liste du réglage (adresses séparées par des virgules, des points-virgules ou des espaces).
+func NetworkTargets(list string) []string {
+	return strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' })
+}
+
+// ValidNetworkTarget vérifie une adresse « hôte:port » du garde-fou réseau.
+func ValidNetworkTarget(t string) error {
+	host, port, err := net.SplitHostPort(t)
+	if err != nil || host == "" || len(host) > 253 || strings.ContainsAny(host, " /\\@") {
+		return invalid("réseau : « " + cut(t, 60) + " » n'est pas de la forme hôte:port")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return invalid("réseau : le port de « " + cut(t, 60) + " » doit être entre 1 et 65535")
+	}
+	return nil
+}
+
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// SystemEmails lit la liste d'adresses du réglage (séparées par des virgules ou des espaces), 5 au plus.
+func SystemEmails(list string) ([]string, error) {
+	var out []string
+	for _, f := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' }) {
+		a, err := mail.NormalizeAddress(f)
+		if err != nil {
+			return nil, invalid("adresse « " + cut(f, 60) + " » invalide")
+		}
+		out = append(out, a)
+	}
+	if len(out) > 5 {
+		return nil, invalid("alertes du système : 5 adresses au plus")
+	}
+	return out, nil
 }
 
 // SetAlertGlobals enregistre les réglages d'alerte communs.
@@ -147,6 +210,7 @@ type CertNotice struct {
 	Domain      string
 	NotAfter    time.Time
 	Level       string // warn (orange) ou crit (rouge)
+	Kind        string // certificate (une URL) ou domain (le nom de domaine, sans URL)
 }
 
 const certWindow = 24 * time.Hour // une alerte plus vieille n'est plus annoncée
@@ -158,8 +222,8 @@ func (s *Store) AddCertAlert(ctx context.Context, monitorID model.ID, notAfter t
 	return err
 }
 
-const certCols = `a.id, m.id, m.name, m.url, d.id, d.name, a.not_after, a.level
-	FROM cert_alerts a JOIN monitors m ON m.id = a.monitor_id JOIN domains d ON d.id = m.domain_id`
+const certCols = `a.id, COALESCE(m.id, 0), COALESCE(m.name, ''), COALESCE(m.url, ''), d.id, d.name, a.not_after, a.level, a.kind
+	FROM cert_alerts a LEFT JOIN monitors m ON m.id = a.monitor_id JOIN domains d ON d.id = COALESCE(m.domain_id, a.domain_id)`
 
 func scanCerts(rows interface {
 	Next() bool
@@ -169,7 +233,7 @@ func scanCerts(rows interface {
 	var out []CertNotice
 	for rows.Next() {
 		var n CertNotice
-		if err := rows.Scan(&n.ID, &n.MonitorID, &n.MonitorName, &n.URL, &n.DomainID, &n.Domain, &n.NotAfter, &n.Level); err != nil {
+		if err := rows.Scan(&n.ID, &n.MonitorID, &n.MonitorName, &n.URL, &n.DomainID, &n.Domain, &n.NotAfter, &n.Level, &n.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, n)

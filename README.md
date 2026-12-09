@@ -117,13 +117,19 @@ Ensuite, chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien 
 
 Pour que les mails n'arrivent pas en indésirables, vérifiez que le domaine de l'expéditeur publie un enregistrement SPF et signe ses mails avec DKIM.
 
-## Pannes, lenteurs et certificats
+## Pannes, lenteurs, certificats et noms de domaine
 
 Chaque URL a deux cases dans **URL surveillées** : **Panne** (l'URL ne répond plus) et **Lenteur** (elle répond, mais trop lentement). Les cases en haut de la liste les règlent d'un coup pour toutes les URL affichées (recherche et filtre compris). Les mêmes réglages sont dans le formulaire de l'URL, et leurs valeurs par défaut dans **Paramètres > Valeurs par défaut**.
 
 - **Lenteur** : au-delà des seuils réglés sur l'URL par phase. Sans seuil Total, l'URL est comparée à son temps habituel : médiane et écart de ses requêtes réussies des 7 derniers jours, recalculés chaque heure, sans alerte avant 24 h de mesures. Dans **Paramètres > Notifications > Alertes**, la *sensibilité* (3 écarts habituels par défaut) et l'*écart minimal* (300 ms) règlent le déclenchement.
 - **Certificat** : une alerte quand il passe sous le seuil orange, une sous le seuil rouge (30 et 7 jours par défaut, réglables au même endroit, et couleurs de l'interface). Un certificat renouvelé repart de zéro.
+- **Nom de domaine** : une alerte quand le nom de domaine approche de sa fin (30 et 7 jours par défaut). La date de fin est lue une fois par jour dans l'annuaire public du registre (RDAP) : seul le nom du domaine lui est envoyé, et l'alerte se coupe dans **Paramètres > Notifications > Alertes**. Certaines extensions ne publient pas cette date. Elle s'affiche sur la page du domaine.
 - **Maintenance** : dans « Réponse attendue » du formulaire d'une URL, un mot qui apparaît dans la page de maintenance. Si la réponse le contient, quel que soit le code, il n'y a ni incident ni alerte, et la page reçue est gardée.
+
+## Fiabilité de la surveillance
+
+- **Garde-fou « panne de mon réseau »** : quand une mesure échoue, le checker vérifie qu'il atteint encore Internet (connexion TCP vers 1.1.1.1, 8.8.8.8 et 9.9.9.9, ou vos adresses). Si ce n'est plus le cas, c'est sa connexion qui est tombée, pas vos sites : la mesure est ignorée, sans incident ni alerte, au lieu de déclarer tous les sites en panne. Il ne s'active que si ces adresses ont déjà répondu une fois : une installation sans accès à Internet garde toutes ses alertes. Réglable dans **Paramètres > Notifications > Alertes**. Si l'interruption dure plus de 2 minutes, l'API prévient (mêmes adresses et connecteurs que pour le battement), puis au retour du réseau avec sa durée.
+- **Battement du checker** : le checker écrit un battement toutes les 15 secondes. Sans nouvelle depuis 3 minutes, l'API prévient par mail (adresses réglées dans la même page) et par les connecteurs qui suivent tous les domaines, puis une seconde fois quand il reprend. **Paramètres > Système > Version et état** montre son état.
 
 ## Connecteurs d'alerte
 
@@ -152,7 +158,7 @@ L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est 
   - *Surveillance* : les **identifiants** (Basic, Bearer ou en-tête personnalisé, à choisir dans le formulaire de chaque URL ; valeurs chiffrées dans la base avec AES-256-GCM et la clé `SECRETS_KEY`, jamais réaffichées ; changer une valeur met à jour toutes les URL qui l'utilisent), les **valeurs par défaut** de l'ajout d'une URL (fréquence, délai, redirections, alertes) et le **serveur DNS** (choisi ici, il l'emporte sur `DNS_SERVER` sans redémarrage).
   - *Notifications* : l'état de l'envoi des mails et le mail de test, les abonnés.
   - *Site public* : le mode Public ou Interne (voir ci-dessous), l'adresse publique et le référencement.
-  - *Données* : taille de la base, mesures, conservation.
+  - *Données* : taille de la base et de chaque table, mesures, conservation.
   - *Système et sécurité* : accès à l'administration, clés (présence seulement), version et état du checker.
   Les réglages qui viennent du `.env` sont affichés en lecture seule.
 
@@ -259,7 +265,7 @@ navigateur ──► web (Nuxt, :3000) ──► api (Go, :8080) ──► Postg
 ## Limites de cette version
 
 - **Un seul administrateur.** Un mot de passe unique ouvre l'administration : pas de comptes ni de rôles. La consultation est libre pour tous ceux qui atteignent le site ; sur Internet, placez-le derrière HTTPS (voir « Mettre en ligne »).
-- **Alertes** : pannes, lenteurs (case à cocher par URL, désactivée par défaut) et expiration de certificat, par mail et vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy). Pas de ping, de TCP ni de comparaison de plusieurs DNS.
+- **Alertes** : pannes, lenteurs (case à cocher par URL, désactivée par défaut), expiration de certificat et de nom de domaine, par mail et vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy). Pas de ping, de TCP ni de comparaison de plusieurs DNS.
 - Sondes HTTP seulement : pas de ping, TCP ou base de données en direct.
 
 ## Licence

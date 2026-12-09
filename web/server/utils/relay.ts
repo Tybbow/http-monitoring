@@ -16,11 +16,10 @@ const STREAMED = /\/(export|icon)$/
 // directement ne doit exécuter aucun script).
 const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options']
 
-const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|incidents|subscription)$/
+const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace|incidents|subscription)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
-// Une page gardée (la réponse du serveur surveillé) peut contenir des données privées : voir TRACE_READ.
-const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention)|admin\/(stats|system)|credentials|channels|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace)$/
-const TRACE_READ = /^monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace$/
+// Les pages gardées (la réponse du serveur surveillé) se lisent comme le reste : tout visiteur, en mode public aussi (démonstration).
+const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention)|admin\/(stats|system|tables)|credentials|channels)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
   POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|monitors\/alerts|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
   PATCH: { admin: /^(monitors|credentials|channels)\/[0-9A-Za-z]{10}$/ },
@@ -67,10 +66,7 @@ function hideSecrets(path: string, data: any) {
 export async function relay(event: H3Event, path: string, access: Access): Promise<unknown> {
   const method = event.method
   if (!SAFE_PATH.test(path) || path.includes('..')) throw notFound()
-  // Les pages gardées : tout visiteur en mode interne (les gens qui voient le site ont les droits dessus), l'administration
-  // seule en mode public. Si le mode est inconnu (API qui ne répond pas), on refuse.
-  const level: Access = method === 'GET' && TRACE_READ.test(path) && access === 'public' && (await readSite(event))?.presentation === false ? 'admin' : access
-  if (!allowed(method, path, level)) {
+  if (!allowed(method, path, access)) {
     // Un appel d'administration sans droit : on le dit (il est documenté). Un appel inconnu : introuvable.
     if (allowed(method, path, 'admin')) throw createError({ statusCode: 401, statusMessage: 'Accès réservé : clé d\'API requise (en-tête X-API-Key).' })
     throw method === 'GET' ? notFound() : createError({ statusCode: 405, statusMessage: 'Méthode non autorisée' })

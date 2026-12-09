@@ -261,7 +261,8 @@ func (s *Store) ListDomains(ctx context.Context, id model.ID) ([]model.DomainSum
 		CASE WHEN `+hasHomeSQL+` THEN dm.home ELSE dm.urls END,
 		CASE WHEN `+hasHomeSQL+` THEN 'home' ELSE 'urls' END,
 		dm.urls, c.p95,
-		CASE WHEN ic.data IS NULL THEN 0 ELSE extract(epoch FROM ic.updated_at)::bigint END
+		CASE WHEN ic.data IS NULL THEN 0 ELSE extract(epoch FROM ic.updated_at)::bigint END,
+		d.expires_at
 		FROM domains d
 		LEFT JOIN dm ON dm.domain_id = d.id
 		LEFT JOIN domain_icons ic ON ic.domain_id = d.id
@@ -279,7 +280,7 @@ func (s *Store) ListDomains(ctx context.Context, id model.ID) ([]model.DomainSum
 	for rows.Next() {
 		var d model.DomainSummary
 		if err := rows.Scan(&d.ID, &d.Name, &d.CreatedAt, &d.Monitors, &d.OpenIncidents,
-			&d.Uptime24h, &d.UptimeSource, &d.UptimeURLs24h, &d.P95Total24h, &d.IconV); err != nil {
+			&d.Uptime24h, &d.UptimeSource, &d.UptimeURLs24h, &d.P95Total24h, &d.IconV, &d.DomainExpiry); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

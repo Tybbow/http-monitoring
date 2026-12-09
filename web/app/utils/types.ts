@@ -110,6 +110,7 @@ export interface DomainSummary {
   uptime_urls_24h: number | null // moyenne des disponibilités de toutes les URL
   p95_total_24h: number | null
   tls_expiry: string | null
+  domain_expiry: string | null // fin du nom de domaine (annuaire RDAP), null si inconnue
   icon_v: number // 0 = pas d'icône ; sinon change avec l'image (renouvelle le cache du navigateur)
 }
 
@@ -240,6 +241,9 @@ export interface AdminStats {
   fastest_interval_seconds: number | null // fréquence la plus rapide des URL actives
 }
 
+/** GET /api/admin/tables : ce qu'occupe une table de la base. */
+export interface TableSize { name: string; rows: number; bytes: number; partitions: number }
+
 /** Un niveau de précision des mesures : ce qu'il occupe et sa plus ancienne ligne. */
 export interface RetentionTier { rows: number; bytes: number; oldest: string | null }
 /** GET et PUT /api/settings/retention : durées en jours, depuis maintenant. */
@@ -291,7 +295,9 @@ export interface DnsSettings {
 }
 
 /** GET /<admin>/_api/admin/system */
-export interface SystemInfo { version: string; go_version: string; secrets_key: boolean; mail_configured: boolean }
+/** Dernier battement du checker (il écrit toutes les 15 s). */
+export interface CheckerBeat { at: string; started: string; network_down_since?: string }
+export interface SystemInfo { version: string; go_version: string; secrets_key: boolean; mail_configured: boolean; checker: CheckerBeat | null }
 
 /** Canal d'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne sont jamais renvoyés : `hint` ne dit que le serveur. */
 export type ChannelKind = 'webhook' | 'slack' | 'discord' | 'teams' | 'telegram' | 'ntfy'
@@ -327,5 +333,11 @@ export interface AlertSettings {
   cert_crit_days: number
   baseline_factor: number
   baseline_floor_ms: number
+  domain_alerts: boolean
+  domain_warn_days: number
+  domain_crit_days: number
+  network_guard: boolean
+  network_targets: string // adresses hôte:port séparées par des virgules, vide : celles d'origine
+  system_email: string // adresses prévenues quand le checker s'arrête
   stored: boolean // faux : valeurs d'origine
 }

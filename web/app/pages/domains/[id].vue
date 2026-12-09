@@ -41,6 +41,7 @@ const slow = (u: Monitor, p: Phase) => {
 }
 
 const certDays = computed(() => daysUntil(domain.value?.tls_expiry, now.value))
+const nameDays = computed(() => daysUntil(domain.value?.domain_expiry, now.value))
 // Une ligne par information.
 // Résumé rédigé à partir des mesures : un texte propre à chaque domaine, lisible par les moteurs de recherche.
 const every = (s: number) => (s === 60 ? 'chaque minute' : s === 3600 ? 'chaque heure' : s % 3600 === 0 ? `toutes les ${s / 3600} h` : s % 60 === 0 ? `toutes les ${s / 60} min` : `toutes les ${s} s`)
@@ -72,6 +73,7 @@ const summary = computed(() => {
   if (d.p95_total_24h != null) facts.push(`95 % des requêtes ont reçu leur réponse en moins de ${fmtMs(d.p95_total_24h)}`)
   let perf = facts.length ? `${facts.join(', et ')}.` : ''
   if (certDays.value != null) perf += `${perf ? ' ' : ''}Son certificat TLS expire dans ${plural(certDays.value, 'jour', 'jours')}.`
+  if (nameDays.value != null && nameDays.value >= 0) perf += `${perf ? ' ' : ''}Son nom de domaine est enregistré encore ${plural(nameDays.value, 'jour', 'jours')}.`
   if (perf) out.push(perf)
 
   out.push('Chaque requête est découpée en cinq phases : DNS, connexion TCP, TLS, attente du serveur (TTFB) et téléchargement. '
@@ -90,6 +92,7 @@ const sublines = computed(() => {
     if (d.uptime_source === 'home' && d.uptime_urls_24h != null) lines.push(`Disponibilité moyenne des URL sur 24 h : ${fmtPct(d.uptime_urls_24h)}`)
   }
   if (certDays.value != null) lines.push(`Certificat valable ${certDays.value} j.`)
+  if (nameDays.value != null) lines.push(nameDays.value >= 0 ? `Nom de domaine valable ${nameDays.value} j.` : 'Nom de domaine expiré.')
   if (d.open_incidents) lines.push(`${plural(d.open_incidents, 'incident ouvert', 'incidents ouverts')}.`)
   return lines
 })
