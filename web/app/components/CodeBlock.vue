@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Un exemple de code coloré, avec « Copier » et, si `file` est donné, « Télécharger ».
-// Un script PowerShell téléchargé reçoit un BOM : Windows PowerShell 5.1 lit sinon les accents de travers.
+// Un script PowerShell ou un .ini téléchargé reçoit un BOM : Windows PowerShell 5.1 lit sinon les accents de travers.
 import type { CodeLang } from '~/utils/highlight'
 
 const props = defineProps<{ code: string; lang: CodeLang; file?: string }>()
 
-const LABELS: Record<CodeLang, string> = { python: 'Python', powershell: 'PowerShell', bash: 'Shell', json: 'JSON', dax: 'DAX', text: 'Texte' }
+const LABELS: Record<CodeLang, string> = { python: 'Python', powershell: 'PowerShell', bash: 'Shell', json: 'JSON', dax: 'DAX', ini: 'INI', text: 'Texte' }
 const html = computed(() => highlight(props.code, props.lang))
 
 const copied = ref(false)
@@ -18,7 +18,7 @@ async function copy() {
 }
 
 function download() {
-  const bom = props.file?.endsWith('.ps1') ? '﻿' : ''
+  const bom = props.file?.endsWith('.ps1') || props.file?.endsWith('.ini') ? String.fromCharCode(0xFEFF) : '' // BOM UTF-8
   const url = URL.createObjectURL(new Blob([bom + props.code], { type: 'text/plain;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url

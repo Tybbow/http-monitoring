@@ -2,7 +2,7 @@
 // position du texte. La première qui correspond colore ce qu'elle a trouvé, le reste passe tel quel.
 // Le résultat est du HTML déjà échappé : on peut l'afficher avec v-html.
 
-export type CodeLang = 'python' | 'powershell' | 'bash' | 'json' | 'dax' | 'text'
+export type CodeLang = 'python' | 'powershell' | 'bash' | 'json' | 'dax' | 'ini' | 'text'
 
 interface Rule { cls: string; re: RegExp }
 
@@ -53,6 +53,12 @@ const RULES: Record<CodeLang, Rule[]> = {
     { cls: 'type', re: /'[^']+'|\b[A-Za-z_]\w*(?=\[)/y },
     { cls: 'var', re: /\[[^\]]+\]/y },
     { cls: 'num', re: /\b\d+(?:\.\d+)?\b/y },
+  ],
+  // Fichier .ini : commentaires en début de ligne (; ou #), [sections], clés avant le signe égal.
+  ini: [
+    { cls: 'com', re: /(?<![^\n])[ \t]*[;#].*/y },
+    { cls: 'type', re: /(?<![^\n])\[[^\]\n]+\]/y },
+    { cls: 'var', re: /(?<![^\n])[A-Za-z_][\w.-]*(?=[ \t]*=)/y },
   ],
   text: [],
 }

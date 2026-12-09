@@ -44,12 +44,17 @@ test('DAX : fonctions, colonnes, mot-clé VAR', () => {
   assert.deepEqual(t.map(x => x[0]), ['kw', 'fn', 'fn', 'type', 'var', 'num', 'com'])
 })
 
+test('INI : commentaires, sections et clés', () => {
+  const t = spans(highlight('; note\n[server]\nurl=http://x ; pas un commentaire\n  # autre\napiKey=', 'ini'))
+  assert.deepEqual(t, [['com', '; note'], ['type', '[server]'], ['var', 'url'], ['com', '  # autre'], ['var', 'apiKey']])
+})
+
 test('bash : options, variables, chaînes', () => {
   assert.deepEqual(spans(highlight('curl -s "$BASE/api" | jq -r .x', 'bash')).map(x => x[0]), ['fn', 'param', 'str', 'fn', 'param'])
 })
 
 test('le HTML est toujours échappé, quel que soit le langage', () => {
-  for (const lang of ['python', 'powershell', 'bash', 'json', 'dax', 'text'] as const) {
+  for (const lang of ['python', 'powershell', 'bash', 'json', 'dax', 'ini', 'text'] as const) {
     const html = highlight('<script>alert("x") & </script>', lang)
     assert.ok(!html.includes('<script>'), lang)
     assert.ok(html.includes('&lt;script&gt;'), lang)
@@ -58,7 +63,7 @@ test('le HTML est toujours échappé, quel que soit le langage', () => {
 
 test('rendre le texte coloré redonne exactement le texte d\'origine', () => {
   const code = 'a = {"x": [1, 2.5, "é"]}  # test <b> & c\nprint(a)'
-  for (const lang of ['python', 'powershell', 'bash', 'json', 'dax', 'text'] as const) {
+  for (const lang of ['python', 'powershell', 'bash', 'json', 'dax', 'ini', 'text'] as const) {
     const back = highlight(code, lang).replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
     assert.equal(back, code, lang)
   }

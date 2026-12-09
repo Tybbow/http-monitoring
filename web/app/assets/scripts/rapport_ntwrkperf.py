@@ -6,35 +6,65 @@ pour « hier » (yesterday) et pour « le mois précédent » (last_month).
 Le résumé s'affiche en JSON. Les données sont enregistrées en CSV, prêtes pour Power BI.
 Rien à installer : Python 3.8 ou plus suffit.
 
-Variables d'environnement, toutes facultatives :
-  NTWRKPERF_URL      adresse du site (défaut http://localhost:3000)
-  NTWRKPERF_API_KEY  clé d'API. Sans elle, le script voit ce que voit un visiteur
-  NTWRKPERF_TZ       fuseau horaire des périodes (défaut Europe/Paris)
+Les réglages (adresse du site, clé d'API, fuseau horaire, dossier, proxy) sont dans config.ini,
+à côté du script. Priorité : paramètre en ligne de commande > config.ini > valeur par défaut.
 
-Usage : python rapport_ntwrkperf.py [dossier]      (dossier de sortie, défaut : rapport)
+Usage : python rapport_ntwrkperf.py [dossier]      (dossier des CSV, défaut : celui de config.ini)
 """
+import configparser
 import csv
 import json
-import os
 import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-BASE = os.environ.get("NTWRKPERF_URL", "http://localhost:3000").rstrip("/")
-CLE = os.environ.get("NTWRKPERF_API_KEY", "")
-FUSEAU = os.environ.get("NTWRKPERF_TZ", "Europe/Paris")
-DOSSIER = Path(sys.argv[1] if len(sys.argv) > 1 else "rapport")
+# config.ini, à côté du script. Un réglage absent prend sa valeur par défaut.
+ICI = Path(__file__).resolve().parent
+ini = configparser.ConfigParser(interpolation=None, comment_prefixes=(";", "#"))
+try:
+    ini.read(ICI / "config.ini", encoding="utf-8-sig")
+except configparser.Error as e:
+    sys.exit(f"ERROR -2 : config.ini invalide ({ICI / 'config.ini'}) : {e}")
+
+
+def reglage(section, cle, defaut=""):
+    return ini.get(section, cle, fallback=defaut).strip()
+
+
+BASE = reglage("server", "url", "http://localhost:3000").rstrip("/")
+CLE = reglage("server", "apiKey")
+FUSEAU = reglage("server", "timezone", "Europe/Paris")
+PROXY = reglage("network", "proxy")
+PROXY_UTILISATEUR = reglage("network", "proxyUser")
+PROXY_MOT_DE_PASSE = reglage("network", "proxyPassword")
+DELAI = int(reglage("network", "timeout", "600"))
+# Le paramètre de la ligne de commande l'emporte. Un chemin de config.ini part du dossier du script.
+DOSSIER = Path(sys.argv[1]) if len(sys.argv) > 1 else ICI / reglage("output", "folder", "rapport")
 
 # Nom de la période dans l'API, et dans les fichiers.
 PERIODES = {"yesterday": "hier", "last_month": "mois_precedent"}
+
+
+def ouvrir():
+    """Le client HTTP. Sans proxy dans config.ini : connexion directe. Avec : toutes les requêtes passent par lui."""
+    if not PROXY:
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    adresse = urllib.parse.urlsplit(PROXY)
+    if PROXY_UTILISATEUR:   # authentification Basic : identifiant et mot de passe dans l'adresse du proxy
+        identifiants = urllib.parse.quote(PROXY_UTILISATEUR, safe="") + ":" + urllib.parse.quote(PROXY_MOT_DE_PASSE, safe="")
+        adresse = adresse._replace(netloc=f"{identifiants}@{adresse.netloc}")
+    return urllib.request.build_opener(urllib.request.ProxyHandler({"http": adresse.geturl(), "https": adresse.geturl()}))
+
+
+CLIENT = ouvrir()
 
 
 def appel(chemin, **params):
     """Appelle l'API. La clé d'API, si elle existe, part dans l'en-tête X-API-Key."""
     url = f"{BASE}{chemin}?{urllib.parse.urlencode(params)}" if params else BASE + chemin
     entetes = {"X-API-Key": CLE} if CLE else {}
-    return urllib.request.urlopen(urllib.request.Request(url, headers=entetes), timeout=600)
+    return CLIENT.open(urllib.request.Request(url, headers=entetes), timeout=DELAI)
 
 
 def lire_json(chemin, **params):

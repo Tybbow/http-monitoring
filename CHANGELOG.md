@@ -3,8 +3,8 @@
 ## 1.8.5 (9 décembre 2026)
 
 - Nouvel onglet **Rapport** : comment récupérer par l'API les domaines, les URL, la disponibilité et les mesures, pourquoi faire des rapports, et une marche à suivre pour Power BI (import des fichiers, relations, premières mesures DAX, pages proposées).
-- Deux scripts prêts à l'emploi, en **Python** et en **PowerShell**, à télécharger depuis la page. Une fonction `main` appelle `Get-Domains`, `Get-URLs` puis `Get-Monitors`. Ils affichent un résumé en JSON et écrivent des CSV (urls, disponibilité et mesures, pour `yesterday` et pour `last_month`). Ils fonctionnent sans clé d'API, n'écrivent jamais la configuration privée des URL, et ne refont pas un mois déjà écrit (après le 9 du mois, ses premières mesures détaillées ne sont plus conservées).
-- Les exemples de code de la page Documentation et de la page Rapport sont **colorés** (Python, PowerShell, shell, JSON, DAX), avec « Copier » et « Télécharger ».
+- Deux scripts prêts à l'emploi, en **Python** et en **PowerShell**, à télécharger depuis la page. Une fonction `main` appelle `Get-Domains`, `Get-URLs` puis `Get-Monitors`. Ils affichent un résumé en JSON et écrivent des CSV (urls, disponibilité et mesures, pour `yesterday` et pour `last_month`). Leurs réglages sont dans un `config.ini` à côté du script, le même pour les deux (adresse du site, clé d'API, fuseau horaire, dossier, proxy d'entreprise avec authentification), avec la priorité « ligne de commande > config.ini > valeur par défaut ». Ils fonctionnent sans clé d'API, n'écrivent jamais la configuration privée des URL, et ne refont pas un mois déjà écrit (après le 9 du mois, ses premières mesures détaillées ne sont plus conservées).
+- Les exemples de code de la page Documentation et de la page Rapport sont **colorés** (Python, PowerShell, shell, JSON, DAX, INI), avec « Copier » et « Télécharger ».
 - Navigation du haut : les quatre onglets tiennent sur une ligne sur un téléphone.
 
 ## 1.8.4 (9 décembre 2026)

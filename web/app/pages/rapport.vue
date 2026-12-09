@@ -3,6 +3,7 @@
 // Page statique : aucun appel à l'API. Les deux scripts sont les vrais fichiers de assets/scripts, affichés tels quels.
 import pythonScript from '~/assets/scripts/rapport_ntwrkperf.py?raw'
 import powershellScript from '~/assets/scripts/rapport_ntwrkperf.ps1?raw'
+import configIni from '~/assets/scripts/config.ini?raw'
 
 useSeoPage({
   title: 'Rapport : récupérer les données et construire un rapport Power BI · ntwrkperf',
@@ -22,12 +23,10 @@ const SECTIONS = [
 type Choix = 'python' | 'powershell'
 const choix = ref<Choix>('python')
 const SCRIPTS = {
-  python: { label: 'Python', file: 'rapport_ntwrkperf.py', code: pythonScript, prerequis: 'Python 3.8 ou plus, rien à installer.', lancer: `export NTWRKPERF_URL=https://monitoring.exemple.com
-export NTWRKPERF_API_KEY=...      # facultatif
-python rapport_ntwrkperf.py donnees` },
-  powershell: { label: 'PowerShell', file: 'rapport_ntwrkperf.ps1', code: powershellScript, prerequis: 'Windows PowerShell 5.1 ou PowerShell 7, rien à installer.', lancer: `$env:NTWRKPERF_URL = "https://monitoring.exemple.com"
-$env:NTWRKPERF_API_KEY = "..."      # facultatif
-.\\rapport_ntwrkperf.ps1 donnees` },
+  python: { label: 'Python', file: 'rapport_ntwrkperf.py', code: pythonScript, prerequis: 'Python 3.8 ou plus, rien à installer.', lancer: `python rapport_ntwrkperf.py
+python rapport_ntwrkperf.py /srv/rapports/donnees      # un autre dossier que celui de config.ini` },
+  powershell: { label: 'PowerShell', file: 'rapport_ntwrkperf.ps1', code: powershellScript, prerequis: 'Windows PowerShell 5.1 ou PowerShell 7, rien à installer.', lancer: `.\\rapport_ntwrkperf.ps1
+.\\rapport_ntwrkperf.ps1 D:\\rapports\\donnees      # un autre dossier que celui de config.ini` },
 } as const
 const script = computed(() => SCRIPTS[choix.value])
 
@@ -77,8 +76,8 @@ hier,FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:03:29Z,false,503,"statut 503, erreur ""
 hier,FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:38:29Z,true,200,,8,15,25,121.6,10,179.6,40000,203.0.113.7,1.1.1.1`
 
 const CRON = `# Chaque nuit à 0 h 15 : hier, et le mois précédent la première fois
-15 0 * * *  cd /srv/rapports && NTWRKPERF_URL=https://monitoring.exemple.com python3 rapport_ntwrkperf.py donnees`
-const TACHE = `schtasks /Create /SC DAILY /ST 00:15 /TN "Rapport ntwrkperf" /TR "powershell -NoProfile -File C:\\rapports\\rapport_ntwrkperf.ps1 C:\\rapports\\donnees"`
+15 0 * * *  python3 /srv/rapports/rapport_ntwrkperf.py`
+const TACHE = `schtasks /Create /SC DAILY /ST 00:15 /TN "Rapport ntwrkperf" /TR "powershell -NoProfile -File C:\\rapports\\rapport_ntwrkperf.ps1"`
 
 const DAX = `Disponibilité = DIVIDE(SUM(disponibilite[reussies]), SUM(disponibilite[requetes]))
 
@@ -184,8 +183,8 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
             </dd>
           </dl>
           <p>
-            La clé n'est pas nécessaire pour ce rapport. Si votre serveur en exige une, donnez-la par la variable
-            <code>NTWRKPERF_API_KEY</code>, jamais dans le script.
+            La clé n'est pas nécessaire pour ce rapport. Si votre serveur en exige une, donnez-la dans
+            <code>config.ini</code> (clé <code>apiKey</code>), jamais dans le script.
           </p>
 
           <h3>Limites à connaître</h3>
@@ -215,10 +214,32 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
         <section id="scripts">
           <h2>Les deux scripts</h2>
           <p>
-            Les deux font la même chose et écrivent les mêmes fichiers. La fonction <code>main</code> appelle
+            Les deux font la même chose et écrivent les mêmes fichiers. Il y a donc trois fichiers à mettre dans un même
+            dossier : le script de votre choix et <code>config.ini</code>. La fonction <code>main</code> appelle
             <code>Get-Domains</code> (les domaines), puis <code>Get-URLs</code> (leurs URL), puis <code>Get-Monitors</code> (la
             disponibilité et les mesures de chaque URL, pour hier puis pour le mois précédent).
           </p>
+          <h3>Le fichier de configuration</h3>
+          <p>
+            Les réglages sont dans <code>config.ini</code>, à placer dans le même dossier que le script. Les deux scripts lisent
+            le même fichier. La priorité est : paramètre de la ligne de commande, puis <code>config.ini</code>, puis la valeur
+            par défaut du script. Un réglage absent prend donc sa valeur par défaut.
+          </p>
+          <CodeBlock :code="configIni" lang="ini" file="config.ini" />
+          <ul>
+            <li>
+              <code>url</code> est l'adresse de l'interface. <code>timezone</code> décide où tombe minuit pour hier et pour le
+              mois précédent.
+            </li>
+            <li><code>apiKey</code> est facultative. Si vous la renseignez, elle est écrite en clair : réservez le fichier au compte qui lance le script.</li>
+            <li>
+              Derrière un proxy d'entreprise, renseignez <code>proxy</code> (adresse complète), puis <code>proxyUser</code> et
+              <code>proxyPassword</code> si le proxy demande un identifiant. Proxy vide : connexion directe.
+            </li>
+            <li><code>folder</code> est le dossier des CSV. Un chemin relatif part du dossier du script.</li>
+          </ul>
+
+          <h3>Le script</h3>
           <div class="langs" role="group" aria-label="Langage du script">
             <button v-for="(s, k) in SCRIPTS" :key="k" type="button" :aria-pressed="choix === k" @click="choix = k">{{ s.label }}</button>
           </div>
@@ -307,8 +328,8 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
           <p>Sous Windows, avec le planificateur de tâches :</p>
           <CodeBlock :code="TACHE" lang="powershell" />
           <p>
-            Mettez la clé d'API, si vous en avez besoin, dans les variables d'environnement de la tâche, pas dans la commande.
-            Écrivez les fichiers dans un dossier que Power BI atteint : SharePoint ou OneDrive pour que le service actualise le
+            Le script trouve <code>config.ini</code> à côté de lui, d'où qu'on le lance : l'adresse du site et la clé d'API, si
+            vous en avez besoin, sont dans ce fichier, pas dans la commande. Écrivez les fichiers dans un dossier que Power BI atteint : SharePoint ou OneDrive pour que le service actualise le
             rapport tout seul, ou un dossier local avec une passerelle de données.
           </p>
         </section>
