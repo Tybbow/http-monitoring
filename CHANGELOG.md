@@ -5,6 +5,7 @@
 - Documentation : le sommaire des paramètres de l'administration est en capture (README fr et en, page de documentation), avec ce que permet chaque thème : surveillance, notifications, site public, données, système et sécurité. Les descriptions du tableau de bord et de la liste des URL suivent (bandeau du checker, cases Panne et Lenteur).
 - Menu des paramètres : les résumés des pages Alertes, Base de données et Version et état décrivent ce qu'elles font aujourd'hui.
 - Page de présentation : le titre parle de la dégradation des performances (« Les performances de votre site se dégradent ? Voyez à quelle étape. »).
+- Page d'une URL : la légende du graphique reste à droite, avec le « ? » d'aide tout à droite, au bord du graphique. La fenêtre d'aide présente les cinq phases en liste numérotée (DNS, Connexion, TLS, TTFB, Download), avec pour chacune ce qui s'y passe et où chercher quand elle est lente.
 
 ## 1.8.3 (9 décembre 2026)
 
