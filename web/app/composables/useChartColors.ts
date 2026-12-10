@@ -29,14 +29,13 @@ export function withDots(points: Array<[string, number | null]>) {
 
 /**
  * Rond de survol : chaque point existe mais est transparent, et n'apparaît que sous la souris (le tooltip « axis » met en
- * évidence le point le plus proche de chaque série). À étaler dans une série en ligne, avec la couleur de la série.
+ * évidence le point le plus proche de chaque série). Petit rond plein, sans contour. À étaler dans une série en ligne.
  */
-export function hoverDot(c: Record<string, string>, color: string) {
-  const ring = { borderColor: c['--surface'], borderWidth: 2 }
+export function hoverDot(color: string, dotColor = color, size = 6) {
   return {
-    symbol: 'circle', symbolSize: 9,
-    itemStyle: { color, opacity: 0, ...ring },
-    emphasis: { scale: 1, itemStyle: { color, opacity: 1, ...ring } },
+    symbol: 'circle', symbolSize: size,
+    itemStyle: { color, opacity: 0, borderWidth: 0 }, // « color » : celle de la pastille de l'infobulle
+    emphasis: { scale: 1, itemStyle: { color: dotColor, opacity: 1, borderWidth: 0 } },
   }
 }
 

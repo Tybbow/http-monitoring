@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.8 (10 décembre 2026)
+
+- Graphiques : le point de survol est plein, plus petit, et il n'y en a plus qu'un par mesure. Sur la latence par phase, il est gris et posé en haut de la pile, au temps total. Sur les courbes (minimum, maximum, p95, moyenne), il garde la couleur de sa courbe.
+
 ## 1.8.7 (10 décembre 2026)
 
 - Graphiques : au survol, un point marque la mesure exacte sur chaque courbe (une par phase sur la latence par phase), avec la date et toutes les valeurs dans l'infobulle.

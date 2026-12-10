@@ -78,8 +78,8 @@ const option = computed(() => {
   const series: any[] = []
   if (props.avg) {
     PHASES.forEach((p, i) => series.push({
-      name: p.label, type: 'line', stack: 'phases', connectNulls: false,
-      lineStyle: { width: 0 }, ...hoverDot(col, col[`--phase-${p.key}`]),
+      name: p.label, type: 'line', stack: 'phases', connectNulls: false, symbol: 'none',
+      lineStyle: { width: 0 }, itemStyle: { color: col[`--phase-${p.key}`] },
       areaStyle: { color: col[`--phase-${p.key}`], opacity: dim(p.label) ? 0.15 : 1 },
       data: withDots(props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : props.zeroEmpty ? 0 : null] as [string, number | null])),
       z: 2 + i,
@@ -87,7 +87,7 @@ const option = computed(() => {
   }
   const line = (name: string, color: string, width: number, type: any, value: (b: Bucket) => number | null, z: number) =>
     series.push({
-      name, type: 'line', connectNulls: false, ...hoverDot(col, color),
+      name, type: 'line', connectNulls: false, ...hoverDot(color),
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
       data: withDots(props.buckets.map(b => [b.t, props.zeroEmpty && !b.checks ? 0 : value(b)] as [string, number | null])), z,
     })
@@ -100,6 +100,10 @@ const option = computed(() => {
     const kept = series.filter(s => props.only!.includes(s.name))
     if (kept.length) series.splice(0, series.length, ...kept)
   }
+
+  // Un seul point par mesure sur la pile des phases : en haut de la dernière phase affichée, donc au temps total.
+  const top = series.findLast(s => s.stack === 'phases')
+  if (top) Object.assign(top, hoverDot(top.itemStyle.color, col['--ink-2']))
 
   // Le seuil est attaché à la première série existante.
   if (props.threshold && series.length) {
