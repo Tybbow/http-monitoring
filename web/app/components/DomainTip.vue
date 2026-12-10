@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Infobulle d'un domaine, commune aux vues Ruche et Favicons : nom, état et chiffres du domaine.
 // Le parent la place (style left/top, classe `below` quand elle s'ouvre sous l'élément survolé).
-import type { DomainSummary, Series } from '~/utils/types'
+import type { CountSeries, DomainSummary } from '~/utils/types'
 
-const props = defineProps<{ d: DomainSummary; series?: Series }>()
+const props = defineProps<{ d: DomainSummary; series?: CountSeries }>()
 const { label: rangeLabel } = useRange()
 const { now } = useLiveState()
 const certDays = computed(() => daysUntil(props.d.tls_expiry, now.value))

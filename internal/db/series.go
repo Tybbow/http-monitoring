@@ -93,6 +93,21 @@ type StatusFilter struct{ Classes, Codes []int }
 
 // SeriesWhere : Series, restreinte aux checks qui passent le filtre.
 func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration, f StatusFilter) ([]model.Series, error) {
+	return s.series(ctx, by, ids, from, to, step, f, false)
+}
+
+// SeriesCounts : Series, où seuls les comptes de chaque tranche (requêtes, réussies, au-delà d'un seuil) sont remplis.
+// Elle ne trie pas les mesures, donc elle va 4 à 7 fois plus vite : c'est ce qu'il faut aux barres d'historique.
+func (s *Store) SeriesCounts(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration) ([]model.Series, error) {
+	return s.series(ctx, by, ids, from, to, step, StatusFilter{}, true)
+}
+
+// violationsSQL : la mesure d'une URL (c = checks, m = monitors) réussie mais au-delà d'un de ses seuils.
+const violationsSQL = `c.success AND (
+			c.dns_ms > m.max_dns_ms OR c.connect_ms > m.max_connect_ms OR c.tls_ms > m.max_tls_ms OR
+			c.ttfb_ms > m.max_ttfb_ms OR c.download_ms > m.max_download_ms OR c.total_ms > m.max_total_ms)`
+
+func (s *Store) series(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration, f StatusFilter, light bool) ([]model.Series, error) {
 	if f.Classes == nil {
 		f.Classes = []int{}
 	}
@@ -133,6 +148,40 @@ func (s *Store) SeriesWhere(ctx context.Context, by GroupBy, ids []model.ID, fro
 	}
 
 	key := string(by)
+	if light {
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+key+` AS gid, date_bin($2::interval, c.checked_at, $3::timestamptz) AS t,
+				COUNT(*), COUNT(*) FILTER (WHERE c.success), COUNT(*) FILTER (WHERE `+violationsSQL+`)
+			FROM checks c JOIN monitors m ON m.id = c.monitor_id
+			WHERE `+key+` = ANY($1) AND c.checked_at >= $5 AND c.checked_at < $4
+			GROUP BY 1, 2`, ids, fmt.Sprintf("%d seconds", int(step.Seconds())), from, to, plan.raw)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				id model.ID
+				b  model.Bucket
+			)
+			if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations); err != nil {
+				return nil, err
+			}
+			if i, ok := index[id]; ok {
+				if pos := int(b.T.Sub(from) / step); pos >= 0 && pos < len(out[i].Buckets) {
+					out[i].Buckets[pos] = b
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+		if err := s.addRollups(ctx, by, ids, from, step, plan, out, index); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+
 	// x : checks de la période avec leur tranche ; y : rang des checks « mesurés » dans leur tranche
 	// (du plus rapide au plus lent), pour la moyenne tronquée (on écarte floor(5 %) des plus lents).
 	// « Mesuré » : réussi, ou en échec avec une durée relevée (503, 403, délai dépassé pendant le DNS…) : le graphique

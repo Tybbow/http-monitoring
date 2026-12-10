@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DomainSummary, Overview, Series } from '~/utils/types'
+import type { CountSeries, DomainSummary, Overview } from '~/utils/types'
 
 const { range, label: rangeLabel } = useRange()
 
@@ -8,8 +8,10 @@ const { range, label: rangeLabel } = useRange()
 // rendu serveur, et les deux manières de la lire ne s'accordent pas à l'hydratation.
 const { data: overview, error: oErr, refresh: r1 } = useApi<Overview>('/api/overview')
 const { data: domains, error: dErr, refresh: r2 } = useApi<DomainSummary[]>('/api/domains', { server: true })
-const { data: series, refresh: r3 } = useApi<Series[]>('/api/domains/series', {
-  query: computed(() => ({ range: range.value, points: 48 })),
+// Les barres d'historique n'ont besoin que des comptes de chaque tranche : fields=counts évite de calculer les moyennes et
+// les p95 de tous les domaines, ce qui rend la page bien plus rapide.
+const { data: series, refresh: r3 } = useApi<CountSeries[]>('/api/domains/series', {
+  query: computed(() => ({ range: range.value, points: 48, fields: 'counts' })),
 })
 useLive(r1, r2, r3)
 

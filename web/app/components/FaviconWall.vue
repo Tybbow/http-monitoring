@@ -4,9 +4,9 @@
 // contour rouge (panne) ou jaune (lenteur), avec une lueur, signale un problème ; un domaine en pause est grisé.
 // Le nom et les chiffres du domaine n'apparaissent qu'au survol (infobulle de la ruche). Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
 import type { LocationQueryRaw } from 'vue-router'
-import type { DomainSummary, Series } from '~/utils/types'
+import type { CountSeries, DomainSummary } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, Series> }>()
+const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, CountSeries> }>()
 
 const sorted = computed(() => [...props.domains].sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name)))
 

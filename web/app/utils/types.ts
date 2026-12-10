@@ -146,6 +146,9 @@ export interface Bucket {
 
 export interface CodeCount { code: number; count: number } // code HTTP (0 : aucune réponse) et nombre de requêtes
 export interface Series { id: string; step_seconds: number; buckets: Bucket[] }
+// Tranches réduites à leurs comptes (/api/domains/series?fields=counts) : de quoi tracer les barres d'historique.
+export type CountBucket = Pick<Bucket, 't' | 'checks' | 'successes' | 'violations'>
+export interface CountSeries { id: string; step_seconds: number; buckets: CountBucket[] }
 
 export interface Stats {
   since: string

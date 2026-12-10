@@ -4,9 +4,9 @@
 // là où commence la lecture ; les places libres restent en bas.
 // Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
-import type { DomainSummary, Series } from '~/utils/types'
+import type { CountSeries, DomainSummary } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown>; series?: Map<string, Series> }>()
+const props = defineProps<{ domains: DomainSummary[]; query: Record<string, unknown>; series?: Map<string, CountSeries> }>()
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
 const MIN_W = 40 // en dessous, les initiales deviennent illisibles : la ruche défile alors de côté

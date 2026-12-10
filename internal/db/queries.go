@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -135,12 +136,23 @@ func scanCheck(sc interface{ Scan(...any) error }) (model.Check, error) {
 }
 
 // ListChecks : from inclusif, to et before exclusifs (pagination : before = checked_at du dernier reçu).
+//
+// Les bornes absentes ne figurent pas dans la requête. Écrites en « ($2 IS NULL OR checked_at >= $2) », elles empêchent
+// PostgreSQL d'écarter les partitions hors période une fois le plan mis en cache : il parcourt alors tous les jours.
 func (s *Store) ListChecks(ctx context.Context, monitorID model.ID, from, to, before *time.Time, limit int) ([]model.Check, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+checkCols+` FROM checks
-		WHERE monitor_id=$1 AND ($2::timestamptz IS NULL OR checked_at >= $2)
-		AND ($3::timestamptz IS NULL OR checked_at < $3)
-		AND ($5::timestamptz IS NULL OR checked_at < $5)
-		ORDER BY checked_at DESC LIMIT $4`, monitorID, from, to, limit, before)
+	q := `SELECT ` + checkCols + ` FROM checks WHERE monitor_id=$1`
+	args := []any{monitorID}
+	for _, b := range []struct {
+		t  *time.Time
+		op string
+	}{{from, ">="}, {to, "<"}, {before, "<"}} {
+		if b.t != nil {
+			args = append(args, *b.t)
+			q += fmt.Sprintf(" AND checked_at %s $%d", b.op, len(args))
+		}
+	}
+	args = append(args, limit)
+	rows, err := s.DB.QueryContext(ctx, q+fmt.Sprintf(" ORDER BY checked_at DESC LIMIT $%d", len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

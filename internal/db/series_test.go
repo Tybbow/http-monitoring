@@ -130,3 +130,99 @@ func TestSeriesStatusFilter(t *testing.T) {
 		t.Errorf("StatusCodes = %v, attendu %v", codes, want)
 	}
 }
+
+// SeriesCounts rend les mêmes comptes que Series (requêtes, réussies, au-delà d'un seuil), sans les durées.
+// ListChecks accepte toutes les combinaisons de bornes, présentes ou absentes.
+func TestSeriesCountsAndListChecksBounds(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+
+	maxTTFB := 100.0
+	m := &model.Monitor{Name: "test-counts", URL: "https://test-counts.example/", Enabled: true, MaxTTFBMs: &maxTTFB}
+	if err := s.CreateMonitor(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(`DELETE FROM domains WHERE name = 'test-counts.example'`)
+
+	from := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	step := time.Hour
+	add := func(at time.Time, ok bool, code int, ttfb float64) {
+		c := &model.Check{MonitorID: m.ID, CheckedAt: at, Success: ok, StatusCode: code, TTFBMs: ttfb, TotalMs: ttfb + 20}
+		if err := s.InsertCheck(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(from.Add(1*time.Minute), true, 200, 50)
+	add(from.Add(2*time.Minute), true, 200, 150) // au-delà du seuil de TTFB
+	add(from.Add(3*time.Minute), false, 503, 30)
+	add(from.Add(step+time.Minute), true, 200, 60)
+	add(from.Add(2*step+time.Minute), true, 200, 200) // au-delà du seuil
+
+	to := from.Add(3 * step)
+	full, err := s.Series(ctx, ByMonitor, []model.ID{m.ID}, from, to, step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	light, err := s.SeriesCounts(ctx, ByMonitor, []model.ID{m.ID}, from, to, step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(light[0].Buckets) != len(full[0].Buckets) {
+		t.Fatalf("%d tranches allégées pour %d complètes", len(light[0].Buckets), len(full[0].Buckets))
+	}
+	for i, b := range full[0].Buckets {
+		l := light[0].Buckets[i]
+		if l.Checks != b.Checks || l.Successes != b.Successes || l.Violations != b.Violations || !l.T.Equal(b.T) {
+			t.Fatalf("tranche %d : allégée %+v, complète %+v", i, l, b)
+		}
+		if l.AvgTotalMs != nil || l.P95TotalMs != nil {
+			t.Fatalf("tranche %d : la série allégée ne devrait avoir aucune durée", i)
+		}
+	}
+	if b := light[0].Buckets[0]; b.Checks != 3 || b.Successes != 2 || b.Violations != 1 {
+		t.Fatalf("tranche 0 : %d requêtes, %d réussies, %d au-delà du seuil (attendu 3, 2, 1)", b.Checks, b.Successes, b.Violations)
+	}
+
+	// Les bornes de ListChecks, seules ou ensemble : from inclusif, to et before exclusifs.
+	before := from.Add(step + time.Minute)
+	toBound := from.Add(2 * step)
+	for _, c := range []struct {
+		name             string
+		from, to, before *time.Time
+		want             int
+	}{
+		{"aucune borne", nil, nil, nil, 5},
+		{"from seul", &from, nil, nil, 5},
+		{"from inclusif", ptr(from.Add(1 * time.Minute)), nil, nil, 5},
+		{"from après la première", ptr(from.Add(2 * time.Minute)), nil, nil, 4},
+		{"to exclusif", nil, &toBound, nil, 4},
+		{"before exclusif", nil, nil, &before, 3},
+		{"from et before", &from, nil, &before, 3},
+		{"from, to et before", ptr(from.Add(2 * time.Minute)), &toBound, &before, 2},
+	} {
+		got, err := s.ListChecks(ctx, m.ID, c.from, c.to, c.before, 1000)
+		if err != nil {
+			t.Fatalf("%s : %v", c.name, err)
+		}
+		if len(got) != c.want {
+			t.Fatalf("%s : %d requêtes, attendu %d", c.name, len(got), c.want)
+		}
+		if !slices.IsSortedFunc(got, func(a, b model.Check) int { return b.CheckedAt.Compare(a.CheckedAt) }) {
+			t.Fatalf("%s : les requêtes ne vont pas de la plus récente à la plus ancienne", c.name)
+		}
+	}
+	if got, _ := s.ListChecks(ctx, m.ID, nil, nil, nil, 2); len(got) != 2 {
+		t.Fatalf("limite : %d requêtes, attendu 2", len(got))
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

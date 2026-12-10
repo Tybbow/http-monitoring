@@ -85,7 +85,7 @@ export const statusRank: Record<Status, number> = { down: 0, degraded: 1, nodata
 export const domainAbbr = (name: string) => name.slice(0, 2).replace(/\./g, '').replace(/^./, c => c.toUpperCase())
 
 /** État d'une tranche de temps pour les barres d'historique. */
-export function bucketStatus(b: Bucket): Status {
+export function bucketStatus(b: Pick<Bucket, 'checks' | 'successes' | 'violations'>): Status {
   if (b.checks === 0) return 'nodata'
   if (b.successes < b.checks) return 'down'
   if (b.violations > 0) return 'degraded'

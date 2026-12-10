@@ -6,7 +6,7 @@ pour « hier » (yesterday) et pour « le mois précédent » (last_month).
 Le résumé s'affiche en JSON. Les données sont enregistrées en CSV, prêtes pour Power BI.
 Rien à installer : Python 3.8 ou plus suffit.
 
-Les réglages (adresse du site, clé d'API, fuseau horaire, dossier, proxy) sont dans config.ini,
+Les réglages (adresse du site, clé d'API, fuseau horaire, filtre, dossier, proxy) sont dans config.ini,
 à côté du script. Priorité : paramètre en ligne de commande > config.ini > valeur par défaut.
 
 Usage : python rapport_ntwrkperf.py [dossier]      (dossier des CSV, défaut : celui de config.ini)
@@ -14,6 +14,7 @@ Usage : python rapport_ntwrkperf.py [dossier]      (dossier des CSV, défaut : c
 import configparser
 import csv
 import json
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -39,11 +40,21 @@ PROXY = reglage("network", "proxy")
 PROXY_UTILISATEUR = reglage("network", "proxyUser")
 PROXY_MOT_DE_PASSE = reglage("network", "proxyPassword")
 DELAI = int(reglage("network", "timeout", "600"))
+
+
+def liste(cle):
+    """Les identifiants d'une clé de [filter], séparés par des virgules ou des espaces, sans doublon."""
+    return list(dict.fromkeys(x for x in re.split(r"[,\s]+", reglage("filter", cle)) if x))
+
+
+DOMAINES_CHOISIS = liste("domainIds")
+URLS_CHOISIES = liste("urlIds")
+FILTRE = bool(DOMAINES_CHOISIS or URLS_CHOISIES)
 # Le paramètre de la ligne de commande l'emporte. Un chemin de config.ini part du dossier du script.
 DOSSIER = Path(sys.argv[1]) if len(sys.argv) > 1 else ICI / reglage("output", "folder", "rapport")
 
-# Nom de la période dans l'API, et dans les fichiers.
-PERIODES = {"yesterday": "hier", "last_month": "mois_precedent"}
+# Les périodes de l'API : hier (yesterday) et le mois précédent (last_month).
+PERIODES = ["yesterday", "last_month"]
 
 
 def ouvrir():
@@ -81,15 +92,20 @@ def ecrire_csv(chemin, lignes):
 
 
 def get_domains():
-    """Tous les domaines."""
-    return lire_json("/api/domains")
+    """Tous les domaines, ou ceux du filtre. Une URL choisie oblige à parcourir tous les domaines pour la trouver."""
+    domaines = lire_json("/api/domains")
+    if URLS_CHOISIES or not DOMAINES_CHOISIS:
+        return domaines
+    return [d for d in domaines if d["id"] in DOMAINES_CHOISIS]
 
 
 def get_urls(domaines):
-    """Les URL de chaque domaine."""
+    """Les URL de chaque domaine. Avec un filtre : celles des domaines choisis, et les URL choisies."""
     urls = []
     for d in domaines:
         for u in lire_json(f"/api/domains/{d['id']}")["urls"]:
+            if FILTRE and d["id"] not in DOMAINES_CHOISIS and u["id"] not in URLS_CHOISIES:
+                continue
             urls.append({"domaine_id": d["id"], "domaine": d["name"], "url_id": u["id"],
                          "nom": u["name"], "url": u["url"], "page_accueil": u["is_home"]})
     return urls
@@ -97,13 +113,11 @@ def get_urls(domaines):
 
 def get_monitors(urls, periode):
     """Pour une période : la disponibilité de chaque URL, puis ses mesures. Retourne le résumé."""
-    nom = PERIODES[periode]
-
     # La disponibilité de chaque URL.
     dispo, domaines = [], {}
     for u in urls:
         st = lire_json(f"/api/monitors/{u['url_id']}/stats", range=periode, tz=FUSEAU)
-        dispo.append({"periode": nom, "debut": st["since"], "fin": st["until"], **u,
+        dispo.append({"debut": st["since"], "fin": st["until"], **u,
                       "requetes": st["checks"], "reussies": st["successes"],
                       "disponibilite_pct": st["uptime_pct"], "dns_ms": st["avg_dns_ms"],
                       "connexion_ms": st["avg_connect_ms"], "tls_ms": st["avg_tls_ms"],
@@ -124,10 +138,10 @@ def get_monitors(urls, periode):
 
     # Un mois n'est écrit qu'une fois : après le 9 du mois suivant, ses premières mesures détaillées ne sont plus
     # conservées, et refaire le fichier les ferait perdre. Supprimez le fichier du mois pour le refaire.
-    fichier_mesures = DOSSIER / f"mesures_{nom}_{jour}.csv"
+    fichier_mesures = DOSSIER / f"mesures_{jour}.csv"
     if periode == "last_month" and fichier_mesures.exists():
         return {"debut": debut, "domaines": domaines, "note": "mois déjà écrit, fichiers non refaits"}
-    ecrire_csv(DOSSIER / f"disponibilite_{nom}_{jour}.csv", dispo)
+    ecrire_csv(DOSSIER / f"disponibilite_{jour}.csv", dispo)
 
     # Les mesures de chaque URL : une ligne par requête, avec de quoi la relier aux autres fichiers.
     with open(fichier_mesures, "w", newline="", encoding="utf-8-sig") as f:
@@ -137,9 +151,9 @@ def get_monitors(urls, periode):
                 lecteur = csv.reader(ligne.decode("utf-8") for ligne in r)
                 entete = next(lecteur)
                 if i == 0:
-                    mesures.writerow(["periode", "domaine_id", "url_id"] + entete)
+                    mesures.writerow(["domaine_id", "url_id"] + entete)
                 for ligne in lecteur:
-                    mesures.writerow([nom, u["domaine_id"], u["url_id"]] + ligne)
+                    mesures.writerow([u["domaine_id"], u["url_id"]] + ligne)
 
     return {"debut": debut, "domaines": domaines}
 
@@ -150,10 +164,15 @@ def main():
     domaines = get_domains()
     urls = get_urls(domaines)
     if not urls:
-        sys.exit("Aucune URL à lire.")
+        sys.exit("Aucune URL à lire." + (" Vérifiez les identifiants de [filter] dans config.ini." if FILTRE else ""))
     ecrire_csv(DOSSIER / "urls.csv", urls)
 
     resume = {"acces": "cle_api" if CLE else "visiteur", "fuseau": FUSEAU, "periodes": {}}
+    if FILTRE:
+        # Les identifiants du filtre qui ne correspondent à aucun domaine ni à aucune URL.
+        trouves = {u["domaine_id"] for u in urls} | {u["url_id"] for u in urls}
+        resume["filtre"] = {"domaines": DOMAINES_CHOISIS, "urls": URLS_CHOISIES,
+                            "introuvables": [x for x in DOMAINES_CHOISIS + URLS_CHOISIES if x not in trouves]}
     for periode in PERIODES:
         resume["periodes"][periode] = get_monitors(urls, periode)
     resume["dossier"] = str(DOSSIER.resolve())

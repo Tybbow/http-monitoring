@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Historique façon page de statut : une barre par tranche de temps, colorée par état.
-import type { Bucket } from '~/utils/types'
-const props = withDefaults(defineProps<{ buckets: Bucket[]; height?: number; fit?: boolean }>(), { height: 22 })
+import type { CountBucket } from '~/utils/types'
+const props = withDefaults(defineProps<{ buckets: CountBucket[]; height?: number; fit?: boolean }>(), { height: 22 })
 const mounted = useMounted() // infobulles en heure locale : calculées dans le navigateur
 
 const segments = computed(() => props.buckets.map(b => {

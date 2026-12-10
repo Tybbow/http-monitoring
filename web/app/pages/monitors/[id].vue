@@ -185,21 +185,49 @@ const rawChecks = ref<Check[]>([]) // du plus ancien au plus récent
 const rawLoading = ref(false)
 // Fenêtre affichée : toute la période demandée, même là où il n'y a pas encore de requête (comme en mode moyenné).
 const rawWindow = ref<{ min: number; max: number } | null>(null)
+// Toutes les pages d'une fenêtre de temps, de la plus récente à la plus ancienne (1000 requêtes au plus par appel).
+async function fetchWindow(from: string, before?: string): Promise<Check[]> {
+  const rows: Check[] = []
+  for (;;) {
+    const page = await $fetch<Check[]>(`/api/monitors/${id.value}/checks`, { query: { from, before, limit: 1000 } })
+    rows.push(...page)
+    if (page.length < 1000) return rows
+    before = page[page.length - 1]!.checked_at
+  }
+}
+// Une période longue se lit par fenêtres d'un jour, plusieurs à la fois : 30 jours à une requête toutes les 10 s font
+// 259 000 lignes, soit 260 appels qui, l'un après l'autre, attendent chacun la réponse du précédent.
+const WINDOW_MS = 86400_000
+const PARALLEL = 6
+async function fetchWindows(start: number, end: number): Promise<Check[]> {
+  const cuts: number[] = []
+  for (let t = start; t < end; t += WINDOW_MS) cuts.push(t)
+  const results: Check[][] = new Array(cuts.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, cuts.length) }, async () => {
+    while (next < cuts.length) {
+      const i = next++
+      const from = new Date(cuts[i]!).toISOString()
+      // La dernière fenêtre n'a pas de borne haute : elle va jusqu'à maintenant. Les autres s'arrêtent où la suivante
+      // commence (from inclus, before exclu : ni trou ni doublon).
+      const before = i + 1 < cuts.length ? new Date(cuts[i + 1]!).toISOString() : undefined
+      results[i] = await fetchWindow(from, before)
+    }
+  }))
+  return results.flatMap(r => r.reverse()) // du plus ancien au plus récent
+}
+let rawRun = 0 // une lecture plus récente rend la précédente caduque (période ou URL changée pendant le chargement)
 async function fetchRaw(full: boolean) {
+  const run = ++rawRun
   const end = Date.now()
   const start = end - RAW_MS[range.value]!
   const last = full ? undefined : rawChecks.value.at(-1)
-  const from = last?.checked_at ?? new Date(start).toISOString()
-  const rows: Check[] = []
-  let before: string | undefined
-  for (;;) { // 1000 requêtes au plus par appel : on remonte le temps
-    const page = await $fetch<Check[]>(`/api/monitors/${id.value}/checks`, { query: { from, before, limit: 1000 } })
-    rows.push(...page)
-    if (page.length < 1000) break
-    before = page[page.length - 1]!.checked_at
-  }
+  let rows: Check[]
+  if (full) rows = await fetchWindows(start, end)
+  else rows = (await fetchWindow(last?.checked_at ?? new Date(start).toISOString())).reverse() // reprise : ce qui est arrivé depuis
+  if (run !== rawRun) return
   const have = new Set(full ? [] : rawChecks.value.map(c => c.id)) // la dernière requête déjà connue revient dans la page
-  const merged = [...(full ? [] : rawChecks.value), ...rows.reverse().filter(c => !have.has(c.id))]
+  const merged = [...(full ? [] : rawChecks.value), ...rows.filter(c => !have.has(c.id))]
   rawChecks.value = merged.filter(c => Date.parse(c.checked_at) >= start)
   rawWindow.value = { min: start, max: end }
 }

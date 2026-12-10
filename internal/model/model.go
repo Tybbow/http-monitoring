@@ -260,6 +260,31 @@ type Bucket struct {
 	AvgSize     *float64  `json:"avg_size_bytes"`
 }
 
+// CountBucket : une tranche réduite à ses comptes. C'est tout ce qu'il faut aux barres d'historique, et la réponse est
+// bien plus légère que celle des tranches complètes.
+type CountBucket struct {
+	T          time.Time `json:"t"`
+	Checks     int       `json:"checks"`
+	Successes  int       `json:"successes"`
+	Violations int       `json:"violations"`
+}
+
+// CountSeries : série de tranches réduites à leurs comptes.
+type CountSeries struct {
+	ID          ID            `json:"id"`
+	StepSeconds int           `json:"step_seconds"`
+	Buckets     []CountBucket `json:"buckets"`
+}
+
+// Counts réduit la série à ses comptes.
+func (s Series) Counts() CountSeries {
+	out := CountSeries{ID: s.ID, StepSeconds: s.StepSeconds, Buckets: make([]CountBucket, len(s.Buckets))}
+	for i, b := range s.Buckets {
+		out.Buckets[i] = CountBucket{T: b.T, Checks: b.Checks, Successes: b.Successes, Violations: b.Violations}
+	}
+	return out
+}
+
 // Series : série temporelle d'un monitor ou d'un domaine.
 type Series struct {
 	ID          ID       `json:"id"` // monitor_id ou domain_id selon l'endpoint

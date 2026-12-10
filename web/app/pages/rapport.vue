@@ -71,9 +71,9 @@ const RESUME_JSON = `{
   },
   "dossier": "/srv/rapports/donnees"
 }`
-const MESURES_CSV = `periode,domaine_id,url_id,heure_utc,succes,code,erreur,dns_ms,connexion_ms,tls_ms,ttfb_ms,download_ms,total_ms,taille_octets,ip,serveur_dns
-hier,FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:03:29Z,false,503,"statut 503, erreur ""serveur""",8,15,25,143.3,10,153.4,40000,203.0.113.7,1.1.1.1
-hier,FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:38:29Z,true,200,,8,15,25,121.6,10,179.6,40000,203.0.113.7,1.1.1.1`
+const MESURES_CSV = `domaine_id,url_id,heure_utc,succes,code,erreur,dns_ms,connexion_ms,tls_ms,ttfb_ms,download_ms,total_ms,taille_octets,ip,serveur_dns
+FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:03:29Z,false,503,"statut 503, erreur ""serveur""",8,15,25,143.3,10,153.4,40000,203.0.113.7,1.1.1.1
+FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:38:29Z,true,200,,8,15,25,121.6,10,179.6,40000,203.0.113.7,1.1.1.1`
 
 const CRON = `# Chaque nuit à 0 h 15 : hier, et le mois précédent la première fois
 15 0 * * *  python3 /srv/rapports/rapport_ntwrkperf.py`
@@ -214,7 +214,7 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
         <section id="scripts">
           <h2>Les deux scripts</h2>
           <p>
-            Les deux font la même chose et écrivent les mêmes fichiers. Il y a donc trois fichiers à mettre dans un même
+            Les deux font la même chose et écrivent les mêmes fichiers. Il y a donc deux fichiers à mettre dans un même
             dossier : le script de votre choix et <code>config.ini</code>. La fonction <code>main</code> appelle
             <code>Get-Domains</code> (les domaines), puis <code>Get-URLs</code> (leurs URL), puis <code>Get-Monitors</code> (la
             disponibilité et les mesures de chaque URL, pour hier puis pour le mois précédent).
@@ -236,6 +236,12 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
               Derrière un proxy d'entreprise, renseignez <code>proxy</code> (adresse complète), puis <code>proxyUser</code> et
               <code>proxyPassword</code> si le proxy demande un identifiant. Proxy vide : connexion directe.
             </li>
+            <li>
+              <code>domainIds</code> et <code>urlIds</code> limitent le rapport aux domaines et aux URL dont vous avez besoin,
+              par leurs identifiants séparés par des virgules. L'identifiant est dans l'adresse de la page
+              (<code>/domains/FAz5q3b9Sx</code>, <code>/monitors/1a9lrXRwQs</code>) et dans <code>urls.csv</code>. Un domaine
+              donne toutes ses URL, et les deux listes s'ajoutent. Vides : tout est relevé.
+            </li>
             <li><code>folder</code> est le dossier des CSV. Un chemin relatif part du dossier du script.</li>
           </ul>
 
@@ -254,14 +260,21 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
             précédent a la même forme :
           </p>
           <CodeBlock :code="RESUME_JSON" lang="json" />
+          <p>
+            Avec un filtre, le résumé contient aussi <code>filtre</code> : les identifiants demandés, et dans
+            <code>introuvables</code> ceux qui ne correspondent à aucun domaine ni à aucune URL (une faute de frappe, une URL
+            supprimée). Les identifiants distinguent majuscules et minuscules.
+          </p>
         </section>
 
         <!-- ------------------------------------------------------------------ -->
         <section id="fichiers">
           <h2>Les fichiers CSV</h2>
           <p>
-            Cinq fichiers sont écrits dans le dossier. La période et sa date (le jour, ou le mois) font partie du nom : en les
-            laissant s'accumuler, vous gardez l'historique.
+            Cinq fichiers sont écrits dans le dossier. La date (le jour, ou le mois) fait partie du nom : en les laissant
+            s'accumuler, vous gardez l'historique. Un jour entier (<code>2026-12-08</code>) est « hier », un mois
+            (<code>2026-11</code>) est « le mois précédent ». Les colonnes <code>debut</code> et <code>fin</code> de
+            <code>disponibilite</code> donnent la période exacte.
           </p>
           <div class="table-scroll">
             <table class="grid-table">
@@ -272,31 +285,31 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
                   <td>Une ligne par URL : domaine_id, domaine, url_id, nom, url, page_accueil.</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>disponibilite_hier_2026-12-08.csv</code></th>
+                  <th scope="row"><code>disponibilite_2026-12-08.csv</code></th>
                   <td>
                     Une ligne par URL : requetes, reussies, disponibilite_pct, les temps moyens par phase (dns_ms, connexion_ms,
                     tls_ms, ttfb_ms, download_ms), total_moyen_ms, total_p95_ms et total_max_ms.
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>disponibilite_mois_precedent_2026-11.csv</code></th>
+                  <th scope="row"><code>disponibilite_2026-11.csv</code></th>
                   <td>La même chose pour le mois précédent.</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>mesures_hier_2026-12-08.csv</code></th>
+                  <th scope="row"><code>mesures_2026-12-08.csv</code></th>
                   <td>
-                    Une ligne par requête : periode, domaine_id, url_id, heure_utc, succes, code, erreur, dns_ms, connexion_ms,
+                    Une ligne par requête : domaine_id, url_id, heure_utc, succes, code, erreur, dns_ms, connexion_ms,
                     tls_ms, ttfb_ms, download_ms, total_ms, taille_octets, ip, serveur_dns.
                   </td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>mesures_mois_precedent_2026-11.csv</code></th>
+                  <th scope="row"><code>mesures_2026-11.csv</code></th>
                   <td>La même chose pour le mois précédent.</td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p>Extrait de <code>mesures_hier_2026-12-08.csv</code>, avec une requête en échec :</p>
+          <p>Extrait de <code>mesures_2026-12-08.csv</code>, avec une requête en échec :</p>
           <CodeBlock :code="MESURES_CSV" lang="text" />
 
           <h3>À savoir</h3>

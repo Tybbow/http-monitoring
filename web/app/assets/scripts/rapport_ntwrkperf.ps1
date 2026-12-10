@@ -5,7 +5,7 @@ pour « hier » (yesterday) et pour « le mois précédent » (last_month).
 Le résumé s'affiche en JSON. Les données sont enregistrées en CSV, prêtes pour Power BI.
 Rien à installer : Windows PowerShell 5.1 et PowerShell 7 conviennent.
 
-Les réglages (adresse du site, clé d'API, fuseau horaire, dossier, proxy) sont dans config.ini,
+Les réglages (adresse du site, clé d'API, fuseau horaire, filtre, dossier, proxy) sont dans config.ini,
 à côté du script. Priorité : paramètre en ligne de commande > config.ini > valeur par défaut.
 
 Usage : .\rapport_ntwrkperf.ps1 [dossier]      (dossier des CSV, défaut : celui de config.ini)
@@ -49,6 +49,12 @@ $proxy = Reglage "network" "proxy"
 $proxyUser = Reglage "network" "proxyUser"
 $proxyPassword = Reglage "network" "proxyPassword"
 $delai = [int](Reglage "network" "timeout" "600")
+# Les identifiants d'une clé de [filter], séparés par des virgules ou des espaces, sans doublon.
+# Les identifiants distinguent majuscules et minuscules : d'où -ccontains et -cnotcontains plus bas.
+function Liste($cle) { (Reglage "filter" $cle) -split "[,\s]+" | Where-Object { $_ } | Select-Object -Unique }
+$domainesChoisis = @(Liste "domainIds")
+$urlsChoisies = @(Liste "urlIds")
+$filtre = ($domainesChoisis.Count + $urlsChoisies.Count) -gt 0
 # Le paramètre de la ligne de commande l'emporte. Un chemin de config.ini part du dossier du script.
 if (-not $PSBoundParameters.ContainsKey("Dossier")) {
     $Dossier = Reglage "output" "folder" "rapport"
@@ -66,8 +72,8 @@ if ($proxy) {
 elseif ($PSVersionTable.PSVersion.Major -ge 6) { $reseau.NoProxy = $true }
 else { [System.Net.WebRequest]::DefaultWebProxy = $null }
 
-# Nom de la période dans l'API, et dans les fichiers.
-$periodes = [ordered]@{ yesterday = "hier"; last_month = "mois_precedent" }
+# Les périodes de l'API : hier (yesterday) et le mois précédent (last_month).
+$periodes = @("yesterday", "last_month")
 # CSV en UTF-8 avec BOM : Excel et Power BI lisent bien les accents.
 $encodage = if ($PSVersionTable.PSVersion.Major -ge 6) { "utf8BOM" } else { "UTF8" }
 
@@ -85,14 +91,19 @@ function Appel($chemin, $params = @{}, $fichier = $null) {
 }
 
 function Get-Domains {
-    # Tous les domaines.
-    Appel "/api/domains" | ConvertFrom-Json
+    # Tous les domaines, ou ceux du filtre. Une URL choisie oblige à parcourir tous les domaines pour la trouver.
+    # Les parenthèses déroulent la liste : sans elles, Windows PowerShell 5.1 la rend en un seul objet,
+    # et les identifiants de tous les domaines se retrouvent collés dans une seule adresse.
+    $domaines = (Appel "/api/domains" | ConvertFrom-Json)
+    if ($urlsChoisies.Count -or -not $domainesChoisis.Count) { return $domaines }
+    $domaines | Where-Object { $domainesChoisis -ccontains $_.id }
 }
 
 function Get-URLs($domaines) {
-    # Les URL de chaque domaine.
+    # Les URL de chaque domaine. Avec un filtre : celles des domaines choisis, et les URL choisies.
     foreach ($d in $domaines) {
         foreach ($u in (Appel "/api/domains/$($d.id)" | ConvertFrom-Json).urls) {
+            if ($filtre -and $domainesChoisis -cnotcontains $d.id -and $urlsChoisies -cnotcontains $u.id) { continue }
             [pscustomobject][ordered]@{ domaine_id = $d.id; domaine = $d.name; url_id = $u.id
                                         nom = $u.name; url = $u.url; page_accueil = $u.is_home }
         }
@@ -101,8 +112,6 @@ function Get-URLs($domaines) {
 
 function Get-Monitors($urls, $periode) {
     # Pour une période : la disponibilité de chaque URL, puis ses mesures. Retourne le résumé.
-    $nom = $periodes[$periode]
-
     # La disponibilité de chaque URL.
     $dispo = @(); $domaines = [ordered]@{}; $debut = $null
     foreach ($u in $urls) {
@@ -112,7 +121,7 @@ function Get-Monitors($urls, $periode) {
         $until = [regex]::Match($texte, '"until":"([^"]+)"').Groups[1].Value
         if (-not $debut) { $debut = $since }
         $dispo += [pscustomobject][ordered]@{
-            periode = $nom; debut = $since; fin = $until
+            debut = $since; fin = $until
             domaine_id = $u.domaine_id; domaine = $u.domaine; url_id = $u.url_id; nom = $u.nom; url = $u.url
             page_accueil = $u.page_accueil; requetes = $st.checks; reussies = $st.successes
             disponibilite_pct = $st.uptime_pct; dns_ms = $st.avg_dns_ms; connexion_ms = $st.avg_connect_ms
@@ -133,11 +142,11 @@ function Get-Monitors($urls, $periode) {
 
     # Un mois n'est écrit qu'une fois : après le 9 du mois suivant, ses premières mesures détaillées ne sont plus
     # conservées, et refaire le fichier les ferait perdre. Supprimez le fichier du mois pour le refaire.
-    $fichier = Join-Path $Dossier "mesures_${nom}_$jour.csv"
+    $fichier = Join-Path $Dossier "mesures_$jour.csv"
     if ($periode -eq "last_month" -and (Test-Path $fichier)) {
         return [ordered]@{ debut = $debut; domaines = $domaines; note = "mois déjà écrit, fichiers non refaits" }
     }
-    $dispo | Export-Csv (Join-Path $Dossier "disponibilite_${nom}_$jour.csv") -NoTypeInformation -Encoding $encodage
+    $dispo | Export-Csv (Join-Path $Dossier "disponibilite_$jour.csv") -NoTypeInformation -Encoding $encodage
 
     # Les mesures de chaque URL : une ligne par requête, avec de quoi la relier aux autres fichiers.
     # Chaque ligne reçoit un préfixe sans être analysée, ce qui reste rapide sur des dizaines de milliers de lignes.
@@ -149,8 +158,8 @@ function Get-Monitors($urls, $periode) {
             Appel "/api/monitors/$($u.url_id)/export" @{ range = $periode; tz = $fuseau; format = "csv" } $tmp
             $lignes = [System.IO.File]::ReadAllLines($tmp, [System.Text.Encoding]::UTF8)
             Remove-Item $tmp
-            if ($premiere) { $sortie.WriteLine("periode,domaine_id,url_id," + $lignes[0]); $premiere = $false }
-            $prefixe = "$nom,$($u.domaine_id),$($u.url_id),"
+            if ($premiere) { $sortie.WriteLine("domaine_id,url_id," + $lignes[0]); $premiere = $false }
+            $prefixe = "$($u.domaine_id),$($u.url_id),"
             foreach ($ligne in $lignes | Select-Object -Skip 1) { $sortie.WriteLine($prefixe + $ligne) }
         }
     }
@@ -165,11 +174,17 @@ function Main {
 
     $domaines = @(Get-Domains)
     $urls = @(Get-URLs $domaines)
-    if (-not $urls) { throw "Aucune URL à lire." }
+    if (-not $urls) { throw ("Aucune URL à lire." + $(if ($filtre) { " Vérifiez les identifiants de [filter] dans config.ini." })) }
     $urls | Export-Csv (Join-Path $Dossier "urls.csv") -NoTypeInformation -Encoding $encodage
 
     $resume = [ordered]@{ acces = $(if ($cle) { "cle_api" } else { "visiteur" }); fuseau = $fuseau; periodes = [ordered]@{} }
-    foreach ($periode in $periodes.Keys) {
+    if ($filtre) {
+        # Les identifiants du filtre qui ne correspondent à aucun domaine ni à aucune URL.
+        $trouves = @($urls | ForEach-Object { $_.domaine_id; $_.url_id })
+        $resume.filtre = [ordered]@{ domaines = $domainesChoisis; urls = $urlsChoisies
+                                     introuvables = @($domainesChoisis + $urlsChoisies | Where-Object { $trouves -cnotcontains $_ }) }
+    }
+    foreach ($periode in $periodes) {
         $resume.periodes[$periode] = Get-Monitors $urls $periode
     }
     $resume.dossier = $Dossier

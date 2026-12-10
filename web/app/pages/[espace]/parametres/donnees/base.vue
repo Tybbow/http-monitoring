@@ -58,29 +58,9 @@ const since = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('f
           <div class="sp-row"><span class="sp-label">Incidents</span><span class="sp-value">{{ n(st.incidents.open) }} en cours <span class="muted">· {{ n(st.incidents.last_24h) }} sur 24 h</span></span></div>
         </div>
       </div>
-      <div v-if="tables?.length" class="sp-card">
-        <div class="sp-card-head">Tables</div>
-        <div class="sp-card-body">
-          <div v-for="t in tables" :key="t.name" class="sp-row">
-            <span class="sp-label"><code>{{ t.name }}</code></span>
-            <span class="sp-value">{{ fmtBytes(t.bytes) }}
-              <span class="sp-note">{{ n(t.rows) }} lignes<template v-if="t.partitions"> · {{ n(t.partitions) }} partitions (une par jour)</template></span></span>
-          </div>
-        </div>
-      </div>
       <p v-if="retError" class="sp-msg sp-bad" role="alert">{{ adminLabels.common.error }}</p>
       <LoadingSpinner v-else-if="!ret" />
       <template v-else>
-        <div class="sp-card">
-          <div class="sp-card-head">Ce que chaque niveau occupe</div>
-          <div class="sp-card-body">
-            <div v-for="t in tiers" :key="t.key" class="sp-row">
-              <span class="sp-label">{{ t.label }}</span>
-              <span class="sp-value">{{ n(ret.usage[t.key].rows) }} lignes · {{ fmtBytes(ret.usage[t.key].bytes) }}
-                <span class="sp-note">{{ t.grain }}. Depuis le {{ since(ret.usage[t.key].oldest) }}.</span></span>
-            </div>
-          </div>
-        </div>
         <form class="sp-card" @submit.prevent="send('PUT')">
           <div class="sp-card-head">Conservation</div>
           <div class="sp-card-body">
@@ -114,6 +94,26 @@ const since = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('f
           </div>
         </form>
       </template>
+      <div v-if="tables?.length" class="sp-card">
+        <div class="sp-card-head">Tables</div>
+        <div class="sp-card-body">
+          <div v-for="t in tables" :key="t.name" class="sp-row">
+            <span class="sp-label"><code>{{ t.name }}</code></span>
+            <span class="sp-value">{{ fmtBytes(t.bytes) }}
+              <span class="sp-note">{{ n(t.rows) }} lignes<template v-if="t.partitions"> · {{ n(t.partitions) }} partitions (une par jour)</template></span></span>
+          </div>
+        </div>
+      </div>
+      <div v-if="ret && !retError" class="sp-card">
+        <div class="sp-card-head">Ce que chaque niveau occupe</div>
+        <div class="sp-card-body">
+          <div v-for="t in tiers" :key="t.key" class="sp-row">
+            <span class="sp-label">{{ t.label }}</span>
+            <span class="sp-value">{{ n(ret.usage[t.key].rows) }} lignes · {{ fmtBytes(ret.usage[t.key].bytes) }}
+              <span class="sp-note">{{ t.grain }}. Depuis le {{ since(ret.usage[t.key].oldest) }}.</span></span>
+          </div>
+        </div>
+      </div>
     </template>
   </SettingsPanel>
 </template>

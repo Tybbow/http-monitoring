@@ -208,8 +208,10 @@ func minInterval(ms []model.Monitor) time.Duration {
 // seriesPerStep calcule une série par id, chacune avec le pas qui convient à sa propre fréquence de requêtes.
 // Un pas plus court que l'intervalle des checks laisserait des tranches sans aucune requête, que l'interface
 // lirait comme « sans données » alors que l'URL est simplement interrogée moins souvent.
+//
+// counts : seuls les comptes de chaque tranche sont calculés (voir db.SeriesCounts).
 func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []model.ID, interval map[model.ID]time.Duration,
-	from, to time.Time, points int) ([]model.Series, error) {
+	from, to time.Time, points int, counts bool) ([]model.Series, error) {
 	groups := map[time.Duration][]model.ID{}
 	floor := s.minStep(ctx, from)
 	for _, id := range ids {
@@ -218,7 +220,13 @@ func (s *Server) seriesPerStep(ctx context.Context, by db.GroupBy, ids []model.I
 	}
 	byID := map[model.ID]model.Series{}
 	for step, g := range groups {
-		list, err := s.store.Series(ctx, by, g, from, to, step)
+		var list []model.Series
+		var err error
+		if counts {
+			list, err = s.store.SeriesCounts(ctx, by, g, from, to, step)
+		} else {
+			list, err = s.store.Series(ctx, by, g, from, to, step)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -309,7 +317,7 @@ func (s *Server) domainSeries(w http.ResponseWriter, r *http.Request) {
 		ids[i] = m.ID
 		interval[m.ID] = m.Interval()
 	}
-	series, err := s.seriesPerStep(r.Context(), db.ByMonitor, ids, interval, from, to, points)
+	series, err := s.seriesPerStep(r.Context(), db.ByMonitor, ids, interval, from, to, points, false)
 	if err != nil {
 		dbErr(w, err)
 		return
@@ -343,9 +351,20 @@ func (s *Server) allDomainsSeries(w http.ResponseWriter, r *http.Request) {
 		ids[i] = x.ID
 		interval[x.ID] = minInterval(byDomain[x.ID])
 	}
-	series, err := s.seriesPerStep(r.Context(), db.ByDomain, ids, interval, from, to, points)
+	// fields=counts : seulement les comptes de chaque tranche (requêtes, réussies, au-delà d'un seuil), de quoi tracer les
+	// barres d'historique. La réponse est bien plus légère et se calcule sans trier les mesures.
+	counts := r.URL.Query().Get("fields") == "counts"
+	series, err := s.seriesPerStep(r.Context(), db.ByDomain, ids, interval, from, to, points, counts)
 	if err != nil {
 		dbErr(w, err)
+		return
+	}
+	if counts {
+		light := make([]model.CountSeries, len(series))
+		for i, x := range series {
+			light[i] = x.Counts()
+		}
+		writeJSON(w, http.StatusOK, light)
 		return
 	}
 	writeJSON(w, http.StatusOK, series)
