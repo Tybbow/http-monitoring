@@ -17,14 +17,27 @@ export function useChartColors() {
 }
 
 /**
- * Points d'une courbe. Un point isolé (sans voisin avant ni après, par exemple le premier poll d'une URL) reçoit un rond :
- * sans voisin il n'y a pas de trait à tracer, et la courbe resterait invisible.
+ * Points d'une courbe. Un point isolé (sans voisin avant ni après, par exemple le premier poll d'une URL) reste visible :
+ * sans voisin il n'y a pas de trait à tracer, et la courbe resterait invisible. Les autres sont transparents (voir hoverDot).
  */
-export function withDots(points: Array<[string, number | null]>, size = 7) {
-  return points.map(([t, v], i) => ({
-    value: [t, v],
-    symbolSize: v != null && points[i - 1]?.[1] == null && points[i + 1]?.[1] == null ? size : 0,
-  }))
+export function withDots(points: Array<[string, number | null]>) {
+  return points.map(([t, v], i) =>
+    v != null && points[i - 1]?.[1] == null && points[i + 1]?.[1] == null
+      ? { value: [t, v], itemStyle: { opacity: 1 } }
+      : { value: [t, v] })
+}
+
+/**
+ * Rond de survol : chaque point existe mais est transparent, et n'apparaît que sous la souris (le tooltip « axis » met en
+ * évidence le point le plus proche de chaque série). À étaler dans une série en ligne, avec la couleur de la série.
+ */
+export function hoverDot(c: Record<string, string>, color: string) {
+  const ring = { borderColor: c['--surface'], borderWidth: 2 }
+  return {
+    symbol: 'circle', symbolSize: 9,
+    itemStyle: { color, opacity: 0, ...ring },
+    emphasis: { scale: 1, itemStyle: { color, opacity: 1, ...ring } },
+  }
 }
 
 /** Base commune des options ECharts (axes, grille, police). */

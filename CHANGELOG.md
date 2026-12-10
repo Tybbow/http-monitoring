@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.7 (10 décembre 2026)
+
+- Graphiques : au survol, un point marque la mesure exacte sur chaque courbe (une par phase sur la latence par phase), avec la date et toutes les valeurs dans l'infobulle.
+
 ## 1.8.6 (9 décembre 2026)
 
 - Nouvel onglet **Rapport** : comment récupérer par l'API les domaines, les URL, la disponibilité et les mesures, pourquoi faire des rapports, et une marche à suivre pour Power BI (import des fichiers, relations, premières mesures DAX, pages proposées).

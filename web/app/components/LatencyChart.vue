@@ -78,18 +78,16 @@ const option = computed(() => {
   const series: any[] = []
   if (props.avg) {
     PHASES.forEach((p, i) => series.push({
-      name: p.label, type: 'line', stack: 'phases', symbol: 'circle', symbolSize: 0, connectNulls: false,
-      lineStyle: { width: 0 }, itemStyle: { color: col[`--phase-${p.key}`] },
+      name: p.label, type: 'line', stack: 'phases', connectNulls: false,
+      lineStyle: { width: 0 }, ...hoverDot(col, col[`--phase-${p.key}`]),
       areaStyle: { color: col[`--phase-${p.key}`], opacity: dim(p.label) ? 0.15 : 1 },
-      emphasis: { disabled: true },
       data: withDots(props.buckets.map(b => [b.t, b.checks ? p.bucket(b) : props.zeroEmpty ? 0 : null] as [string, number | null])),
       z: 2 + i,
     }))
   }
   const line = (name: string, color: string, width: number, type: any, value: (b: Bucket) => number | null, z: number) =>
     series.push({
-      name, type: 'line', symbol: 'circle', symbolSize: 0, connectNulls: false, emphasis: { disabled: true },
-      itemStyle: { color },
+      name, type: 'line', connectNulls: false, ...hoverDot(col, color),
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
       data: withDots(props.buckets.map(b => [b.t, props.zeroEmpty && !b.checks ? 0 : value(b)] as [string, number | null])), z,
     })
