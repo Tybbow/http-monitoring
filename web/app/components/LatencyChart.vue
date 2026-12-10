@@ -87,7 +87,7 @@ const option = computed(() => {
   }
   const line = (name: string, color: string, width: number, type: any, value: (b: Bucket) => number | null, z: number) =>
     series.push({
-      name, type: 'line', connectNulls: false, ...hoverDot(color),
+      name, type: 'line', connectNulls: false, ...hoverDot(color, props.buckets.length),
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
       data: withDots(props.buckets.map(b => [b.t, props.zeroEmpty && !b.checks ? 0 : value(b)] as [string, number | null])), z,
     })
@@ -103,7 +103,7 @@ const option = computed(() => {
 
   // Un seul point par mesure sur la pile des phases : en haut de la dernière phase affichée, donc au temps total.
   const top = series.findLast(s => s.stack === 'phases')
-  if (top) Object.assign(top, hoverDot(top.itemStyle.color, col['--ink-2']))
+  if (top) Object.assign(top, hoverDot(top.itemStyle.color, props.buckets.length, col['--ink-2']))
 
   // Le seuil est attaché à la première série existante.
   if (props.threshold && series.length) {

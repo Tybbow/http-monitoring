@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.9 (10 décembre 2026)
+
+- Graphiques : le point de survol ne ralentit plus les grandes séries. Au-delà de 2 000 points, il n'est créé que sous la souris, au lieu d'un point invisible par mesure. Sur 30 jours de données brutes à une requête toutes les 10 s (259 000 points), chaque mouvement de souris bloquait la page environ deux fois plus longtemps qu'avant la 1.8.7 : c'est revenu au niveau d'avant.
+- Page d'un domaine : l'infobulle du graphique affiche la date comme la page d'une URL (`07/12/2026 13:00:00`).
+- Présentation (mode public) : nouvelle section « Administration », avec la capture des paramètres et ce que règle chaque thème. L'image de partage (`og.png`) reprend le nouveau titre.
+- Documentation : le README est allégé et renvoie vers INSTALL.md (installation, réglages du `.env`, mise en ligne, mémoire de PostgreSQL) et vers un nouveau guide, ADMIN.md (paramètres, alertes, connecteurs, fiabilité, conservation des données, modes public et interne, clé d'API). La page Documentation du site décrit l'export par heure et par jour, la page Rapport, le bandeau du checker, le survol des graphiques et la limite des données brutes très denses, et liste les appels de l'API qui manquaient (conservation, pages gardées).
+
 ## 1.8.8 (10 décembre 2026)
 
 - Graphiques : le point de survol est plein, plus petit, et il n'y en a plus qu'un par mesure. Sur la latence par phase, il est gris et posé en haut de la pile, au temps total. Sur les courbes (minimum, maximum, p95, moyenne), il garde la couleur de sa courbe.

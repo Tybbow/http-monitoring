@@ -6,7 +6,7 @@
 
 Une installation prend cinq minutes. Il faut une machine Linux avec Docker et Docker Compose.
 
-Le [README](README.md) détaille chaque réglage. Ce guide ne garde que l'essentiel.
+Ce guide va de l'installation à la mise en ligne. Chaque variable du fichier `.env` est décrite dans [Réglages du fichier .env](#réglages-du-fichier-env), et l'espace d'administration dans [ADMIN.md](ADMIN.md).
 
 ### 1. Récupérer le code
 
@@ -118,7 +118,17 @@ WEB_HOST=127.0.0.1
 PUBLIC_URL=https://monitoring.exemple.com
 ```
 
-La section [Mettre en ligne](README.md#mettre-en-ligne) du README explique le rôle de chaque ligne.
+Les trois lignes `proxy_set_header` comptent. `X-Forwarded-Proto` rend le cookie de session `Secure`. `X-Forwarded-For` donne la vraie adresse du visiteur à la limite d'essais de mot de passe : seule sa dernière valeur compte, et seulement quand la connexion vient d'une adresse locale ou privée, donc un visiteur qui écrit lui-même cet en-tête ne change pas d'adresse. `Host` permet le contrôle de l'origine des écritures. `WEB_HOST=127.0.0.1` fait écouter l'interface sur la machine seulement. L'API et la base n'écoutent déjà que la machine.
+
+L'interface ne compresse pas elle-même ses réponses. Pour que nginx le fasse, ajoutez dans le bloc `server` :
+
+```nginx
+gzip on;
+gzip_vary on;
+gzip_types text/css application/javascript application/json application/xml image/svg+xml;
+```
+
+Avec Caddy à la place de nginx, `encode zstd gzip` et `reverse_proxy 127.0.0.1:3000` suffisent, et le certificat est obtenu tout seul.
 
 ### 6. Alertes par mail (facultatif)
 
@@ -132,6 +142,8 @@ SMTP_PASSWORD=mot-de-passe-de-la-boite
 ```
 
 Si vous passez par `.env`, relancez avec `docker compose up -d`, puis envoyez un mail de test depuis la même page de l'administration.
+
+L'abonnement aux alertes, les connecteurs (Slack, Teams, webhook…) et les autres réglages sont décrits dans [ADMIN.md](ADMIN.md).
 
 ### Mettre à jour
 
@@ -154,13 +166,54 @@ Gardez le fichier `.env` et une copie de la base :
 docker compose exec -T db pg_dump -U monitoring monitoring | gzip > sauvegarde-$(date +%F).sql.gz
 ```
 
+### Réglages du fichier .env
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `API_KEY` | *(obligatoire)* | Clé partagée entre l'interface et l'API, jamais envoyée au navigateur. Elle sert aussi aux scripts (en-tête `X-API-Key`). |
+| `ADMIN_PATH` | *(obligatoire)* | Adresse secrète de l'espace d'administration (`/<ADMIN_PATH>`) : 6 à 40 caractères, minuscules, chiffres, `-` et `_`. |
+| `ADMIN_PASSWORD` | *(obligatoire)* | Mot de passe de l'espace d'administration : 12 caractères au moins. |
+| `POSTGRES_PASSWORD` | *(obligatoire)* | Mot de passe de la base, fixé au premier démarrage. Une base créée avant la 1.8.3 avec l'ancien mot de passe par défaut : `POSTGRES_PASSWORD=monitoring`. |
+| `SECRETS_KEY` | *(vide)* | Chiffre les identifiants, les mots de passe et les jetons enregistrés dans l'administration : 16 caractères au moins (`openssl rand -base64 32`). Facultative tant que rien de tel n'est enregistré. À sauvegarder avec le `.env` : sans elle, ces valeurs sont illisibles. |
+| `WEB_PORT` | `3000` | Port de l'interface. |
+| `WEB_HOST` | `0.0.0.0` | Adresse d'écoute de l'interface. `127.0.0.1` derrière un serveur HTTPS placé sur la même machine. |
+| `API_PORT` | `8080` | Port de l'API. |
+| `API_HOST` | `127.0.0.1` | Adresse d'écoute de l'API : la machine seulement par défaut. |
+| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (le DNS de la machine, pour les noms internes) ou une adresse IP (`10.0.0.53`). Une liste séparée par des virgules ajoute jusqu'à deux serveurs de secours (`systeme,cloudflare`), qui ne servent que si le principal ne répond pas. Réglable aussi dans l'administration. |
+| `DB_MEMORY` | `1g` | Mémoire de PostgreSQL : ses réglages s'adaptent tout seuls (voir ci-dessous). |
+| `CORS_ORIGIN` | `*` | Origine autorisée à appeler l'API directement. |
+| `SMTP_HOST` | *(vide)* | Serveur d'envoi des alertes par mail (OVH : `ssl0.ovh.net`). Vide : aucun mail. Les réglages `SMTP_*`, `PUBLIC_URL` et `MAIL_TZ` servent tant que rien n'est enregistré dans l'administration. |
+| `SMTP_PORT` | `465` | `465` (SSL dès la connexion) ou `587` (STARTTLS). |
+| `SMTP_USER`, `SMTP_PASSWORD` | *(vides)* | Identifiants de la boîte d'envoi. |
+| `SMTP_FROM` | `SMTP_USER` | Expéditeur, par exemple `ntwrkperf <notification@exemple.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Adresse du site : liens des mails, balises de référencement, `sitemap.xml`. |
+| `MAIL_TZ` | `Europe/Paris` | Fuseau horaire des heures écrites dans les mails. |
+
+Après un changement du `.env`, relancez avec `docker compose up -d`.
+
+### Mémoire de PostgreSQL
+
+PostgreSQL ne tient pas compte de la mémoire accordée à son conteneur : sans réglage, il garde ses valeurs par défaut (128 Mo de cache), même sur une grosse machine. Le script [`db/tune.sh`](db/tune.sh) lit la mémoire du conteneur au démarrage et en déduit les réglages. Pour la changer, modifiez `DB_MEMORY` dans `.env` (`512m`, `1g`, `2g`, `4g`…), puis relancez la base avec `docker compose up -d db`.
+
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `shared_buffers` | 25 % de la mémoire | Cache propre à PostgreSQL. |
+| `effective_cache_size` | 70 % de la mémoire | Estimation du cache total (système compris), utilisée pour choisir les plans de requête. |
+| `work_mem` | 40 % de la mémoire ÷ 40 connexions (4 à 64 Mo) | Mémoire par tri ou agrégat : les calculs de p95 et des séries trient beaucoup de lignes. |
+| `maintenance_work_mem` | 1/16 de la mémoire (32 à 512 Mo) | Nettoyage (`VACUUM`) et création d'index. |
+| `max_connections` | 40 | API et checker, avec de la marge. |
+| `random_page_cost`, `effective_io_concurrency` | 1.1, 200 | Adaptés à un disque SSD. |
+| `wal_compression` | `on` | Journal de transactions plus compact. |
+
+Les valeurs retenues s'affichent avec `docker compose logs db | grep tune.sh` (une ligne de la forme `tune.sh : 1024 Mo -> shared_buffers=256MB …`). Augmentez la mémoire si les pages sur 7 ou 30 jours deviennent lentes avec beaucoup d'URL.
+
 ---
 
 ## English
 
 Installing takes five minutes. You need a Linux machine with Docker and Docker Compose.
 
-The [README](README.en.md) describes every setting. This guide keeps only the essentials.
+This guide goes from installation to going online. Every variable of the `.env` file is described in [.env settings](#env-settings), and the administration area in [ADMIN.md](ADMIN.md#english).
 
 ### 1. Get the code
 
@@ -272,7 +325,17 @@ WEB_HOST=127.0.0.1
 PUBLIC_URL=https://monitoring.example.com
 ```
 
-The [Going online](README.en.md#going-online) section of the README explains each line.
+The three `proxy_set_header` lines matter. `X-Forwarded-Proto` makes the session cookie `Secure`. `X-Forwarded-For` gives the visitor's real address to the password attempt limit: only its last value counts, and only when the connection comes from a local or private address, so a visitor who writes this header themselves does not change address. `Host` allows the origin check on writes. `WEB_HOST=127.0.0.1` makes the interface listen on the machine only. The API and the database already listen on the machine only.
+
+The interface does not compress its own responses. To let nginx do it, add to the `server` block:
+
+```nginx
+gzip on;
+gzip_vary on;
+gzip_types text/css application/javascript application/json application/xml image/svg+xml;
+```
+
+With Caddy instead of nginx, `encode zstd gzip` and `reverse_proxy 127.0.0.1:3000` are enough, and the certificate is obtained automatically.
 
 ### 6. Email alerts (optional)
 
@@ -286,6 +349,8 @@ SMTP_PASSWORD=mailbox-password
 ```
 
 If you use `.env`, restart with `docker compose up -d`, then send a test email from the same administration page (Settings > Notifications > Sending emails).
+
+Alert subscriptions, connectors (Slack, Teams, webhook…) and the other settings are described in [ADMIN.md](ADMIN.md#english).
 
 ### Updating
 
@@ -307,3 +372,44 @@ Keep the `.env` file and a copy of the database:
 ```sh
 docker compose exec -T db pg_dump -U monitoring monitoring | gzip > backup-$(date +%F).sql.gz
 ```
+
+### .env settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `API_KEY` | *(required)* | Key shared between the interface and the API, never sent to the browser. Scripts also use it (`X-API-Key` header). |
+| `ADMIN_PATH` | *(required)* | Secret address of the administration area (`/<ADMIN_PATH>`): 6 to 40 characters, lowercase letters, digits, `-` and `_`. |
+| `ADMIN_PASSWORD` | *(required)* | Administration password: at least 12 characters. |
+| `POSTGRES_PASSWORD` | *(required)* | Database password, set on the database's first start. A database created before 1.8.3 with the old default password: `POSTGRES_PASSWORD=monitoring`. |
+| `SECRETS_KEY` | *(empty)* | Encrypts the credentials, passwords and tokens saved in the administration area: at least 16 characters (`openssl rand -base64 32`). Optional until such a value is saved. Back it up with the `.env`: without it, those values are unreadable. |
+| `WEB_PORT` | `3000` | Interface port. |
+| `WEB_HOST` | `0.0.0.0` | Interface listen address. `127.0.0.1` behind an HTTPS server on the same machine. |
+| `API_PORT` | `8080` | API port. |
+| `API_HOST` | `127.0.0.1` | API listen address: this machine only by default. |
+| `DNS_SERVER` | `cloudflare` | `cloudflare`, `google`, `systeme` (the host's resolver, for internal names) or an IP address (`10.0.0.53`). A comma-separated list adds up to two fallback servers (`systeme,cloudflare`), only used when the primary does not answer. Also adjustable in the administration area. |
+| `DB_MEMORY` | `1g` | PostgreSQL memory: its settings adapt automatically (see below). |
+| `CORS_ORIGIN` | `*` | Origin allowed to call the API directly. |
+| `SMTP_HOST` | *(empty)* | Mail server for email alerts (OVH: `ssl0.ovh.net`). Empty: no email is sent. The `SMTP_*`, `PUBLIC_URL` and `MAIL_TZ` settings apply as long as nothing is saved in the administration area. |
+| `SMTP_PORT` | `465` | `465` (TLS from the start) or `587` (STARTTLS). |
+| `SMTP_USER`, `SMTP_PASSWORD` | *(empty)* | Credentials of the sending mailbox. |
+| `SMTP_FROM` | `SMTP_USER` | Sender, for example `ntwrkperf <notification@example.com>`. |
+| `PUBLIC_URL` | `http://localhost:3000` | Site address: links in emails, search-engine tags, `sitemap.xml`. |
+| `MAIL_TZ` | `Europe/Paris` | Time zone of the times written in emails. |
+
+After changing `.env`, restart with `docker compose up -d`.
+
+### PostgreSQL memory
+
+PostgreSQL ignores the memory given to its container: left alone, it keeps its defaults (128 MB of cache), even on a large machine. The [`db/tune.sh`](db/tune.sh) script reads the container's memory at startup and derives the settings from it. To change it, set `DB_MEMORY` in `.env` (`512m`, `1g`, `2g`, `4g`…), then restart the database with `docker compose up -d db`.
+
+| Parameter | Value | Purpose |
+|---|---|---|
+| `shared_buffers` | 25 % of memory | PostgreSQL's own cache. |
+| `effective_cache_size` | 70 % of memory | Estimate of total cache (OS included), used to choose query plans. |
+| `work_mem` | 40 % of memory ÷ 40 connections (4 to 64 MB) | Memory per sort or aggregate: p95 and series computations sort many rows. |
+| `maintenance_work_mem` | 1/16 of memory (32 to 512 MB) | Cleanup (`VACUUM`) and index creation. |
+| `max_connections` | 40 | API and checker, with headroom. |
+| `random_page_cost`, `effective_io_concurrency` | 1.1, 200 | Suited to SSD storage. |
+| `wal_compression` | `on` | More compact transaction log. |
+
+The values in use show with `docker compose logs db | grep tune.sh` (a line like `tune.sh : 1024 Mo -> shared_buffers=256MB …`). Increase the memory if the 7- or 30-day pages get slow with many URLs.

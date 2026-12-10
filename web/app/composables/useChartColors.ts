@@ -28,13 +28,21 @@ export function withDots(points: Array<[string, number | null]>) {
 }
 
 /**
- * Rond de survol : chaque point existe mais est transparent, et n'apparaît que sous la souris (le tooltip « axis » met en
- * évidence le point le plus proche de chaque série). Petit rond plein, sans contour. À étaler dans une série en ligne.
+ * Au-delà de ce nombre de points, les ronds ne sont plus créés d'avance : sur un axe de temps, ECharts en dessine un par
+ * point, même transparent, et 250 000 ronds bloquent la page plusieurs secondes à chaque mouvement de souris. ECharts
+ * n'en crée alors qu'un, sous la souris. Les points isolés ne se voient plus, mais à cette densité ils font moins d'un pixel.
  */
-export function hoverDot(color: string, dotColor = color, size = 6) {
+export const DOT_LIMIT = 2000
+
+/**
+ * Rond de survol : n'apparaît que sous la souris (le tooltip « axis » met en évidence le point le plus proche de chaque
+ * série). Petit rond plein, sans contour. À étaler dans une série en ligne. « points » : nombre de points de la série.
+ */
+export function hoverDot(color: string, points: number, dotColor = color, size = 6) {
+  const all = points <= DOT_LIMIT // sinon, aucun rond au repos : celui créé sous la souris peut rester opaque
   return {
-    symbol: 'circle', symbolSize: size,
-    itemStyle: { color, opacity: 0, borderWidth: 0 }, // « color » : celle de la pastille de l'infobulle
+    symbol: 'circle', symbolSize: size, showSymbol: all,
+    itemStyle: { color, opacity: all ? 0 : 1, borderWidth: 0 }, // « color » : celle de la pastille de l'infobulle
     emphasis: { scale: 1, itemStyle: { color: dotColor, opacity: 1, borderWidth: 0 } },
   }
 }

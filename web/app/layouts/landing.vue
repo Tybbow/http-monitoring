@@ -7,6 +7,7 @@ const LINKS = [
   { href: '#pannes', label: 'Pannes' },
   { href: '#vues', label: 'Vues' },
   { href: '#alertes', label: 'Alertes' },
+  { href: '#admin', label: 'Administration' },
   { href: '#interne', label: 'En interne' },
   { href: '#faq', label: 'Questions' },
 ]

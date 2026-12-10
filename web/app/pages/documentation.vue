@@ -56,7 +56,7 @@ const RANGES_DOC = [
 ]
 
 const READS = [
-  { path: '/api/overview', params: '', role: 'Vue d\'ensemble : nombre de domaines et d\'URL, état global, incidents ouverts, disponibilité 24 h.' },
+  { path: '/api/overview', params: '', role: 'Vue d\'ensemble : nombre de domaines et d\'URL, état global, incidents ouverts, disponibilité 24 h, et checker (vide quand tout va bien, stopped quand le checker ne donne plus de battement depuis 3 minutes, network quand son réseau est interrompu).' },
   { path: '/api/domains', params: '', role: 'Tous les domaines avec état, compteurs (en ligne, lent, en panne…), disponibilité et p95 sur 24 h, tls_expiry (le certificat le plus proche de sa fin) et domain_expiry (la fin du nom de domaine, lue dans l\'annuaire RDAP, null si inconnue).' },
   { path: '/api/domains/{id}', params: '', role: 'Un domaine et la liste de ses URL (champ urls).' },
   { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon). Renvoie 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
@@ -78,6 +78,9 @@ const READS = [
   { path: '/api/admin/system', params: '', role: 'Clé d\'API requise. Version installée, version de Go, présence de SECRETS_KEY et de la configuration mail (jamais les valeurs), et checker : le dernier battement du checker (at, started, network_down_since), null s\'il n\'a jamais démarré.' },
   { path: '/api/admin/tables', params: '', role: 'Clé d\'API requise. La taille de chaque table de la base (name, rows, bytes, partitions), de la plus grosse à la plus petite. Les mesures brutes (checks) comptent pour une seule table, avec le nombre de ses partitions journalières.' },
   { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP, ou une liste séparée par des virgules avec jusqu\'à deux secours), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
+  { path: '/api/settings/alerts', params: '', role: 'Clé d\'API requise. Réglages d\'alerte communs : cert_alerts, cert_warn_days (orange), cert_crit_days (rouge), baseline_factor (sensibilité des lenteurs), baseline_floor_ms (écart minimal), domain_alerts, domain_warn_days, domain_crit_days (nom de domaine), network_guard et network_targets (garde-fou du réseau du checker), system_email (adresses prévenues quand le checker s\'arrête), stored. Les seuils de certificat sont aussi dans GET /api/site.' },
+  { path: '/api/settings/retention', params: '', role: 'Clé d\'API requise. Conservation des mesures, en jours : raw_days (mesures brutes, 40 par défaut), hourly_days (résumés par heure, 183), daily_days (résumés par jour, 0 : sans limite), les valeurs d\'origine (defaults), stored, et usage : lignes, octets et plus ancienne date de chaque niveau (raw, hourly, daily).' },
+  { path: '/api/settings/traces', params: '', role: 'Clé d\'API requise. Durée de conservation des pages gardées des requêtes réussies (keep_hours, de 1 à 720), sa valeur d\'origine, la place prise (bytes) et leur nombre (count).' },
   { path: '/api/settings/defaults', params: '', role: 'Clé d\'API requise. Les valeurs par défaut de l\'ajout d\'une URL (fréquence, délai, redirections, en-têtes de navigateur, alertes). Le champ stored est faux tant que rien n\'est enregistré.' },
   { path: '/api/admin/stats', params: '', role: 'Clé d\'API requise. Les chiffres du tableau de bord de l\'administration : domaines, URL, requêtes, incidents, abonnés, taille de la base.' },
   { path: '/api/subscription', params: 'token', role: 'Un abonné retrouvé par le jeton des liens de ses mails (page /abonnement).' },
@@ -102,11 +105,12 @@ const WRITES = [
   { call: 'DELETE /api/subscribers/{id}', role: 'Clé d\'API requise. Retire un abonné.' },
   { call: 'PUT /api/settings/mail', role: 'Clé d\'API requise. Enregistre les réglages d\'envoi, qui l\'emportent sur le .env et s\'appliquent sans redémarrage. Corps JSON : host, port, user, password, from, public_url, timezone. Un password vide garde l\'ancien ; il est chiffré avec SECRETS_KEY. DELETE /api/settings/mail revient au .env.' },
   { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to, et config (mêmes champs que PUT) pour essayer des réglages sans les enregistrer. Un toutes les 20 secondes au plus ; en cas d\'échec, la raison donnée par le serveur.' },
-  { path: '/api/settings/alerts', params: '', role: 'Clé d\'API requise. Réglages d\'alerte communs : cert_alerts, cert_warn_days (orange), cert_crit_days (rouge), baseline_factor (sensibilité des lenteurs), baseline_floor_ms (écart minimal), domain_alerts, domain_warn_days, domain_crit_days (nom de domaine), network_guard et network_targets (garde-fou du réseau du checker), system_email (adresses prévenues quand le checker s\'arrête), stored. Les seuils de certificat sont aussi dans GET /api/site.' },
   { call: 'PUT /api/settings/alerts', role: 'Clé d\'API requise. Enregistre ces réglages (un champ absent reprend sa valeur d\'origine). DELETE revient aux valeurs d\'origine.' },
   { call: 'POST /api/monitors/alerts', role: 'Clé d\'API requise. Règle les alertes de plusieurs URL à la fois. Corps JSON : ids, et alert_enabled (pannes) et/ou alert_slow (lenteurs). Réponse : updated, le nombre d\'URL modifiées.' },
   { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP, vide pour revenir à DNS_SERVER du .env).' },
   { call: 'PUT /api/settings/defaults', role: 'Clé d\'API requise. Enregistre les valeurs par défaut de l\'ajout d\'une URL (mêmes champs que la lecture). Un champ absent d\'un POST /api/monitors prend cette valeur. DELETE /api/settings/defaults revient aux valeurs d\'origine.' },
+  { call: 'PUT /api/settings/retention', role: 'Clé d\'API requise. Règle la conservation des mesures. Corps JSON : raw_days (2 au minimum), hourly_days, daily_days. Un champ absent reprend sa valeur d\'origine. Les durées incohérentes sont refusées (400), par exemple des heures gardées moins longtemps que le brut. DELETE revient aux valeurs d\'origine.' },
+  { call: 'PUT /api/settings/traces', role: 'Clé d\'API requise. Durée de conservation des pages gardées des requêtes réussies. Corps JSON : keep_hours (de 1 à 720).' },
   { call: 'PUT /api/settings/site', role: 'Clé d\'API requise. Choisit la page d\'accueil du site. Corps JSON : presentation (true : présentation en mode public, false : liste des domaines en mode interne).' },
 ]
 const FIELDS = [
@@ -229,11 +233,17 @@ const PARAMS = [
             <dt>URL</dt>
             <dd>
               Indicateurs, latence par phase, dernière requête, configuration (avec le compte à rebours du prochain
-              poll), erreurs, taille de la réponse et journal des requêtes, avec export CSV. Si le prochain poll tarde
+              poll), erreurs, taille de la réponse et journal des requêtes, avec export CSV (voir Gérer les URL, Exporter). Si le prochain poll tarde
               au-delà du délai maximum, la page le signale : le checker est peut-être arrêté.
             </dd>
             <dt>Incidents</dt>
             <dd>Pannes et lenteurs, filtrables par état, par domaine et par période.</dd>
+            <dt>Rapport</dt>
+            <dd>
+              Deux scripts, en Python et en PowerShell, qui relèvent par l'API la disponibilité et les mesures de tous les
+              domaines et de toutes les URL (hier et le mois précédent), en CSV pour Power BI ou un tableur, avec la marche
+              à suivre pour en faire un rapport. Voir la page <NuxtLink to="/rapport">Rapport</NuxtLink>.
+            </dd>
             <dt>Administration</dt>
             <dd>
               Un espace à part, protégé par un mot de passe et une adresse secrète : tableau de bord, gestion des URL,
@@ -251,6 +261,11 @@ const PARAMS = [
           <p>
             Les données se rafraîchissent toutes les 30 secondes. Cliquer sur « Mis à jour il y a… » suspend
             l'actualisation. Cliquer de nouveau la relance.
+          </p>
+          <p>
+            Un bandeau en haut des pages prévient quand les chiffres ne sont plus à jour : en rouge quand le checker ne
+            donne plus de nouvelles depuis 3 minutes (les mesures sont interrompues), en ambre quand son réseau est
+            interrompu. Il disparaît de lui-même au retour à la normale.
           </p>
 
           <h3>Liens directs</h3>
@@ -453,10 +468,13 @@ const PARAMS = [
             </dd>
             <dt>Données brutes</dt>
             <dd>
-              Sur toutes les périodes, de 1 h à 30 j : une requête, un point, sans regroupement ni moyenne. Les longues périodes chargent plus de points : à une requête par minute, 30 j en comptent environ 43 000. Minimum, Moyenne et Maximum
-              sont alors désactivés. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour voir où elle a bloqué, comme en
-              mode moyenné. Le graphique couvre
-              toute la période choisie, comme en mode moyenné. Le choix est gardé dans l'adresse (<code>?data=raw</code>).
+              Sur toutes les périodes, de 1 h à 30 j : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne
+              et Maximum sont alors désactivés. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour
+              voir où elle a bloqué, comme en mode moyenné. Le graphique couvre toute la période choisie, et le choix est
+              gardé dans l'adresse (<code>?data=raw</code>). Les longues périodes chargent plus de points : à une requête par
+              minute, 30 j en comptent environ 43 000 et s'affichent en une quinzaine de secondes. À une requête toutes les
+              10 secondes, 30 j en comptent 259 000 : le chargement prend une vingtaine de secondes et le graphique réagit
+              avec plusieurs secondes de retard. Le mode moyenné, lui, reste fluide.
             </dd>
             <dt>Zoom vertical</dt>
             <dd>
@@ -464,10 +482,16 @@ const PARAMS = [
               Un timeout isolé de 10 s n'écrase plus les requêtes normales : il sort du cadre, et l'infobulle garde sa
               valeur exacte. Pour tout afficher, remonter la glissière ou double-cliquer dessus.
             </dd>
+            <dt>Survol</dt>
+            <dd>
+              Une ligne verticale suit la souris et un point marque la mesure : en haut de la pile des phases (le temps
+              total), et sur chaque courbe affichée. L'infobulle donne la date et toutes les valeurs de ce moment.
+            </dd>
             <dt>Légende</dt>
             <dd>
               Survoler un élément le met en avant. Cliquer n'affiche plus que lui. Cliquer sur d'autres les
-              ajoute, cliquer de nouveau les retire. Le comportement est le même sur la page d'un domaine.
+              ajoute, cliquer de nouveau les retire. Le comportement est le même sur la page d'un domaine. Le bouton
+              « ? » à droite de la légende ouvre l'aide du graphique : les cinq phases et ce que chaque courbe représente.
             </dd>
             <dt>Ligne orange</dt><dd>Seuil du temps total, s'il est défini.</dd>
           </dl>
@@ -528,6 +552,13 @@ const PARAMS = [
             Pour chaque URL en panne, le mail donne l'heure du début, la cause, l'étape où la requête s'est arrêtée
             (« bloqué à l'étape TLS »), la durée de chaque phase atteinte et le lien vers la page de l'URL. Le mail de
             retour donne la durée de la panne.
+          </p>
+          <p>
+            Les noms de domaine suivent la même règle que les certificats : une alerte au seuil orange et une au seuil
+            rouge (30 et 7 jours par défaut), d'après la date de fin publiée par le registre (RDAP). Les mêmes alertes
+            partent aussi vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy), réglés dans
+            Paramètres > Notifications > Connecteurs. Enfin, les adresses « Alertes du système » sont prévenues quand le
+            checker s'arrête ou que son réseau est interrompu plus de 2 minutes, puis à leur retour.
           </p>
           <p>
             Quand au moins 5 domaines, et au moins la moitié des domaines suivis, tombent en même temps, le mail
@@ -617,8 +648,11 @@ MAIL_TZ=Europe/Paris                                # fuseau des heures écrites
             </dd>
             <dt>Exporter</dt>
             <dd>
-              Journal des requêtes de la dernière heure, des 6 ou des 24 dernières heures, en CSV : heure (UTC),
-              réussite, code, erreur, temps de chaque phase et total en ms, taille en octets, IP et serveur DNS.
+              Depuis la page de l'URL, en CSV. La dernière heure, les 6 ou les 24 dernières heures donnent chaque requête :
+              heure (UTC), réussite, code, erreur, temps de chaque phase et total en ms, taille en octets, IP et serveur DNS.
+              Les 7 et 30 derniers jours donnent un résumé par heure, le mois précédent et les 12 derniers mois un résumé
+              par jour (requêtes, réussies, moyennes par phase, p95, minimum, maximum) : ces résumés sont gardés bien
+              après les mesures brutes.
             </dd>
           </dl>
         </section>
@@ -706,7 +740,9 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             (<code>WEB_HOST=127.0.0.1</code> dans <code>.env</code>). L'API écoute déjà sur la machine seulement
             (<code>API_HOST</code>). Le cookie de session est alors marqué <code>Secure</code>, et réservé à
             l'espace d'administration. Les en-têtes de sécurité (<code>X-Frame-Options</code>,
-            <code>X-Content-Type-Options</code>, <code>Referrer-Policy</code>) sont envoyés par l'interface.
+            <code>X-Content-Type-Options</code>, <code>Referrer-Policy</code>) sont envoyés par l'interface. Le guide
+            <a href="https://github.com/Tybbow/ntwrkperf/blob/main/INSTALL.md" target="_blank" rel="noopener">INSTALL.md</a>
+            donne la configuration nginx complète, avec le certificat.
           </p>
         </section>
 
@@ -750,7 +786,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             </table>
           </div>
           <p class="after">
-            « Hier » et « semaine » se calculent dans un fuseau horaire : ajoute <code>tz=Europe/Paris</code>
+            « Hier » et « semaine » se calculent dans un fuseau horaire : ajoutez <code>tz=Europe/Paris</code>
             (nom IANA, UTC par défaut). Sans cela, « hier » va de minuit à minuit UTC, soit 1 h ou 2 h de
             décalage avec l'heure française. Les bornes sont <code>from</code> incluse et <code>to</code> exclue.
           </p>
@@ -781,7 +817,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
           <p class="after">
             <code>/checks</code> est paginé : <code>limit</code> vaut 100 par défaut, 1000 au maximum, et
             <code>before</code> (date de la dernière requête reçue) donne la page suivante. Pour récupérer toute une
-            période sans paginer, utilise <code>/export</code>, qui parcourt la base à ta place. <code>points</code> fixe
+            période sans paginer, utilisez <code>/export</code>, qui parcourt la base à votre place. <code>points</code> fixe
             le nombre approximatif de tranches d'une série (120 par défaut, 500 au maximum).
           </p>
 
@@ -813,7 +849,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
 
           <h3>Scripts d'exemple</h3>
           <p>
-            Trois scripts courts, dans le langage de ton choix. Pour changer de période, modifie la variable
+            Trois scripts courts, dans le langage de votre choix. Pour changer de période, modifiez la variable
             <code>PERIODE</code> du script d'export. Ils n'utilisent que des outils déjà présents :
             curl avec jq, Python sans module à installer, PowerShell avec <code>Invoke-RestMethod</code>.
           </p>

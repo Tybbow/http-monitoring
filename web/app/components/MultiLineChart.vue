@@ -29,7 +29,13 @@ const option = computed(() => {
     ...base,
     tooltip: {
       ...base.tooltip,
-      valueFormatter: (v: number | null) => (v == null ? '—' : props.format(v)),
+      // Même date que sur la page d'une URL (jj/mm/aaaa hh:mm:ss), et non celle d'ECharts (aaaa-mm-jj).
+      formatter: (items: any[]) => {
+        if (!items.length) return ''
+        const rows = items.filter(i => i.value?.[1] != null).map(i =>
+          `${i.marker} ${i.seriesName} <span style="float:right;margin-left:16px">${i.seriesType === 'bar' ? i.value[1] : props.format(i.value[1])}</span>`)
+        return [`<strong>${fmtDateTime(items[0].value[0])}</strong>`, ...rows].join('<br>')
+      },
     },
     yAxis: [
       { ...base.yAxis, axisLabel: { color: col['--ink-2'], formatter: props.format } },
@@ -42,9 +48,8 @@ const option = computed(() => {
     ].map(b => ({
       name: b.name, type: 'bar', stack: 'problemes', yAxisIndex: 1, z: 1, barMaxWidth: 14, data: b.data,
       itemStyle: { color: b.color, opacity: 0.85 }, emphasis: { disabled: true },
-      tooltip: { valueFormatter: (v: number) => `${v}` },
     })) : []), ...props.lines.flatMap((l, i) => picked.value.length && !picked.value.includes(i) ? [] : [{
-      name: l.name, type: 'line', connectNulls: false, ...hoverDot(PALETTE[i % PALETTE.length]),
+      name: l.name, type: 'line', connectNulls: false, ...hoverDot(PALETTE[i % PALETTE.length], l.points.length),
       lineStyle: { color: PALETTE[i % PALETTE.length], width: hl.value === i ? 3.75 : 1.75, opacity: hl.value != null && hl.value !== i ? 0.15 : 1 },
       data: withDots(l.points), z: 3,
     }])],

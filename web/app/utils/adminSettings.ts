@@ -128,7 +128,7 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'PUBLIC_URL', text: 'Adresse publique du site (https://monitoring.exemple.com). Elle sert aux balises de partage, à l\'adresse canonique, au sitemap et aux liens des mails.' },
     { term: 'Où la changer', text: 'Dans le fichier .env, puis docker compose up -d web (et api checker pour les mails).' },
     { term: 'robots.txt et sitemap.xml', text: 'En mode public, les moteurs peuvent indexer le site et le sitemap liste la page de chaque domaine. En mode interne, tout est interdit.' },
-    { term: 'HTTPS', text: 'L\'administration ne doit jamais circuler en clair : placez un serveur HTTPS devant l\'interface (voir « Mettre en ligne » dans le README).' },
+    { term: 'HTTPS', text: 'L\'administration ne doit jamais circuler en clair : placez un serveur HTTPS devant l\'interface (voir l\'étape « Mettre en ligne » d\'INSTALL.md).' },
   ],
   base: [
     { term: 'Mesures', text: 'Une ligne par requête effectuée. Le total est une estimation (instantanée, même sur des millions de lignes).' },
@@ -139,7 +139,7 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Ce qui change avec l\'âge', text: 'Au-delà des mesures brutes, un graphique se lit par tranches d\'une heure, puis d\'un jour. Le minimum, le maximum et la disponibilité restent exacts. Le p95 d\'une tranche plus large est une moyenne des p95. Il n\'y a plus de médiane, de p99, de filtre par code HTTP ni de page des requêtes.' },
     { term: 'Une table par jour', text: 'Les mesures brutes sont rangées par jour (partitions PostgreSQL, checks_AAAAMMJJ). Lire 24 h ne touche que 2 jours de données, 30 jours en touchent 31, et supprimer les mesures trop vieilles revient à supprimer des jours entiers, sans alourdir la base.' },
     { term: 'Purge', text: 'Chaque heure, les tranches terminées sont d\'abord résumées, puis les jours plus vieux que la durée réglée sont supprimés. Si le résumé échoue, rien n\'est supprimé.' },
-    { term: 'Sauvegarde', text: 'pg_dump depuis le conteneur db (voir le README). Les domaines, URL et réglages tiennent dans quelques dizaines de ko.' },
+    { term: 'Sauvegarde', text: 'pg_dump depuis le conteneur db (voir « Sauvegarder » dans INSTALL.md). Les domaines, URL et réglages tiennent dans quelques dizaines de ko.' },
   ],
   pages: [
     { term: 'À quoi ça sert', text: 'Quand une requête échoue (503, texte attendu absent, maintenance…), la page reçue est gardée avec la mesure : on voit ce que le serveur a vraiment répondu. Elle est compressée (gzip) et coupée au-delà d\'un mégaoctet.' },

@@ -6,6 +6,13 @@ const { site, home } = useSite()
 // ---- référencement ----
 const TITLE = 'ntwrkperf : surveillance de site web, uptime et downtime'
 const DESCRIPTION = 'Surveillez la disponibilité de vos sites et API. ntwrkperf découpe chaque requête en DNS, connexion, TLS, TTFB et téléchargement et montre où elle bloque.'
+const ADMIN = [
+  { t: 'Surveillance', d: 'Les identifiants des URL protégées (Basic, Bearer ou en-tête), chiffrés dans la base. Les valeurs par défaut d\'une nouvelle URL. Le serveur DNS principal et deux serveurs de secours.' },
+  { t: 'Notifications', d: 'Les alertes de panne, de lenteur, de certificat et de nom de domaine, l\'envoi des mails, les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy) et la liste des abonnés.' },
+  { t: 'Site public', d: 'Le mode Public ou Interne, l\'adresse publique et le référencement.' },
+  { t: 'Données', d: 'La taille de chaque table de la base, la durée de conservation des mesures en trois niveaux et celle des pages gardées.' },
+  { t: 'Système et sécurité', d: 'L\'accès à l\'administration, la présence des clés (jamais leur valeur), la version et l\'état du checker.' },
+]
 const NBSP = ' '
 
 const FAQ = [
@@ -276,6 +283,27 @@ Rétabli : exemple.fr
     </section>
 
     <!-- ---------------------------------------------------------------- -->
+    <section id="admin" class="sec">
+      <div class="wrap">
+        <h2 class="solo">Une administration pour tout régler au même endroit</h2>
+        <p class="solo-p">
+          Les réglages se font depuis une adresse secrète, protégée par un mot de passe, sans toucher aux fichiers ni redémarrer.
+          Les paramètres sont rangés par thème, avec une aide à côté de chaque réglage.
+        </p>
+        <figure class="admin-shot">
+          <img src="/captures/parametres.png" width="1440" height="992" loading="lazy" decoding="async"
+               :alt="fr('Les paramètres de l\'administration : cinq blocs, Surveillance, Notifications, Site public, Données, Système et sécurité, avec leurs pages')">
+        </figure>
+        <dl class="ruled">
+          <div v-for="a in ADMIN" :key="a.t">
+            <dt>{{ a.t }}</dt>
+            <dd>{{ fr(a.d) }}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------------- -->
     <section id="interne" class="sec">
       <div class="wrap">
         <h2 class="solo">Pour les entreprises et les PME : un outil à héberger chez vous</h2>
@@ -415,6 +443,11 @@ h1, h2 { font-family: var(--font-mono); font-weight: 600; letter-spacing: -0.03e
 .ruled dt { font-weight: 600; }
 .ruled dd { margin: 4px 0 0; color: var(--ink-2); text-wrap: pretty; }
 @media (max-width: 960px) { .ruled { grid-template-columns: minmax(0, 1fr); } }
+
+/* Administration. */
+.admin-shot { margin: 0; overflow-x: auto; border-radius: 10px; } /* sur téléphone : largeur lisible, défilement de côté */
+.admin-shot img { display: block; width: 100%; min-width: 860px; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+#admin .ruled { margin-top: 32px; }
 
 /* Alertes. */
 .plain { margin: 20px 0 0; padding-left: 1.1em; color: var(--ink-2); display: grid; gap: 6px; max-width: 56ch; }
