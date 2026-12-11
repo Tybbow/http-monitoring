@@ -495,13 +495,13 @@ const nextPoll = computed(() => {
       <section class="block">
         <h2 class="section-title">Erreurs ({{ rangeLabel }})</h2>
         <table v-if="errors?.length" class="grid-table errs">
-          <thead><tr><th>Erreur</th><th class="r">Nombre</th><th>Dernière fois</th><th class="hide-sm">Première fois</th></tr></thead>
+          <thead><tr><th>Erreur</th><th class="r">Nombre</th><th class="hide-sm">Première fois</th><th>Dernière fois</th></tr></thead>
           <tbody>
             <tr v-for="e in errors" :key="e.error + e.status_code">
               <td class="down-t">{{ e.error }}</td>
               <td class="r num">{{ e.count }}</td>
-              <td class="muted"><LocalTime :iso="e.last" /></td>
               <td class="muted hide-sm"><LocalTime :iso="e.first" /></td>
+              <td class="muted"><LocalTime :iso="e.last" /></td>
             </tr>
           </tbody>
         </table>

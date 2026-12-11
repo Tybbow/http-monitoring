@@ -5,6 +5,7 @@
 - Graphique de latence : Minimum, Moyenne et Maximum ne sont plus désactivés en mode « Données brutes ». C'est l'un ou l'autre : choisir un de ces boutons quitte les données brutes (et ne garde que lui), choisir les données brutes les décoche.
 - Page d'une URL : trois nouveaux indicateurs, qui se partagent les requêtes en parts de 100 % : Disponibilité, Indisponibilité et Maintenance (le site a répondu avec le mot de maintenance de l'URL, jusqu'ici comptée comme disponible). Les neuf indicateurs sont plus petits et tiennent sur une ligne. API : `/api/monitors/{id}/stats` ajoute `up_pct`, `down_pct`, `maintenance_pct` et `maintenance` ; `uptime_pct` est inchangé. La maintenance se lit dans les mesures brutes seulement.
 - Barre de gauche : un anneau d'état sous la disponibilité montre d'un coup d'œil la part des URL en panne (rouge), lentes (ambre), en ligne (vert éteint) et sans données (gris). Le centre dit le nombre d'URL à surveiller, ou « OK ». Une panne parmi des centaines garde un arc visible. La barre a maintenant trois blocs titrés : État global, Disponibilité et Incidents (« Aucun incident en cours » quand il n'y en a pas).
+- Page d'une URL : dans le tableau des erreurs, la colonne « Première fois » vient avant « Dernière fois ».
 
 ## 1.9.0 (11 décembre 2026)
 
