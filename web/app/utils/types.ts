@@ -97,6 +97,9 @@ export interface Monitor {
 
 export interface Counts { up: number; degraded: number; down: number; nodata: number; paused: number }
 
+// Un groupe de domaines, avec les identifiants des domaines qu'il réunit.
+export interface Group { id: string; name: string; created_at: string; domain_ids: string[] }
+
 export interface DomainSummary {
   id: string
   name: string

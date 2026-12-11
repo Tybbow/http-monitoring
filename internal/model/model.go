@@ -260,6 +260,14 @@ type Bucket struct {
 	AvgSize     *float64  `json:"avg_size_bytes"`
 }
 
+// Group : un groupe de domaines, avec les domaines qu'il réunit.
+type Group struct {
+	ID        ID        `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	DomainIDs []ID      `json:"domain_ids"`
+}
+
 // CountBucket : une tranche réduite à ses comptes. C'est tout ce qu'il faut aux barres d'historique, et la réponse est
 // bien plus légère que celle des tranches complètes.
 type CountBucket struct {

@@ -40,6 +40,7 @@ Chaque requête est découpée phase par phase (**DNS, connexion TCP, TLS, atten
 - Disponibilité par site (page d'accueil) et par URL, médiane, moyenne tronquée, p95 et p99.
 - Graphiques de latence par phase, sur 1 h, 6 h, 24 h, 7 jours ou 30 jours, en moyennes ou en données brutes (une requête, un point). Au survol, un point marque la mesure et l'infobulle donne la date et toutes les valeurs. Un bouton « ? » explique le graphique.
 - Vue « Favicons » : l'icône de chaque site, cherchée automatiquement à l'ajout d'une URL (la plus nette est gardée) ou saisie à la main.
+- Groupes de domaines (« Production », « Clients »…) : on verse les domaines d'un groupe avec deux rectangles et des flèches, dans l'administration. La liste des domaines se filtre ensuite par groupe.
 - Détection des doublons (`www.` compris).
 
 **Alertes**

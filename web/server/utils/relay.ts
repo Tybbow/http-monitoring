@@ -16,15 +16,15 @@ const STREAMED = /\/(export|icon)$/
 // directement ne doit exécuter aucun script).
 const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'content-security-policy', 'x-content-type-options']
 
-const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace|incidents|subscription)$/
+const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace|incidents|subscription|groups)$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
 // Les pages gardées (la réponse du serveur surveillé) se lisent comme le reste : tout visiteur, en mode public aussi (démonstration).
 const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention)|admin\/(stats|system|tables)|credentials|channels)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
-  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|monitors|monitors\/alerts|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
-  PATCH: { admin: /^(monitors|credentials|channels)\/[0-9A-Za-z]{10}$/ },
-  PUT: { admin: /^settings\/(site|dns|defaults|traces|mail|alerts|retention)$/ },
-  DELETE: { admin: /^((monitors|subscribers|credentials|channels)\/[0-9A-Za-z]{10}|settings\/(defaults|mail|alerts|retention))$/ },
+  POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|groups|monitors|monitors\/alerts|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/mail\/test)$/ },
+  PATCH: { admin: /^(monitors|credentials|channels|groups)\/[0-9A-Za-z]{10}$/ },
+  PUT: { admin: /^(settings\/(site|dns|defaults|traces|mail|alerts|retention)|groups\/[0-9A-Za-z]{10}\/domains)$/ },
+  DELETE: { admin: /^((monitors|subscribers|credentials|channels|groups)\/[0-9A-Za-z]{10}|settings\/(defaults|mail|alerts|retention))$/ },
 }
 
 /** Cet appel existe-t-il pour ce niveau d'accès ? */

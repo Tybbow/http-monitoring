@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CountSeries, DomainSummary, Overview } from '~/utils/types'
+import type { CountSeries, DomainSummary, Group, Overview } from '~/utils/types'
 
 const { range, label: rangeLabel } = useRange()
 
@@ -13,7 +13,9 @@ const { data: domains, error: dErr, refresh: r2 } = useApi<DomainSummary[]>('/ap
 const { data: series, refresh: r3 } = useApi<CountSeries[]>('/api/domains/series', {
   query: computed(() => ({ range: range.value, points: 48, fields: 'counts' })),
 })
-useLive(r1, r2, r3)
+// Les groupes : un sélecteur ne garde que les domaines d'un groupe. Aucun groupe, aucun sélecteur.
+const { data: groups, refresh: r4 } = useApi<Group[]>('/api/groups')
+useLive(r1, r2, r3, r4)
 
 const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s])))
 
@@ -159,9 +161,16 @@ const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
   : 'Aucune page d\'accueil surveillée : moyenne des URL'
 // Les liens vers les autres pages ne gardent que la période.
 const carry = computed(() => (route.query.range ? { range: route.query.range } : {}))
+// Groupe choisi : /?groupe=<identifiant> (partageable). Un groupe qui n'existe plus est ignoré.
+const group = computed(() => (groups.value ?? []).find(g => g.id === route.query.groupe) ?? null)
+const groupId = computed({
+  get: () => group.value?.id ?? '',
+  set: (v: string) => { router.replace({ query: { ...route.query, groupe: v || undefined, page: undefined } }) },
+})
 const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return (domains.value ?? []).filter(d => d.name.toLowerCase().includes(q))
+  const members = group.value ? new Set(group.value.domain_ids) : null
+  return (domains.value ?? []).filter(d => d.name.toLowerCase().includes(q) && (!members || members.has(d.id)))
 })
 
 const subline = computed(() => {
@@ -194,6 +203,10 @@ function tally(d: DomainSummary) {
       <section v-if="domains?.length" ref="listTop" class="domains">
         <div class="tools">
           <input v-model="search" type="search" class="search" placeholder="Rechercher un domaine" aria-label="Rechercher un domaine">
+          <select v-if="groups?.length" v-model="groupId" class="group-select" aria-label="Filtrer par groupe">
+            <option value="">Tous les groupes</option>
+            <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} ({{ g.domain_ids.length }})</option>
+          </select>
           <div class="toggle" role="group" aria-label="Affichage">
             <button type="button" :aria-pressed="view === 'liste'" @click="setView('liste')">Liste</button>
             <button type="button" :aria-pressed="view === 'grille'" @click="setView('grille')">Grille</button>
@@ -201,7 +214,9 @@ function tally(d: DomainSummary) {
             <button type="button" :aria-pressed="view === 'favicons'" @click="setView('favicons')">Favicons</button>
           </div>
         </div>
-        <p v-if="!shown.length" class="muted">Aucun domaine ne correspond à « {{ search }} ».</p>
+        <p v-if="!shown.length" class="muted">
+          Aucun domaine ne correspond<template v-if="search"> à « {{ search }} »</template><template v-if="group"> dans le groupe « {{ group.name }} »</template>.
+        </p>
         <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" :series="seriesById" />
         <FaviconWall v-else-if="view === 'favicons'" :domains="shown" :query="carry" :series="seriesById" />
         <ul v-else-if="view === 'grille'" class="cards">
@@ -293,6 +308,11 @@ function tally(d: DomainSummary) {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
 }
 .search::placeholder { color: var(--ink-3); }
+.group-select {
+  font: inherit; max-width: min(100%, 260px); margin: 0; padding: 9px 12px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.group-select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .search:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .toggle { display: flex; gap: 2px; margin-left: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 2px; background: var(--surface); }
 .toggle button {

@@ -50,3 +50,19 @@ test('les alertes : réglages communs et modification groupée sont réservés �
     assert.equal(allowed(method!, path!, 'admin'), true, `${method} ${path} en administration`)
   }
 })
+
+test('groupes : lecture libre, écriture réservée à l\'administration', () => {
+  const G = 'AbCdEfGhIj'
+  assert.equal(allowed('GET', 'groups', 'public'), true)
+  assert.equal(allowed('POST', 'groups', 'public'), false)
+  assert.equal(allowed('POST', 'groups', 'admin'), true)
+  assert.equal(allowed('PUT', `groups/${G}/domains`, 'public'), false)
+  assert.equal(allowed('PUT', `groups/${G}/domains`, 'admin'), true)
+  assert.equal(allowed('DELETE', `groups/${G}`, 'public'), false)
+  assert.equal(allowed('DELETE', `groups/${G}`, 'admin'), true)
+  assert.equal(allowed('DELETE', 'groups/12', 'admin'), false) // un nombre n\'est pas un identifiant
+  assert.equal(allowed('PUT', 'groups/12/domains', 'admin'), false)
+  assert.equal(allowed('PATCH', `groups/${G}`, 'public'), false)
+  assert.equal(allowed('PATCH', `groups/${G}`, 'admin'), true) // renommer
+  assert.equal(allowed('PATCH', 'groups/12', 'admin'), false)
+})

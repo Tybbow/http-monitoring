@@ -42,6 +42,7 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
 - Per-phase latency charts over 1 h, 6 h, 24 h, 7 days or 30 days, averaged or as raw data (one request, one point). On hover, a dot marks the measurement and the tooltip gives the date and every value. A "?" button explains the chart.
 - "Favicons" view: the icon of every site, looked up automatically when a URL is added (the sharpest one is kept) or entered by hand.
+- Domain groups ("Production", "Clients"…): move a group's domains with two rectangles and arrows, in the administration area. The domain list can then be filtered by group.
 - Duplicate detection (`www.` included).
 
 **Alerts**

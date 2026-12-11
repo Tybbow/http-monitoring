@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0 (11 décembre 2026)
+
+- Groupes de domaines : un nouvel onglet « Groupes » dans l'administration. La liste de tous les groupes permet d'en créer, d'en renommer et d'en supprimer, et deux rectangles (chacun avec un champ de recherche) (« Domaines » et le groupe choisi) avec une flèche vers la droite et une vers la gauche versent des domaines dans le groupe ou les en retirent. Un domaine peut être dans plusieurs groupes. La liste des domaines a un sélecteur « Groupe » qui filtre les quatre affichages (`?groupe=`). API : `GET /api/groups` (libre), `POST /api/groups`, `PATCH /api/groups/{id}` (renommer), `PUT /api/groups/{id}/domains` et `DELETE /api/groups/{id}` (clé d'API).
+- Le typecheck ne signale plus aucune erreur (4 anciennes corrigées), et le commentaire de `docker-compose.yml` renvoie à INSTALL.md.
+
 ## 1.8.9 (10 décembre 2026)
 
 - Graphiques : le point de survol ne ralentit plus les grandes séries. Au-delà de 2 000 points, il n'est créé que sous la souris, au lieu d'un point invisible par mesure. Sur 30 jours de données brutes à une requête toutes les 10 s (259 000 points), chaque mouvement de souris bloquait la page environ deux fois plus longtemps qu'avant la 1.8.7 : c'est revenu au niveau d'avant.

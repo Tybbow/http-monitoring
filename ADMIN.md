@@ -21,6 +21,7 @@ L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est 
 
 - **Tableau de bord** : domaines, URL actives ou en pause, requêtes, incidents ouverts, abonnés, taille de la base. Un bandeau prévient quand le checker ne répond plus.
 - **URL surveillées** : ajouter, modifier, mettre en pause, supprimer. Chaque URL a ses cases **Panne** et **Lenteur**, avec une case « tout cocher » en tête de chaque colonne.
+- **Groupes** : réunir des domaines sous un nom (voir plus bas).
 - **Paramètres** : le sommaire ci-dessus, un bloc par thème, puis une page par réglage avec son aide à droite. Les réglages qui viennent du `.env` sont affichés en lecture seule. Les autres s'appliquent en quelques secondes, sans redémarrage.
 
 | Thème | Pages | Ce qu'on y règle |
@@ -30,6 +31,15 @@ L'espace d'administration est à l'adresse `/<ADMIN_PATH>`. Cette adresse n'est 
 | Site public | Mode du site, Adresse et référencement | Le mode Public ou Interne (voir plus bas), l'adresse publique, `robots.txt` et `sitemap.xml`. |
 | Données | Base de données, Pages gardées | La taille de chaque table, la durée de conservation des mesures et celle des pages gardées (voir plus bas). |
 | Système et sécurité | Accès à l'administration, Clés et chiffrement, Version et état | La session et les essais de mot de passe, la présence des clés (jamais leur valeur), la version installée et l'état du checker (dernier battement, réseau). |
+
+### Groupes
+
+Un groupe réunit des domaines sous un nom, par exemple « Production » ou « Clients ». L'onglet **Groupes** de l'administration a deux parties :
+
+- **Tous les groupes** : la liste, avec le nombre de domaines de chacun. On en choisit un en cliquant dessus, on en renomme un avec « Renommer » (Entrée enregistre, Échap annule), on en supprime un avec « Supprimer » (après confirmation : les domaines ne sont pas supprimés), et on en crée un en saisissant son nom (60 caractères au plus, unique sans tenir compte des majuscules, 200 groupes au plus).
+- **Deux rectangles** : à gauche « Domaines » (ceux qui ne sont pas dans le groupe choisi), à droite le groupe. Chaque rectangle a un champ de recherche : seuls les domaines affichés se sélectionnent et se déplacent. On clique sur des domaines pour les sélectionner, puis sur la flèche vers la droite pour les ajouter, ou vers la gauche pour les retirer.
+
+Un domaine peut être dans plusieurs groupes. Supprimer un domaine le retire de ses groupes. Les groupes servent de filtre : quand il en existe, la liste des domaines a un sélecteur « Groupe » à côté de la recherche, qui s'applique aux quatre affichages (`?groupe=<identifiant>` dans l'adresse). La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public, pour ne pas révéler l'adresse secrète.
 
 ### Alertes
 
@@ -136,6 +146,7 @@ The administration area is at `/<ADMIN_PATH>`. That address is linked from no pa
 
 - **Tableau de bord** (dashboard): domains, active or paused URLs, requests, open incidents, subscribers, database size. A banner warns when the checker stops answering.
 - **URL surveillées** (monitored URLs): add, edit, pause, delete. Each URL has its **Panne** (outage) and **Lenteur** (slowness) checkboxes, with a "check all" box at the top of each column.
+- **Groupes** (groups): bring domains together under a name (see below).
 - **Paramètres** (settings): the summary above, one block per theme, then one page per setting with its help on the right. Settings that come from `.env` are shown read-only. The others apply within seconds, without a restart.
 
 | Theme | Pages | What you set there |
@@ -146,9 +157,14 @@ The administration area is at `/<ADMIN_PATH>`. That address is linked from no pa
 | Données (data) | Database, Kept pages | The size of each table, how long measurements are kept and how long kept pages are kept (see below). |
 | Système et sécurité (system and security) | Access, Keys and encryption, Version and status | Session and password attempts, whether keys are set (never their value), the installed version and the checker's state (last heartbeat, network). |
 
-### Alerts
+### Groups
 
-Every URL has two checkboxes in **URL surveillées**: **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once, search and filter included. The same settings are in the URL's form, and their defaults in **Paramètres > Valeurs par défaut** (defaults).
+A group brings domains together under a name, for example "Production" or "Clients". The **Groupes** tab of the administration area has two parts:
+
+- **Tous les groupes** (all groups): the list, with each group's number of domains. Click a group to choose it, rename one with "Renommer" (Enter saves, Escape cancels), remove one with "Supprimer" (after confirmation: its domains are not deleted), and create one by typing its name (60 characters at most, unique regardless of case, 200 groups at most).
+- **Two rectangles**: on the left "Domaines" (those not in the chosen group), on the right the group. Each rectangle has a search box: only the domains shown can be selected and moved. Click domains to select them, then the right arrow to add them or the left arrow to remove them.
+
+A domain can be in several groups. Deleting a domain removes it from its groups. Groups work as a filter: when any exist, the domain list has a "Groupe" selector next to the search box, which applies to all four views (`?groupe=<identifier>` in the address). Groups are only managed in the administration area, in internal mode as in public mode, so the secret address is never revealed. in **URL surveillées**: **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once, search and filter included. The same settings are in the URL's form, and their defaults in **Paramètres > Valeurs par défaut** (defaults).
 
 - **Outage**: an incident opens after N failures in a row (3 by default) and closes on the first success.
 - **Slowness**: beyond the thresholds set on the URL, phase by phase. With no Total threshold, the URL is compared to its usual time: median and spread of its successful requests over the last 7 days, recomputed every hour, with no alert before 24 hours of measurements. In **Paramètres > Notifications > Alertes**, the *sensitivity* (3 usual spreads by default) and the *minimum gap* (300 ms) tune the trigger.

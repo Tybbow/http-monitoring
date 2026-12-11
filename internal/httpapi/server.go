@@ -56,6 +56,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/domains/{id}/series", s.domainSeries)
 	mux.HandleFunc("GET /api/domains/{id}/icon", s.domainIcon)
 
+	mux.HandleFunc("GET /api/groups", s.listGroups)
+	mux.HandleFunc("POST /api/groups", s.createGroup)
+	mux.HandleFunc("PATCH /api/groups/{id}", s.renameGroup)
+	mux.HandleFunc("DELETE /api/groups/{id}", s.deleteGroup)
+	mux.HandleFunc("PUT /api/groups/{id}/domains", s.setGroupDomains)
+
 	mux.HandleFunc("GET /api/monitors", s.listMonitors)
 	mux.HandleFunc("POST /api/monitors", s.createMonitor)
 	mux.HandleFunc("GET /api/monitors/{id}", s.getMonitor)

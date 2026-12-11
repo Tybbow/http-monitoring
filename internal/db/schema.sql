@@ -102,6 +102,21 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_domain ON subscriptions(domain_id); -- suppression d'un domaine
 
+-- Groupes de domaines : un nom, et les domaines qu'il réunit. Un domaine peut être dans plusieurs groupes. Les groupes
+-- servent à filtrer la liste des domaines. Supprimer un groupe ou un domaine ne supprime jamais l'autre.
+CREATE TABLE IF NOT EXISTS domain_groups (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       TEXT        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS domain_groups_name_key ON domain_groups (lower(name));
+CREATE TABLE IF NOT EXISTS domain_group_members (
+    group_id  BIGINT NOT NULL REFERENCES domain_groups(id) ON DELETE CASCADE,
+    domain_id BIGINT NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, domain_id)
+);
+CREATE INDEX IF NOT EXISTS idx_domain_group_members_domain ON domain_group_members(domain_id); -- suppression d'un domaine
+
 -- Icône (favicon) d'un domaine, pour la vue « Favicons ». À part de domains : la liste des domaines, lue toutes les
 -- 30 s, ne touche jamais aux images. Une ligne sans image (data NULL) signifie « recherchée, rien trouvé ».
 CREATE TABLE IF NOT EXISTS domain_icons (

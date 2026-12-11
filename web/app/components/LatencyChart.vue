@@ -91,9 +91,10 @@ const option = computed(() => {
       lineStyle: { color, width: hl === name ? width + 2 : width, type, opacity: dim(name) ? 0.2 : 1 },
       data: withDots(props.buckets.map(b => [b.t, props.zeroEmpty && !b.checks ? 0 : value(b)] as [string, number | null])), z,
     })
-  if (props.min) line('Minimum', col['--ink-2'], 1.5, 'solid', b => b.min_total_ms, 8)
+  const ink2 = col['--ink-2'] ?? col['--ink'] // même teinte que le texte secondaire
+  if (props.min) line('Minimum', ink2, 1.5, 'solid', b => b.min_total_ms, 8)
   if (props.max) line('Maximum', col['--ink'], 1.5, 'solid', b => b.max_total_ms, 8)
-  if (props.trim) line('Moyenne tronquée', col['--ink-2'], 3, [2, 3], b => b.trim_mean_total_ms, 9)
+  if (props.trim) line('Moyenne tronquée', ink2, 3, [2, 3], b => b.trim_mean_total_ms, 9)
   if (props.p95) line('p95', col['--ink'], 1.5, [4, 3], b => b.p95_total_ms, 10)
 
   if (props.only?.length) {

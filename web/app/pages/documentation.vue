@@ -62,6 +62,7 @@ const READS = [
   { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon). Renvoie 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points, fields', role: 'Historique (tranches de temps) de tous les domaines. fields=counts ne renvoie que les comptes de chaque tranche (t, checks, successes, violations) : c\'est ce qui trace les barres d\'historique de la liste, en bien plus léger et plus rapide.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
+  { path: '/api/groups', params: '', role: 'Les groupes de domaines : id, name, created_at et domain_ids (les identifiants des domaines du groupe, liste vide si le groupe n\'en a pas). Libre : la liste des domaines filtre par groupe.' },
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
@@ -99,6 +100,10 @@ const WRITES = [
   { call: 'POST /api/credentials', role: 'Clé d\'API requise. Crée un identifiant. Corps JSON : name, kind, secret, et username (basic) ou header_name (header). Demande SECRETS_KEY dans le .env.' },
   { call: 'PATCH /api/credentials/{id}', role: 'Clé d\'API requise. Modifie les champs envoyés. Un secret absent ou vide garde l\'ancien. Les URL qui l\'utilisent sont relancées.' },
   { call: 'DELETE /api/credentials/{id}', role: 'Clé d\'API requise. Supprime un identifiant (400 s\'il est encore utilisé).' },
+  { call: 'POST /api/groups', role: 'Clé d\'API requise. Crée un groupe vide. Corps JSON : name (60 caractères au plus, unique sans tenir compte des majuscules). 400 si le nom est vide ou déjà pris. 200 groupes au plus.' },
+  { call: 'PATCH /api/groups/{id}', role: 'Clé d\'API requise. Renomme le groupe, sans toucher à ses domaines. Corps JSON : name (mêmes règles qu\'à la création).' },
+  { call: 'PUT /api/groups/{id}/domains', role: 'Clé d\'API requise. Les domaines du groupe deviennent cette liste. Corps JSON : domain_ids. Un domaine peut être dans plusieurs groupes. 400 si un identifiant n\'est pas un domaine.' },
+  { call: 'DELETE /api/groups/{id}', role: 'Clé d\'API requise. Supprime le groupe, pas ses domaines.' },
   { call: 'POST /api/subscriptions', role: 'Abonne une adresse aux pannes d\'un domaine. Corps JSON : email et domain_id, ou email et all: true pour tous les domaines. Une adresse nouvelle reçoit un mail de confirmation (un au plus toutes les 10 minutes). Réponse : status pending, pending_recent, already ou subscribed.' },
   { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
   { call: 'POST /api/subscription/unsubscribe', role: 'Arrête les alertes d\'un domaine (token, domain_id) ou toutes (token seul). Réponse : l\'abonné, ou {"gone": true} s\'il ne suit plus rien.' },
@@ -131,6 +136,7 @@ const PARAMS = [
   { name: 'page', where: 'Domaines (liste, grille)', values: 'numéro, 1 par défaut', role: 'Page affichée' },
   { name: 'par', where: 'Domaines (liste, grille)', values: '25 (défaut), 50, 100', role: 'Nombre de domaines par page (le dernier choix est mémorisé)' },
   { name: 'domaine', where: 'Domaines', values: 'texte libre', role: 'Ne garde que les domaines dont le nom contient ce texte' },
+  { name: 'groupe', where: 'Domaines', values: 'identifiant d\'un groupe', role: 'Ne garde que les domaines de ce groupe (un groupe qui n\'existe plus est ignoré)' },
   { name: 'status', where: 'Incidents', values: 'resolved, all', role: 'Incidents résolus, ou tous (défaut : en cours)' },
   { name: 'domain', where: 'Incidents', values: 'identifiant', role: 'Incidents d\'un seul domaine' },
   { name: 'data', where: 'URL', values: 'raw', role: 'Graphique de latence en données brutes (toutes les périodes, de 1 h à 30 j)' },
@@ -196,6 +202,10 @@ const PARAMS = [
                 droite de la carte en grille.
               </p>
               <p>
+                <strong>Groupe.</strong> Quand des groupes existent, un sélecteur à côté de la recherche ne garde que les domaines
+                d'un groupe, dans les quatre affichages. Le choix est dans l'adresse (<code>?groupe=</code>).
+              </p>
+              <p>
                 <strong>Tri.</strong> Par défaut, la liste met en tête les domaines en panne, puis lents, puis sans données,
                 chacun par ordre alphabétique, comme la grille et la ruche. Un clic sur l'en-tête d'une colonne trie les
                 domaines, un second clic inverse le sens. « En ligne » trie sur la part des URL en ligne, « Historique » sur
@@ -247,7 +257,7 @@ const PARAMS = [
             <dt>Administration</dt>
             <dd>
               Un espace à part, protégé par un mot de passe et une adresse secrète : tableau de bord, gestion des URL,
-              alertes par mail (envoi, mail de test, abonnés) et paramètres du site. Il n'est lié depuis aucune page
+              groupes de domaines, alertes par mail (envoi, mail de test, abonnés) et paramètres du site. Il n'est lié depuis aucune page
               publique.
             </dd>
           </dl>
@@ -688,9 +698,18 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
             <dt>Contenu</dt>
             <dd>
               Tableau de bord (domaines, URL, requêtes, incidents, abonnés, taille de la base, et un bandeau quand le checker ne
-              répond plus), URL surveillées (ajouter, modifier, mettre en pause, supprimer, cases Panne et Lenteur de chaque URL)
-              et Paramètres, rangés par thème. Chaque page de réglages a son aide à droite, et les réglages s'appliquent en quelques
+              répond plus), URL surveillées (ajouter, modifier, mettre en pause, supprimer, cases Panne et Lenteur de chaque URL),
+              Groupes (réunir des domaines, voir ci-dessous) et Paramètres, rangés par thème. Chaque page de réglages a son aide à droite, et les réglages s'appliquent en quelques
               secondes, sans redémarrage. Ceux qui viennent du fichier <code>.env</code> sont affichés en lecture seule.
+            </dd>
+            <dt>Groupes</dt>
+            <dd>
+              Réunissent des domaines sous un nom, par exemple « Production » ou « Clients ». Dans l'onglet Groupes, la liste de
+              tous les groupes permet d'en créer, d'en renommer et d'en supprimer (les domaines ne sont jamais supprimés avec). Pour
+              verser des domaines dans un groupe, on le choisit, on sélectionne des domaines dans le rectangle « Domaines » (un
+              champ de recherche en filtre la liste), puis on clique sur la flèche vers la droite. La flèche vers la gauche les retire. Un domaine peut être dans plusieurs groupes. La
+              liste des domaines a ensuite un sélecteur « Groupe » qui ne garde que les domaines du groupe, dans les quatre
+              affichages. La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public.
             </dd>
             <dt>Surveillance</dt>
             <dd>

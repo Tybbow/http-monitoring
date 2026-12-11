@@ -49,7 +49,7 @@ const option = computed(() => {
       name: b.name, type: 'bar', stack: 'problemes', yAxisIndex: 1, z: 1, barMaxWidth: 14, data: b.data,
       itemStyle: { color: b.color, opacity: 0.85 }, emphasis: { disabled: true },
     })) : []), ...props.lines.flatMap((l, i) => picked.value.length && !picked.value.includes(i) ? [] : [{
-      name: l.name, type: 'line', connectNulls: false, ...hoverDot(PALETTE[i % PALETTE.length], l.points.length),
+      name: l.name, type: 'line', connectNulls: false, ...hoverDot(PALETTE[i % PALETTE.length]!, l.points.length),
       lineStyle: { color: PALETTE[i % PALETTE.length], width: hl.value === i ? 3.75 : 1.75, opacity: hl.value != null && hl.value !== i ? 0.15 : 1 },
       data: withDots(l.points), z: 3,
     }])],
