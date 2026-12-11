@@ -158,6 +158,10 @@ export interface Stats {
   checks: number
   successes: number
   uptime_pct: number | null
+  maintenance: number
+  up_pct: number | null
+  down_pct: number | null
+  maintenance_pct: number | null
   avg_dns_ms: number | null
   avg_connect_ms: number | null
   avg_tls_ms: number | null

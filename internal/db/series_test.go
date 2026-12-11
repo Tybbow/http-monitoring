@@ -226,3 +226,58 @@ func TestSeriesCountsAndListChecksBounds(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Les statistiques partagent les requêtes en trois parts qui font 100 % : disponibles, indisponibles, en maintenance.
+func TestStatsMaintenanceShares(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := NewStore(conn)
+	ctx := context.Background()
+	m := &model.Monitor{Name: "test-parts", URL: "https://test-parts.example/", Enabled: true}
+	if err := s.CreateMonitor(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(`DELETE FROM domains WHERE name = 'test-parts.example'`)
+
+	now := time.Now().UTC().Add(-time.Hour)
+	i := 0
+	add := func(n int, ok, maint bool, code int) {
+		for ; n > 0; n-- {
+			i++
+			c := &model.Check{MonitorID: m.ID, CheckedAt: now.Add(time.Duration(i) * time.Second), Success: ok, Maintenance: maint, StatusCode: code, TotalMs: 100}
+			if err := s.InsertCheck(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add(6, true, false, 200)  // disponibles
+	add(2, false, false, 503) // indisponibles
+	add(2, true, true, 503)   // en maintenance : le site a répondu avec le mot de maintenance, la sonde les note réussies
+
+	st, err := s.MonitorStats(ctx, m.ID, now.Add(-time.Minute), time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Checks != 10 || st.Successes != 8 || st.Maintenance != 2 {
+		t.Fatalf("comptes : %d requêtes, %d réussies, %d en maintenance (attendu 10, 8, 2)", st.Checks, st.Successes, st.Maintenance)
+	}
+	if st.UpPct == nil || st.DownPct == nil || st.MaintenancePct == nil || *st.UpPct != 60 || *st.DownPct != 20 || *st.MaintenancePct != 20 {
+		t.Fatalf("parts : %v %v %v (attendu 60, 20, 20)", st.UpPct, st.DownPct, st.MaintenancePct)
+	}
+	if st.UptimePct == nil || *st.UptimePct != 80 {
+		t.Fatalf("uptime_pct : %v (inchangé : réussies sur requêtes, soit 80)", st.UptimePct)
+	}
+
+	// Sans aucune requête, pas de parts.
+	empty, err := s.MonitorStats(ctx, m.ID, now.Add(-48*time.Hour), now.Add(-47*time.Hour))
+	if err != nil || empty.UpPct != nil || empty.DownPct != nil || empty.MaintenancePct != nil {
+		t.Fatalf("période vide : %+v %v", empty, err)
+	}
+}

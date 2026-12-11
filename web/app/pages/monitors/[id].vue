@@ -75,10 +75,12 @@ const detail = computed(() => {
 })
 
 const failures = computed(() => stats.value ? stats.value.checks - stats.value.successes : 0)
+// Trois parts des requêtes (disponibles, indisponibles, en maintenance) qui font 100 %.
 const uptimeTone = computed(() => {
-  const u = stats.value?.uptime_pct
+  const u = stats.value?.up_pct
   return u == null ? null : u < 95 ? 'down' : u < 99.5 ? 'degraded' : 'up'
 })
+const downTone = computed(() => ((stats.value?.down_pct ?? 0) > 0 ? 'down' : null))
 const sizeLine = computed(() => [{
   name: 'Taille moyenne',
   points: (series.value?.buckets ?? []).map(b => [b.t, b.avg_size_bytes] as [string, number | null]),
@@ -100,6 +102,11 @@ const choices = [
   { key: 'min', label: 'Minimum' }, { key: 'avg', label: 'Moyenne' }, { key: 'max', label: 'Maximum' },
 ] as const
 function toggle(k: 'min' | 'avg' | 'max') {
+  if (rawOn.value) { // les données brutes et Minimum / Moyenne / Maximum s'excluent : ce choix quitte les données brutes
+    for (const c of choices) show[c.key] = c.key === k
+    raw.value = false
+    return
+  }
   if (show[k] && Object.values(show).filter(Boolean).length === 1) return // au moins une donnée
   show[k] = !show[k]
 }
@@ -383,7 +390,9 @@ const nextPoll = computed(() => {
       </header>
 
       <dl class="metrics" :aria-label="`Indicateurs sur ${rangeLabel}`">
-        <Metric :label="`Disponibilité (${rangeLabel})`" :value="fmtPct(stats?.uptime_pct)" :tone="uptimeTone" />
+        <Metric label="Disponibilité" :value="fmtPct(stats?.up_pct)" :tone="uptimeTone" :hint="`Part des requêtes disponibles sur ${rangeLabel}. Disponibilité, indisponibilité et maintenance font 100 %.`" />
+        <Metric label="Indisponibilité" :value="fmtPct(stats?.down_pct)" :tone="downTone" :hint="`Part des requêtes en échec sur ${rangeLabel}`" />
+        <Metric label="Maintenance" :value="fmtPct(stats?.maintenance_pct)" :hint="`Part des requêtes où le site a répondu avec le mot de maintenance de l'URL sur ${rangeLabel} : ni disponible, ni en panne`" />
         <Metric label="Médiane" :value="fmtMs(stats?.p50_total_ms)" hint="50 % des requêtes réussies sont plus rapides" />
         <Metric label="Moy. tronquée" :value="fmtMs(stats?.trim_mean_total_ms)" hint="Moyenne sans les 5 % de requêtes réussies les plus lentes" />
         <Metric label="p95" :value="fmtMs(stats?.p95_total_ms)" hint="95 % des requêtes réussies sont plus rapides" />
@@ -399,10 +408,10 @@ const nextPoll = computed(() => {
         <div class="chart-tools">
           <div class="pickers">
           <div class="picker" role="group" aria-label="Données affichées">
-            <button v-for="c in choices" :key="c.key" type="button" :aria-pressed="!rawOn && show[c.key]" :disabled="rawOn" @click="toggle(c.key)">{{ c.label }}</button>
+            <button v-for="c in choices" :key="c.key" type="button" :aria-pressed="!rawOn && show[c.key]" @click="toggle(c.key)">{{ c.label }}</button>
           </div>
           <div v-if="canRaw" class="picker" role="group" aria-label="Précision">
-            <button type="button" :aria-pressed="raw" title="Une requête = un point, sans moyenne" @click="raw = !raw">{{ rawLoading ? 'Chargement…' : 'Données brutes' }}</button>
+            <button type="button" :aria-pressed="raw" title="Une requête = un point, sans moyenne. Quitte Minimum, Moyenne et Maximum" @click="raw = !raw">{{ rawLoading ? 'Chargement…' : 'Données brutes' }}</button>
           </div>
           </div>
           <div v-if="codeClasses.length" class="codes">
@@ -578,7 +587,7 @@ const nextPoll = computed(() => {
 .sentence { margin: 0; font-family: var(--font-mono); font-size: var(--step-2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 .detail { margin: 6px 0 0; color: var(--down); font-weight: 600; overflow-wrap: anywhere; }
 .stage { margin: 6px 0 0; color: var(--ink-2); font-size: var(--step--1); }
-.metrics { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 20px 24px; margin: 0 0 8px; }
+.metrics { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 16px 14px; margin: 0 0 8px; }
 .block { margin-top: 48px; }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 4px; }
 .hint { margin: 4px 0 16px; font-size: var(--step--1); }
@@ -633,7 +642,7 @@ const nextPoll = computed(() => {
 }
 .more:hover { border-color: var(--ink-2); }
 .more:disabled { opacity: 0.6; cursor: wait; }
-@media (max-width: 1000px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } .two { grid-template-columns: 1fr; } .size { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 24px; } .two { grid-template-columns: 1fr; } .size { grid-template-columns: 1fr; } }
 @media (max-width: 720px) {
   .hide-sm { display: none; }
   .headline { font-size: var(--step-3); overflow-wrap: anywhere; }

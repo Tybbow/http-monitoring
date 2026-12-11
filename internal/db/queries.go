@@ -179,7 +179,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 	}
 	rawFrom := plan.raw
 	err = s.DB.QueryRowContext(ctx, `SELECT
-		COUNT(*), COUNT(*) FILTER (WHERE success),
+		COUNT(*), COUNT(*) FILTER (WHERE success), COUNT(*) FILTER (WHERE maintenance),
 		AVG(dns_ms) FILTER (WHERE success), AVG(connect_ms) FILTER (WHERE success),
 		AVG(tls_ms) FILTER (WHERE success), AVG(ttfb_ms) FILTER (WHERE success),
 		AVG(download_ms) FILTER (WHERE success), AVG(total_ms) FILTER (WHERE success),
@@ -189,7 +189,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 		percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE success),
 		MAX(total_ms) FILTER (WHERE success), AVG(size_bytes) FILTER (WHERE success)
 		FROM checks WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3`, monitorID, rawFrom, to).Scan(
-		&st.Checks, &st.Successes, &st.AvgDNSMs, &st.AvgConnectMs, &st.AvgTLSMs, &st.AvgTTFBMs,
+		&st.Checks, &st.Successes, &st.Maintenance, &st.AvgDNSMs, &st.AvgConnectMs, &st.AvgTLSMs, &st.AvgTTFBMs,
 		&st.AvgDownload, &st.AvgTotalMs, &st.MinTotalMs, &st.P50TotalMs, &st.P95TotalMs, &st.P99TotalMs,
 		&st.MaxTotalMs, &st.AvgSizeBytes)
 	if err != nil {
@@ -210,6 +210,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 	if rawFrom.After(from) {
 		err = s.addRollupStats(ctx, &st, monitorID, from, plan)
 	}
+	st.FillShares()
 	return st, err
 }
 

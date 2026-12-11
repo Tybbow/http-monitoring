@@ -67,7 +67,7 @@ const READS = [
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
   { path: '/api/monitors/{id}/export', params: 'range, tz, format, precision', role: 'Toutes les requêtes de la période en une seule réponse, du plus ancien au plus récent : CSV (défaut) ou JSON (format=json). precision=hour ou day renvoie à la place les résumés par heure ou par jour (requetes, reussies, depassements, moyennes par phase, p95, moyenne tronquée, min, max, taille), qui remontent bien après les mesures brutes : c\'est ce qui permet de relever un mois entier (range=last_month&precision=day) même après le 9 du mois. Deux exports à la fois au plus : au-delà, 429 (réessayer quelques secondes après).' },
-  { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max. Au-delà des mesures brutes, les moyennes viennent des résumés par heure et par jour, sans médiane ni p99.' },
+  { path: '/api/monitors/{id}/stats', params: 'range, tz', role: 'Statistiques de la période : disponibilité, moyennes par phase, médiane, p95, p99, moyenne tronquée, min, max. Les requêtes se partagent en trois parts qui font 100 % : up_pct (disponibles), down_pct (indisponibles) et maintenance_pct (le site a répondu avec le mot de maintenance de l\'URL), avec maintenance, le nombre de requêtes en maintenance. uptime_pct, lui, reste réussies sur requêtes : la maintenance y compte comme réussie. La maintenance se lit dans les mesures brutes seulement. Au-delà des mesures brutes, les moyennes viennent des résumés par heure et par jour, sans médiane ni p99.' },
   { path: '/api/monitors/{id}/series', params: 'range, tz, points, status', role: 'Historique de l\'URL par tranche de temps : moyennes, p95, moyenne tronquée, min, max. status limite aux requêtes d\'un code ou d\'une classe (status=2xx,404 ; 0xx : sans réponse).' },
   { path: '/api/monitors/{id}/codes', params: 'range, tz', role: 'Les codes HTTP reçus sur la période, avec le nombre de requêtes de chacun (code 0 : aucune réponse).' },
   { path: '/api/monitors/{id}/errors', params: 'range, tz', role: 'Erreurs de la période, regroupées.' },
@@ -417,12 +417,20 @@ const PARAMS = [
           <dl class="defs">
             <dt>Disponibilité</dt>
             <dd>
-              Part des requêtes réussies. Pour un domaine, deux chiffres : la <strong>disponibilité du site</strong>, celle de sa page
+              Part des requêtes réussies (sur la page d'une URL, sans celles en maintenance, comptées à part : voir plus bas). Pour un domaine, deux chiffres : la <strong>disponibilité du site</strong>, celle de sa page
               d'accueil (l'URL marquée comme telle dans l'administration, une seule par domaine), répond à « le site est-il ouvert ? ». La
               <strong>disponibilité moyenne des URL</strong> montre l'état de l'ensemble. Une page secondaire en panne baisse
               la seconde, pas la première : elle apparaît dans les colonnes En panne et Lente. Sans page d'accueil définie,
               le site prend la moyenne des URL, et la page du domaine le précise. Chaque URL pèse autant, quelle que soit sa
-              fréquence. La disponibilité globale (barre de gauche) est la moyenne des disponibilités des sites.
+              fréquence. La disponibilité globale (barre de gauche) est la moyenne des disponibilités des sites. Sous elle, un anneau montre la part des URL en panne (rouge), lentes (ambre), en ligne (vert) et sans données (gris), avec au centre le nombre d'URL à surveiller.
+            </dd>
+            <dt>Indisponibilité</dt>
+            <dd>Part des requêtes en échec (code inattendu, délai dépassé, texte attendu absent…).</dd>
+            <dt>Maintenance</dt>
+            <dd>
+              Part des requêtes où le site a répondu avec le mot de maintenance de l'URL (champ « Réponse attendue »). Ni
+              disponibles, ni en panne : la disponibilité, l'indisponibilité et la maintenance font ensemble 100 % des requêtes.
+              Elle se compte dans les mesures brutes : au-delà de leur durée de conservation, elle n'est plus connue.
             </dd>
             <dt>Médiane</dt><dd>La moitié des requêtes est plus rapide, l'autre moitié plus lente.</dd>
             <dt>Moyenne</dt><dd>Somme des temps divisée par le nombre de requêtes. Un seul pic la tire vers le haut.</dd>
@@ -478,8 +486,9 @@ const PARAMS = [
             </dd>
             <dt>Données brutes</dt>
             <dd>
-              Sur toutes les périodes, de 1 h à 30 j : une requête, un point, sans regroupement ni moyenne. Minimum, Moyenne
-              et Maximum sont alors désactivés. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour
+              Sur toutes les périodes, de 1 h à 30 j : une requête, un point, sans regroupement ni moyenne. C'est l'un ou
+              l'autre : choisir Minimum, Moyenne ou Maximum quitte les données brutes, et choisir les données brutes décoche ces
+              trois boutons. Une requête sans réponse (délai dépassé…) montre les phases atteintes, pour
               voir où elle a bloqué, comme en mode moyenné. Le graphique couvre toute la période choisie, et le choix est
               gardé dans l'adresse (<code>?data=raw</code>). Les longues périodes chargent plus de points : à une requête par
               minute, 30 j en comptent environ 43 000 et s'affichent en une quinzaine de secondes. À une requête toutes les

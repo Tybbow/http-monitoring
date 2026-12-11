@@ -14,7 +14,7 @@ export function fmtMs(v: number | null | undefined): string {
 
 export function fmtPct(v: number | null | undefined): string {
   if (v == null) return '—'
-  if (v === 100) return '100 %'
+  if (v === 100 || v === 0) return `${v} %`
   return `${nf(v >= 99 ? 2 : 1).format(v)} %`
 }
 

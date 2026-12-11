@@ -220,24 +220,41 @@ type DomainRef struct {
 // Stats agrège les checks d'un monitor sur une période.
 // Les moyennes et percentiles ne portent que sur les checks réussis (en ms).
 type Stats struct {
-	Since        time.Time `json:"since"`
-	Until        time.Time `json:"until"`
-	Checks       int       `json:"checks"`
-	Successes    int       `json:"successes"`
-	UptimePct    *float64  `json:"uptime_pct"`
-	AvgDNSMs     *float64  `json:"avg_dns_ms"`
-	AvgConnectMs *float64  `json:"avg_connect_ms"`
-	AvgTLSMs     *float64  `json:"avg_tls_ms"`
-	AvgTTFBMs    *float64  `json:"avg_ttfb_ms"`
-	AvgDownload  *float64  `json:"avg_download_ms"`
-	AvgTotalMs   *float64  `json:"avg_total_ms"`
-	MinTotalMs   *float64  `json:"min_total_ms"`
-	P50TotalMs   *float64  `json:"p50_total_ms"`
-	P95TotalMs   *float64  `json:"p95_total_ms"`
-	P99TotalMs   *float64  `json:"p99_total_ms"`
-	TrimMeanMs   *float64  `json:"trim_mean_total_ms"` // moyenne sans les 5 % les plus lents
-	MaxTotalMs   *float64  `json:"max_total_ms"`
-	AvgSizeBytes *float64  `json:"avg_size_bytes"`
+	Since     time.Time `json:"since"`
+	Until     time.Time `json:"until"`
+	Checks    int       `json:"checks"`
+	Successes int       `json:"successes"`
+	UptimePct *float64  `json:"uptime_pct"` // réussies sur requêtes : la maintenance y compte comme réussie
+	// Trois parts des requêtes qui font 100 % : disponibles, indisponibles, en maintenance (le site a répondu avec le mot
+	// de maintenance de l'URL). Maintenance est comptée dans les mesures brutes seulement : les cumuls n'en gardent pas la trace.
+	Maintenance    int      `json:"maintenance"`
+	UpPct          *float64 `json:"up_pct"`
+	DownPct        *float64 `json:"down_pct"`
+	MaintenancePct *float64 `json:"maintenance_pct"`
+	AvgDNSMs       *float64 `json:"avg_dns_ms"`
+	AvgConnectMs   *float64 `json:"avg_connect_ms"`
+	AvgTLSMs       *float64 `json:"avg_tls_ms"`
+	AvgTTFBMs      *float64 `json:"avg_ttfb_ms"`
+	AvgDownload    *float64 `json:"avg_download_ms"`
+	AvgTotalMs     *float64 `json:"avg_total_ms"`
+	MinTotalMs     *float64 `json:"min_total_ms"`
+	P50TotalMs     *float64 `json:"p50_total_ms"`
+	P95TotalMs     *float64 `json:"p95_total_ms"`
+	P99TotalMs     *float64 `json:"p99_total_ms"`
+	TrimMeanMs     *float64 `json:"trim_mean_total_ms"` // moyenne sans les 5 % les plus lents
+	MaxTotalMs     *float64 `json:"max_total_ms"`
+	AvgSizeBytes   *float64 `json:"avg_size_bytes"`
+}
+
+// FillShares calcule les trois parts des requêtes : disponibles, indisponibles et en maintenance. Une requête en maintenance
+// est toujours une requête réussie : elle n'est plus comptée disponible.
+func (s *Stats) FillShares() {
+	if s.Checks == 0 {
+		return
+	}
+	maint := min(s.Maintenance, s.Successes)
+	pct := func(n int) *float64 { v := 100 * float64(n) / float64(s.Checks); return &v }
+	s.UpPct, s.DownPct, s.MaintenancePct = pct(s.Successes-maint), pct(s.Checks-s.Successes), pct(maint)
 }
 
 // Bucket : agrégat des checks sur une tranche de temps [T, T+step[.

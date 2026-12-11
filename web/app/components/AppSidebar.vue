@@ -28,10 +28,18 @@ const toList = computed(() => ({ path: home.value, query: { vue: 'liste', ...(ro
         <li v-if="o.counts.nodata" class="nodata"><span class="n num">{{ o.counts.nodata }}</span> sans données</li>
         <li v-if="o.counts.paused" class="paused"><span class="n num">{{ o.counts.paused }}</span> en pause</li>
       </ul>
-      <p class="uptime">Disponibilité 24 h <strong class="num">{{ fmtPct(o.uptime_24h) }}</strong></p>
-      <NuxtLink v-if="o.open_incidents" to="/incidents" class="incidents">
-        {{ o.open_incidents }} {{ o.open_incidents > 1 ? 'incidents en cours' : 'incident en cours' }}
-      </NuxtLink>
+      <div class="block">
+        <p class="health-title">Disponibilité</p>
+        <p class="uptime">24 h <strong class="num">{{ fmtPct(o.uptime_24h) }}</strong></p>
+        <StatusRing :counts="o.counts" class="ring" />
+      </div>
+      <div class="block">
+        <p class="health-title">Incidents</p>
+        <NuxtLink v-if="o.open_incidents" to="/incidents" class="incidents">
+          {{ o.open_incidents }} {{ o.open_incidents > 1 ? 'incidents en cours' : 'incident en cours' }}
+        </NuxtLink>
+        <p v-else class="none">Aucun incident en cours</p>
+      </div>
     </section>
     <LiveStatus class="live" />
   </aside>
@@ -54,12 +62,13 @@ const toList = computed(() => ({ path: home.value, query: { vue: 'liste', ...(ro
 .health .up .n { color: var(--up); }
 .jump { display: flex; align-items: baseline; gap: 10px; color: inherit; text-decoration: none; }
 .jump:hover { text-decoration: underline; text-underline-offset: 3px; }
-.uptime {
-  margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft);
-  font-size: var(--step--1); color: var(--ink-2); display: flex; justify-content: space-between; gap: 8px;
-}
+/* Chaque bloc a son titre, séparé du précédent par un filet. */
+.block { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.uptime { margin: 0; font-size: var(--step--1); color: var(--ink-2); display: flex; justify-content: space-between; gap: 8px; }
 .uptime strong { color: var(--ink); font-weight: 500; }
-.incidents { display: block; margin-top: 12px; font-size: var(--step--1); color: var(--down); text-decoration: none; }
+.ring { margin-top: 16px; }
+.incidents { display: block; font-size: var(--step--1); color: var(--down); text-decoration: none; }
+.none { margin: 0; font-size: var(--step--1); color: var(--ink-3); }
 .incidents:hover { text-decoration: underline; }
 .live { margin-top: auto; }
 @media (max-width: 960px) { .side { display: none; } }
