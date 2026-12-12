@@ -24,8 +24,7 @@ function load(d: MonitorDefaults) {
 watch(data, (d) => { if (d) load(d) }, { immediate: true })
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function run(fn: () => Promise<MonitorDefaults>) {
   saving.value = true
   message.value = ''
@@ -87,7 +86,6 @@ const reset = () => run(() => api<MonitorDefaults>('settings/defaults', { method
           <button type="submit" class="btn primary" :disabled="saving">{{ saving ? S.saving : S.save }}</button>
           <button v-if="data.stored" type="button" class="btn" :disabled="saving" @click="reset">{{ S.reset }}</button>
           <span v-else class="sp-tag">Valeurs d'origine</span>
-          <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
         </div>
       </div>
     </form>

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -48,12 +50,34 @@ func (s *Server) findFavicon(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	out := map[string]string{"icon_url": "", "preview": ""}
-	if ic, err := favicon.Find(ctx, in.URL); err == nil {
+	// reason : pourquoi il n'y a pas d'icône quand la page du site n'a pas répondu 200 (403 anti-robot, 404, 5xx) ou n'a pas
+	// répondu du tout. Vide quand une icône est trouvée, ou quand la page est lue et n'en a simplement pas.
+	out := map[string]string{"icon_url": "", "preview": "", "reason": ""}
+	ic, err := favicon.Find(ctx, in.URL)
+	var nf *favicon.NotFoundError
+	switch {
+	case err == nil:
 		out["icon_url"] = ic.URL
 		out["preview"] = "data:" + ic.ContentType + ";base64," + base64.StdEncoding.EncodeToString(ic.Data)
+	case errors.As(err, &nf) && nf.Unreachable:
+		out["reason"] = "Le site ne répond pas (délai dépassé, nom introuvable ou connexion refusée)."
+	case errors.As(err, &nf) && nf.Status != 0:
+		out["reason"] = "Le site a répondu " + statusText(nf.Status) + "."
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// statusText : un code HTTP avec ce qu'il veut dire, quand c'est utile (« 403 (accès refusé, souvent un filtrage des robots) »).
+func statusText(code int) string {
+	switch {
+	case code == 401 || code == 403 || code == 429:
+		return fmt.Sprintf("%d (accès refusé, souvent un filtrage des robots)", code)
+	case code == 404:
+		return "404 (page introuvable)"
+	case code >= 500:
+		return fmt.Sprintf("%d (erreur du serveur)", code)
+	}
+	return fmt.Sprint(code)
 }
 
 // manualIcon télécharge l'icône saisie dans un formulaire. Champ vide : nil, true (recherche automatique).
@@ -65,7 +89,12 @@ func manualIcon(ctx context.Context, w http.ResponseWriter, raw string) (*model.
 	}
 	ic, err := favicon.Fetch(ctx, raw)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "icône : cette adresse ne renvoie pas une image utilisable (PNG, ICO, SVG, GIF, JPEG ou WebP, 512 Ko au plus)")
+		msg := "icône : cette adresse ne renvoie pas une image utilisable (PNG, ICO, SVG, GIF, JPEG ou WebP, 512 Ko au plus)"
+		var se favicon.StatusError
+		if errors.As(err, &se) { // le serveur a répondu autre chose que 200 : on le dit
+			msg = "icône : cette adresse a répondu " + statusText(se.Code) + ", pas une image"
+		}
+		writeErr(w, http.StatusBadRequest, msg)
 		return nil, false
 	}
 	return ic, true

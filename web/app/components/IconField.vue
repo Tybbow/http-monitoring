@@ -30,7 +30,7 @@ async function search() {
   searching.value = true
   message.value = ''
   try {
-    const r = await api<{ icon_url: string; preview: string }>('favicon', { method: 'POST', body: { url: props.pageUrl.trim() } })
+    const r = await api<{ icon_url: string; preview: string; reason?: string }>('favicon', { method: 'POST', body: { url: props.pageUrl.trim() } })
     if (mine !== token) return
     lastOrigin = origin
     if (r.icon_url) {
@@ -38,7 +38,8 @@ async function search() {
       preview.value = r.preview
       found.value = true
     } else {
-      message.value = 'Aucune icône trouvée sur ce site.'
+      // Le site n'a pas répondu 200 (403 anti-robot, 404, 5xx…) : on dit lequel, c'est souvent la raison.
+      message.value = r.reason ? `${r.reason} Aucune icône trouvée.` : 'Aucune icône trouvée sur ce site.'
       if (found.value) { address.value = ''; preview.value = ''; found.value = false } // celle d'un autre site : on l'enlève
     }
   } catch {

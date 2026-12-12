@@ -13,8 +13,7 @@ watch(data, (d) => { if (d) hours.value = d.keep_hours }, { immediate: true })
 const dirty = computed(() => !!data.value && Number(hours.value) !== data.value.keep_hours)
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function save() {
   saving.value = true
   message.value = ''
@@ -59,7 +58,6 @@ const n = (v: number) => v.toLocaleString('fr-FR')
         </div>
         <div class="sp-actions">
           <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
-          <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
         </div>
       </form>
     </template>

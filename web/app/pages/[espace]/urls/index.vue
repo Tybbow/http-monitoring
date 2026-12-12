@@ -110,11 +110,18 @@ async function remove(m: Monitor) {
   }
 }
 
-// Après un ajout, la liste le confirme et mène à la page de l'URL.
+// Après un ajout, une notification le confirme, une seule fois à l'arrivée, et mène à la page de l'URL. L'adresse perd
+// alors son paramètre : recharger la page ne la répète pas.
+const { toast } = useToasts()
 const added = computed(() => {
   const id = String(route.query.ajoutee ?? '')
   return id ? (monitors.value ?? []).find(m => m.id === id) : undefined
 })
+watch(added, (m) => {
+  if (!m) return
+  toast({ id: `ajoutee-${m.id}`, kind: 'ok', title: 'URL ajoutée', text: `${m.name} · ${m.domain}`, to: `/monitors/${m.id}`, ms: 5000 })
+  router.replace({ query: { ...route.query, ajoutee: undefined } })
+}, { immediate: true })
 const ALERTS = [{ key: 'alert_enabled', label: L.alerts.down }, { key: 'alert_slow', label: L.alerts.slow }] as const
 // Dernière requête en une ligne courte ; la cause complète est dans l'infobulle.
 const lastText = (m: Monitor) => {
@@ -139,9 +146,6 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
       <NuxtLink :to="`${root}/urls/nouvelle`" class="btn primary">{{ L.add }}</NuxtLink>
     </header>
 
-    <p v-if="added" class="added" role="status">
-      URL ajoutée : <strong>{{ added.name }}</strong>. <NuxtLink :to="`/monitors/${added.id}`">Voir sa page</NuxtLink>
-    </p>
     <p v-if="failure" class="err" role="alert">{{ failure }}</p>
 
     <p v-if="error" class="err" role="alert">{{ adminLabels.common.error }}</p>
@@ -227,7 +231,6 @@ const lastTitle = (m: Monitor) => (m.enabled && m.last_check && !m.last_check.su
 <style scoped>
 .head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 32px; margin-bottom: 28px; }
 .intro { margin: 10px 0 0; max-width: 62ch; text-wrap: pretty; }
-.added { margin: 0 0 20px; color: var(--up); }
 .err { color: var(--down); font-weight: 600; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 0 20px; }
 .search {

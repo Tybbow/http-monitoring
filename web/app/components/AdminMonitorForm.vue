@@ -169,7 +169,7 @@ const iconHint = computed(() => {
 })
 
 const error = ref('')
-const done = ref('') // confirmation d'une modification : affichée sous le bouton, là où le regard est
+const { toast } = useToasts() // la confirmation d'une modification s'affiche en notification
 const testing = ref(false)
 const saving = ref(false)
 const result = ref<ProbeResult | null>(null)
@@ -189,14 +189,13 @@ async function test() {
 
 async function save() {
   error.value = ''
-  done.value = ''
   saving.value = true
   try {
     const saved = editing.value
       ? await api<Monitor>(`monitors/${m!.id}`, { method: 'PATCH', body: editPayload() })
       : await api<Monitor>('monitors', { method: 'POST', body: createPayload() })
     emit('saved', saved)
-    if (editing.value) done.value = L.saved
+    if (editing.value) toast({ kind: 'ok', title: L.saved, text: saved.name, to: `/monitors/${saved.id}`, ms: 5000 })
   } catch (e) {
     error.value = apiError(e)
   } finally {
@@ -218,7 +217,7 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 
 <template>
   <div>
-    <form class="form" @submit.prevent="save" @invalid.capture="openInvalid" @input="done = ''">
+    <form class="form" @submit.prevent="save" @invalid.capture="openInvalid">
       <section class="grp">
         <div v-if="editing" class="field wide">
           <span>{{ L.urlFixed }}</span>
@@ -396,7 +395,6 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
         </button>
         <button type="button" class="btn" :disabled="testing || !form.url" @click="test">{{ testing ? L.testing : L.test }}</button>
       </div>
-      <p v-if="done" class="done" role="status">{{ done }}</p>
     </form>
 
     <section v-if="result" class="result" aria-live="polite">
@@ -457,7 +455,6 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 
 <style scoped>
 .form { display: grid; gap: 40px; max-width: 760px; }
-.done { margin: -24px 0 0; color: var(--up); font-weight: 600; }
 .grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 20px; align-content: start; }
 .grp.one { display: block; }
 .grp.one .section-title { margin-bottom: 16px; }

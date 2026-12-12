@@ -15,8 +15,7 @@ type Draft = {
 const blank = (): Draft => ({ id: null, name: '', kind: 'slack', enabled: true, all_domains: true, domain_ids: [], url: '', token: '', secret: '', chat_id: '' })
 const draft = ref<Draft | null>(null)
 const asking = ref<string | null>(null) // connecteur dont on demande la confirmation de suppression
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback(m => /SECRETS_KEY/.test(m)) // notification ; le cas SECRETS_KEY a son encadré
 const busy = ref(false)
 const testing = ref<string | null>(null) // 'form' ou l'identifiant d'un connecteur de la liste
 
@@ -184,7 +183,6 @@ const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.dom
       </form>
       <div v-else class="acts"><button type="button" class="btn" @click="open()">{{ L.add }}</button></div>
 
-      <p v-if="message && !hasKeyProblem" class="msg" :class="failed ? 'down-t' : 'up-t'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
     </template>
   </section>
 </template>

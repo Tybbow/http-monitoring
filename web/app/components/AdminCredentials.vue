@@ -11,8 +11,7 @@ type Draft = { id: string | null; name: string; kind: Credential['kind']; header
 const blank = (): Draft => ({ id: null, name: '', kind: 'bearer', header_name: '', username: '', secret: '' })
 const draft = ref<Draft | null>(null)
 const asking = ref<string | null>(null) // identifiant dont on demande la confirmation de suppression
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback(m => /SECRETS_KEY/.test(m)) // notification ; le cas SECRETS_KEY a son encadré
 const busy = ref(false)
 
 const secretLabel = computed(() => !draft.value ? '' : draft.value.kind === 'basic' ? L.secretBasic : draft.value.kind === 'bearer' ? L.secretBearer : L.secretHeader)
@@ -117,7 +116,6 @@ const hasKeyProblem = computed(() => failed.value && /SECRETS_KEY/.test(message.
       </form>
       <div v-else class="acts"><button type="button" class="btn" @click="open()">{{ L.add }}</button></div>
 
-      <p v-if="message && !hasKeyProblem" class="msg" :class="failed ? 'down-t' : 'up-t'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
     </template>
   </section>
 </template>

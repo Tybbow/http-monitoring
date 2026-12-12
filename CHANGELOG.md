@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.2 (12 décembre 2026)
+
+- Notifications : les résultats d'un bouton « Enregistrer » (réglages, identifiants, connecteurs, groupes, modification d'une URL…) ne s'écrivent plus à côté du bouton. Ils s'affichent dans les petites fenêtres en haut à droite que le site utilisait déjà pour les incidents : même apparence (titre, texte, barre de temps, pause au survol, croix), verte pour une confirmation, rouge pour une erreur. La cloche et l'administration partagent la même pile.
+- URL ajoutée : une notification apparaît une fois en arrivant sur la liste, avec un lien vers la page de l'URL, à la place de la bannière. Recharger la page ne la répète pas.
+- Groupes : « Tout sélectionner » dans chaque rectangle, et un domaine sélectionné reste affiché quand on change la recherche (chercher, sélectionner, chercher autre chose, sélectionner, puis une seule flèche). Les flèches préparent le groupe, et un bouton « Enregistrer les domaines » l'enregistre (avec « Annuler les modifications », un marqueur « non enregistré » et une confirmation avant de quitter la page).
+- Un bouton grisé n'affiche plus le curseur d'attente (l'anneau de chargement) au survol.
+- Ajout d'une URL : quand la recherche du favicon échoue parce que le site n'a pas répondu 200, la raison est indiquée (« Le site a répondu 403 (accès refusé, souvent un filtrage des robots). Aucune icône trouvée. »). Même chose quand l'adresse d'icône saisie répond autre chose que 200. `POST /api/favicon` renvoie un champ `reason`.
+
 ## 1.9.1 (11 décembre 2026)
 
 - Graphique de latence : Minimum, Moyenne et Maximum ne sont plus désactivés en mode « Données brutes ». C'est l'un ou l'autre : choisir un de ces boutons quitte les données brutes (et ne garde que lui), choisir les données brutes les décoche.

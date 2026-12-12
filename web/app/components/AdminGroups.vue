@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Gestion des groupes : la liste de tous les groupes (choisir, supprimer, créer), puis deux rectangles, « Domaines » et le
-// groupe choisi, avec une flèche pour ajouter les domaines sélectionnés au groupe et une pour les en retirer.
+// Gestion des groupes : la liste de tous les groupes (choisir, renommer, supprimer, créer), puis deux rectangles, « Domaines »
+// et le groupe choisi, avec une flèche pour ajouter les domaines sélectionnés au groupe et une pour les en retirer. Les
+// flèches préparent le groupe : « Enregistrer les domaines » l'enregistre, et une notification le confirme.
 import type { DomainSummary, Group } from '~/utils/types'
 
 const L = adminLabels.groups
@@ -17,33 +18,60 @@ watchEffect(() => {
 })
 
 const sorted = computed(() => [...(domains.value ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })))
-const inGroup = computed(() => new Set(chosen.value?.domain_ids ?? []))
+// Brouillons : les domaines d'un groupe tels que les flèches les ont mis, tant qu'ils ne sont pas enregistrés.
+const drafts = reactive<Record<string, string[]>>({})
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
+const membersOf = (g: Group) => drafts[g.id] ?? g.domain_ids
+const dirtyOf = (g: Group) => drafts[g.id] !== undefined && !sameSet(drafts[g.id]!, g.domain_ids)
+function setDraft(g: Group, next: string[]) {
+  if (sameSet(next, g.domain_ids)) delete drafts[g.id]
+  else drafts[g.id] = next
+}
+const members = computed(() => (chosen.value ? membersOf(chosen.value) : []))
+const dirty = computed(() => !!chosen.value && dirtyOf(chosen.value))
+const anyDirty = computed(() => (groups.value ?? []).some(dirtyOf))
+const inGroup = computed(() => new Set(members.value))
 const outside = computed(() => sorted.value.filter(d => !inGroup.value.has(d.id)))
 const inside = computed(() => sorted.value.filter(d => inGroup.value.has(d.id)))
-// Recherche dans chaque rectangle : seuls les domaines affichés se sélectionnent et se déplacent.
+// Sélection de chaque rectangle. Changer de groupe la vide.
+const pickedOut = ref<string[]>([])
+const pickedIn = ref<string[]>([])
+// Recherche dans chaque rectangle. Un domaine sélectionné reste affiché même quand la recherche change : on peut chercher,
+// sélectionner, chercher autre chose, sélectionner, puis cliquer sur la flèche une seule fois.
 const searchOut = ref('')
 const searchIn = ref('')
 const matching = (list: DomainSummary[], q: string) => {
   const t = q.trim().toLowerCase()
   return t ? list.filter(d => d.name.toLowerCase().includes(t)) : list
 }
-const outsideShown = computed(() => matching(outside.value, searchOut.value))
-const insideShown = computed(() => matching(inside.value, searchIn.value))
-
-// Sélection de chaque rectangle. Changer de groupe ou déplacer des domaines la vide.
-const pickedOut = ref<string[]>([])
-const pickedIn = ref<string[]>([])
+const matchOut = computed(() => matching(outside.value, searchOut.value)) // ceux qui correspondent à la recherche
+const matchIn = computed(() => matching(inside.value, searchIn.value))
+const shownWith = (list: DomainSummary[], match: DomainSummary[], picked: string[]) => {
+  const ids = new Set(match.map(d => d.id))
+  return list.filter(d => ids.has(d.id) || picked.includes(d.id)) // la liste garde son ordre
+}
+const outsideShown = computed(() => shownWith(outside.value, matchOut.value, pickedOut.value))
+const insideShown = computed(() => shownWith(inside.value, matchIn.value, pickedIn.value))
 watch(chosenId, () => { pickedOut.value = []; pickedIn.value = []; searchOut.value = ''; searchIn.value = '' })
-// Un domaine sélectionné puis masqué par la recherche n'est plus sélectionné.
-const selOut = computed(() => outsideShown.value.filter(d => pickedOut.value.includes(d.id)).map(d => d.id))
-const selIn = computed(() => insideShown.value.filter(d => pickedIn.value.includes(d.id)).map(d => d.id))
+// Les domaines sélectionnés sont tous affichés : ce sont ceux que la flèche déplace.
+const selOut = computed(() => outside.value.filter(d => pickedOut.value.includes(d.id)).map(d => d.id))
+const selIn = computed(() => inside.value.filter(d => pickedIn.value.includes(d.id)).map(d => d.id))
 const flip = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
 const toggleOut = (id: string) => { pickedOut.value = flip(pickedOut.value, id) }
 const toggleIn = (id: string) => { pickedIn.value = flip(pickedIn.value, id) }
+// « Tout sélectionner » : les domaines qui correspondent à la recherche ; un second clic les désélectionne (les autres
+// domaines déjà sélectionnés ne bougent pas).
+const allOut = computed(() => matchOut.value.length > 0 && matchOut.value.every(d => pickedOut.value.includes(d.id)))
+const allIn = computed(() => matchIn.value.length > 0 && matchIn.value.every(d => pickedIn.value.includes(d.id)))
+const withAll = (picked: string[], match: DomainSummary[], all: boolean) => {
+  const ids = match.map(d => d.id)
+  return all ? picked.filter(id => !ids.includes(id)) : [...new Set([...picked, ...ids])]
+}
+const toggleAllOut = () => { pickedOut.value = withAll(pickedOut.value, matchOut.value, allOut.value) }
+const toggleAllIn = () => { pickedIn.value = withAll(pickedIn.value, matchIn.value, allIn.value) }
 
 const busy = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // les résultats s'affichent en notification
 async function run<T>(job: () => Promise<T>, done?: string): Promise<T | undefined> {
   busy.value = true
   message.value = ''
@@ -86,23 +114,44 @@ async function rename(g: Group) {
 }
 async function remove(g: Group) {
   await run(() => api(`groups/${g.id}`, { method: 'DELETE' }), L.removed(g.name))
+  delete drafts[g.id]
   asking.value = null
 }
 
-// Les flèches envoient la liste complète des domaines du groupe.
-async function move(add: boolean) {
+// Les flèches ne font que préparer le groupe : rien n'est enregistré avant « Enregistrer les domaines ».
+function move(add: boolean) {
   const g = chosen.value
   if (!g) return
   const picked = add ? selOut.value : selIn.value
-  const next = add ? [...g.domain_ids, ...picked] : g.domain_ids.filter(id => !picked.includes(id))
-  await run(() => api(`groups/${g.id}/domains`, { method: 'PUT', body: { domain_ids: next } }))
-  if (!failed.value) { pickedOut.value = pickedOut.value.filter(id => !picked.includes(id)); pickedIn.value = pickedIn.value.filter(id => !picked.includes(id)) }
+  const now = membersOf(g)
+  setDraft(g, add ? [...now, ...picked] : now.filter(id => !picked.includes(id)))
+  pickedOut.value = pickedOut.value.filter(id => !picked.includes(id))
+  pickedIn.value = pickedIn.value.filter(id => !picked.includes(id))
 }
+async function saveDomains() {
+  const g = chosen.value
+  if (!g || !dirty.value) return
+  const known = new Set((domains.value ?? []).map(d => d.id)) // un domaine supprimé entre-temps n'est pas renvoyé
+  const next = membersOf(g).filter(id => known.has(id))
+  const done = await run(() => api<Group>(`groups/${g.id}/domains`, { method: 'PUT', body: { domain_ids: next } }))
+  if (done) { delete drafts[g.id]; message.value = L.domainsSaved(g.name, next.length) }
+}
+function cancelChanges() {
+  if (chosen.value) delete drafts[chosen.value.id]
+  pickedOut.value = []
+  pickedIn.value = []
+}
+
+// Des modifications non enregistrées ne se perdent pas sans prévenir.
+onBeforeRouteLeave(() => !anyDirty.value || window.confirm(L.leave))
+const warnUnload = (e: BeforeUnloadEvent) => { if (anyDirty.value) e.preventDefault() }
+onMounted(() => window.addEventListener('beforeunload', warnUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
 </script>
 
 <template>
   <div class="groups">
-    <p v-if="dErr || gErr" class="msg down-t" role="alert">{{ adminLabels.common.error }}</p>
+    <p v-if="dErr || gErr" class="err" role="alert">{{ adminLabels.common.error }}</p>
     <LoadingSpinner v-else-if="!groups || !domains" />
     <template v-else>
       <section class="card" aria-labelledby="g-list">
@@ -118,7 +167,7 @@ async function move(add: boolean) {
             <template v-else>
               <button type="button" class="pick" :aria-pressed="g.id === chosenId" :aria-label="L.open(g.name)" @click="chosenId = g.id">
                 <strong>{{ g.name }}</strong>
-                <span class="muted">{{ L.members(g.domain_ids.length) }}</span>
+                <span class="muted">{{ L.members(membersOf(g).length) }}<template v-if="dirtyOf(g)"> · <em class="unsaved">{{ L.unsavedShort }}</em></template></span>
               </button>
               <div v-if="asking === g.id" class="ask">
                 <span>{{ L.removeAsk(g.name) }}</span>
@@ -139,7 +188,6 @@ async function move(add: boolean) {
           </label>
           <button type="submit" class="btn primary" :disabled="busy || !name.trim()">{{ busy ? L.creating : L.create }}</button>
         </form>
-        <p v-if="message" class="msg" :class="failed ? 'down-t' : 'up-t'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
       </section>
 
       <section class="card" aria-labelledby="g-move">
@@ -153,7 +201,10 @@ async function move(add: boolean) {
               <div class="box-head">
                 <strong>{{ L.domains }}</strong>
                 <span class="muted">{{ L.domainsHint }} · {{ searchOut.trim() ? L.shownOf(outsideShown.length, outside.length) : outside.length }}<template v-if="selOut.length"> · {{ L.selected(selOut.length) }}</template></span>
-                <input v-if="outside.length" v-model="searchOut" type="search" class="input find" :placeholder="L.search" :aria-label="`${L.search} : ${L.domains}`">
+                <div v-if="outside.length" class="tools">
+                  <input v-model="searchOut" type="search" class="input find" :placeholder="L.search" :aria-label="`${L.search} : ${L.domains}`">
+                  <button type="button" class="btn all" :disabled="busy || !matchOut.length" @click="toggleAllOut">{{ allOut ? L.deselectAll : L.selectAll }}</button>
+                </div>
               </div>
               <p v-if="!outside.length" class="muted empty">{{ L.emptyDomains }}</p>
               <p v-else-if="!outsideShown.length" class="muted empty">{{ L.noMatch }}</p>
@@ -177,7 +228,10 @@ async function move(add: boolean) {
               <div class="box-head">
                 <strong>{{ chosen.name }}</strong>
                 <span class="muted">{{ searchIn.trim() ? L.shownOf(insideShown.length, inside.length) : L.members(inside.length) }}<template v-if="selIn.length"> · {{ L.selected(selIn.length) }}</template></span>
-                <input v-if="inside.length" v-model="searchIn" type="search" class="input find" :placeholder="L.search" :aria-label="`${L.search} : ${chosen.name}`">
+                <div v-if="inside.length" class="tools">
+                  <input v-model="searchIn" type="search" class="input find" :placeholder="L.search" :aria-label="`${L.search} : ${chosen.name}`">
+                  <button type="button" class="btn all" :disabled="busy || !matchIn.length" @click="toggleAllIn">{{ allIn ? L.deselectAll : L.selectAll }}</button>
+                </div>
               </div>
               <p v-if="!inside.length" class="muted empty">{{ L.emptyGroup }}</p>
               <p v-else-if="!insideShown.length" class="muted empty">{{ L.noMatch }}</p>
@@ -187,6 +241,11 @@ async function move(add: boolean) {
                 </li>
               </ul>
             </div>
+          </div>
+          <div class="save-row">
+            <button type="button" class="btn primary" :disabled="busy || !dirty" @click="saveDomains">{{ busy ? L.saving : L.saveDomains }}</button>
+            <button v-if="dirty" type="button" class="btn" :disabled="busy" @click="cancelChanges">{{ L.cancelChanges }}</button>
+            <span v-if="dirty" class="unsaved-note">{{ L.unsaved }}</span>
           </div>
         </template>
       </section>
@@ -218,7 +277,12 @@ async function move(add: boolean) {
 .box { display: grid; grid-template-rows: auto minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); min-height: 220px; }
 .box-head { display: grid; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
 .box-head .muted { font-size: var(--step--1); }
-.find { margin-top: 6px; font-size: var(--step--1); padding: 6px 10px; }
+.tools { display: flex; gap: 8px; margin-top: 6px; }
+.find { flex: 1; min-width: 0; font-size: var(--step--1); padding: 6px 10px; }
+.all { flex: none; padding: 5px 10px; font-size: var(--step--1); }
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.unsaved { font-style: normal; color: var(--degraded); }
+.unsaved-note { font-size: var(--step--1); color: var(--degraded); }
 .box > .empty { padding: 14px; }
 .doms { list-style: none; margin: 0; padding: 4px; max-height: 420px; overflow-y: auto; display: grid; align-content: start; gap: 1px; }
 .dom {
@@ -233,9 +297,7 @@ async function move(add: boolean) {
 .dom:disabled { cursor: wait; opacity: 0.6; }
 .arrows { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .arrow { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; }
-.up-t { color: var(--up); }
-.down-t { color: var(--down); }
-.msg { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.err { margin: 0; color: var(--down); font-weight: 600; }
 @media (max-width: 760px) {
   .item > .btn, .item > .ask { margin-left: 10px; } /* sous le nom, aligné avec lui */
   .shuttle { grid-template-columns: minmax(0, 1fr); }

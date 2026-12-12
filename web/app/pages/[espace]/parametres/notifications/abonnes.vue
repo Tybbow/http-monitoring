@@ -13,16 +13,15 @@ const { now } = useLiveState()
 
 const removing = ref<string | null>(null)
 const busy = ref(false)
-const listError = ref('')
+const { toast } = useToasts()
 async function remove(id: string) {
   busy.value = true
-  listError.value = ''
   try {
     await api(`subscribers/${id}`, { method: 'DELETE' })
     removing.value = null
     await refresh()
   } catch (e) {
-    listError.value = apiError(e)
+    toast({ kind: 'error', title: apiError(e) })
   } finally {
     busy.value = false
   }
@@ -65,7 +64,6 @@ const domainsOf = (s: Subscriber) => s.all_domains ? L.allDomains : s.domains.ma
           </table>
         </div>
         <p v-else class="empty none">{{ L.none }}</p>
-        <p v-if="listError" class="sp-msg sp-bad pad-msg" role="alert">{{ listError }}</p>
       </div>
     </template>
   </SettingsPanel>

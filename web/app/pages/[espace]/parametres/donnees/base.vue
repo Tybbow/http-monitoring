@@ -16,8 +16,7 @@ watch(ret, (r) => { if (r) Object.assign(form, { raw_days: r.raw_days, hourly_da
 const dirty = computed(() => !!ret.value && (Number(form.raw_days) !== ret.value.raw_days
   || Number(form.hourly_days) !== ret.value.hourly_days || Number(form.daily_days) !== ret.value.daily_days))
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function send(method: 'PUT' | 'DELETE') {
   saving.value = true
   message.value = ''
@@ -90,7 +89,6 @@ const since = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('f
           <div class="sp-actions">
             <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
             <button v-if="ret.stored" type="button" class="btn" :disabled="saving" @click="send('DELETE')">Valeurs d'origine</button>
-            <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
           </div>
         </form>
       </template>

@@ -42,8 +42,7 @@ const servers = computed(() => (data.value?.value ?? '').split(',').map(v => v.t
 const addresses = computed(() => (data.value?.address ?? '').split(',').filter(Boolean))
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function send(value: string) {
   saving.value = true
   message.value = ''
@@ -108,7 +107,6 @@ async function send(value: string) {
         <div class="sp-actions">
           <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
           <button v-if="data.source === 'interface'" type="button" class="btn" :disabled="saving" @click="send('')">Revenir au .env</button>
-          <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
         </div>
       </form>
     </template>

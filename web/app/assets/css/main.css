@@ -158,7 +158,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.15; }
   transition: border-color 150ms, background-color 150ms;
 }
 .btn:hover:not(:disabled) { border-color: var(--ink-3); }
-.btn:disabled { opacity: 0.6; cursor: wait; }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; } /* pas le curseur d'attente : un bouton grisé n'attend rien */
 .btn.danger { color: var(--down); border-color: color-mix(in srgb, var(--down) 60%, transparent); }
 .btn.danger:hover:not(:disabled) { background: var(--down); color: var(--paper); border-color: var(--down); }
 .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }

@@ -44,6 +44,22 @@ var (
 	ErrNotImage = errors.New("l'adresse ne renvoie pas une image utilisable")
 )
 
+// StatusError : le serveur a répondu autre chose qu'un statut 2xx.
+type StatusError struct{ Code int }
+
+func (e StatusError) Error() string { return fmt.Sprintf("statut %d", e.Code) }
+
+// NotFoundError : aucune icône, avec ce que la page d'accueil a répondu quand ce n'était pas une page (403 anti-robot,
+// 404, 5xx : Status), ou qu'elle n'a pas répondu du tout (Unreachable : délai dépassé, DNS, connexion). Status vaut 0 quand
+// la page a été lue : le site n'a simplement pas d'icône. Is(ErrNotFound) reste vrai.
+type NotFoundError struct {
+	Status      int
+	Unreachable bool
+}
+
+func (e *NotFoundError) Error() string        { return ErrNotFound.Error() }
+func (e *NotFoundError) Is(target error) bool { return target == ErrNotFound }
+
 const (
 	htmlAccept  = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 	imageAccept = "image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5" // sans avif ni webp : on ne sait pas lire tous les formats
@@ -58,15 +74,25 @@ func Find(ctx context.Context, pageURL string) (*model.Icon, error) {
 	}
 	f := newFinder()
 	defer f.client.CloseIdleConnections()
-	if ic := f.site(ctx, &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}); ic != nil {
+	ic, pageErr := f.site(ctx, &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"})
+	if ic != nil {
 		return ic, nil
 	}
 	if parent := parentOf(u); parent != nil {
-		if ic := f.site(ctx, parent); ic != nil {
+		if ic, _ := f.site(ctx, parent); ic != nil {
 			return ic, nil
 		}
 	}
-	return nil, ErrNotFound
+	// Rien trouvé : on dit ce que la page du site a répondu, c'est souvent la raison (403 anti-robot).
+	nf := &NotFoundError{}
+	var se StatusError
+	switch {
+	case errors.As(pageErr, &se):
+		nf.Status = se.Code
+	case pageErr != nil:
+		nf.Unreachable = true
+	}
+	return nil, nf
 }
 
 // Saver enregistre le résultat d'une recherche (voir db.Store).
@@ -94,6 +120,10 @@ func Fetch(ctx context.Context, rawURL string) (*model.Icon, error) {
 	f := newFinder()
 	defer f.client.CloseIdleConnections()
 	body, _, err := f.fetch(ctx, u.String(), imageAccept, maxIcon)
+	var se StatusError
+	if errors.As(err, &se) {
+		return nil, fmt.Errorf("%w : %w", ErrNotImage, se) // reste ErrNotImage, et l'appelant peut dire le statut reçu
+	}
 	if err != nil || len(body) > maxIcon {
 		return nil, ErrNotImage
 	}
@@ -146,20 +176,22 @@ func (f *finder) fetch(ctx context.Context, rawURL, accept string, limit int) (b
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, nil, fmt.Errorf("statut %d", resp.StatusCode)
+		return nil, nil, StatusError{Code: resp.StatusCode}
 	}
 	body, err = io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	return body, resp.Request.URL, err
 }
 
-// site cherche l'icône d'un site à partir de sa page d'accueil.
-func (f *finder) site(ctx context.Context, home *url.URL) *model.Icon {
+// site cherche l'icône d'un site à partir de sa page d'accueil. Retourne aussi l'erreur de la page d'accueil (nil quand
+// elle a répondu), pour dire pourquoi il n'y a rien quand c'est le cas.
+func (f *finder) site(ctx context.Context, home *url.URL) (*model.Icon, error) {
 	var (
 		cands    []candidate
 		manifest string
 		root     = home // origine des chemins d'usage : celle de la page après d'éventuelles redirections
 	)
-	if page, final, _ := f.fetch(ctx, home.String(), htmlAccept, maxPage); len(page) > 0 {
+	page, final, pageErr := f.fetch(ctx, home.String(), htmlAccept, maxPage)
+	if len(page) > 0 {
 		// Une page illisible (403 anti-robot, hôte injoignable) n'empêche pas d'essayer les chemins d'usage.
 		cands, manifest = parsePage(page[:min(len(page), maxPage)], final)
 		root = &url.URL{Scheme: final.Scheme, Host: final.Host, Path: "/"}
@@ -173,9 +205,9 @@ func (f *finder) site(ctx context.Context, home *url.URL) *model.Icon {
 		best = f.pick(ctx, f.manifestIcons(ctx, manifest), best)
 	}
 	if best == nil {
-		return nil
+		return nil, pageErr
 	}
-	return &model.Icon{URL: best.url, ContentType: best.img.ctype, Data: best.data}
+	return &model.Icon{URL: best.url, ContentType: best.img.ctype, Data: best.data}, nil
 }
 
 // candidate : une adresse d'image trouvée sur le site, avec la taille déclarée (0 = inconnue, vector = vectoriel).

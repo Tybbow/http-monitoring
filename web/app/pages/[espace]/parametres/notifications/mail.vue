@@ -22,8 +22,7 @@ const dirty = computed(() => {
 const body = () => ({ ...draft, port: Number(draft.port) || 465 })
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function send(method: 'PUT' | 'DELETE') {
   saving.value = true
   message.value = ''
@@ -42,8 +41,7 @@ async function send(method: 'PUT' | 'DELETE') {
 
 const testTo = ref('')
 const testing = ref(false)
-const testMsg = ref('')
-const testFailed = ref(false)
+const { message: testMsg, failed: testFailed } = useFeedback()
 async function sendTest() {
   testing.value = true
   testMsg.value = ''
@@ -113,7 +111,6 @@ async function sendTest() {
         <div class="sp-actions">
           <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
           <button v-if="settings.source === 'database'" type="button" class="btn" :disabled="saving" @click="send('DELETE')">{{ L.backToEnv }}</button>
-          <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
         </div>
       </form>
 
@@ -127,7 +124,6 @@ async function sendTest() {
         </div>
         <div class="sp-actions">
           <button type="submit" class="btn" :disabled="testing || !testTo.trim() || !draft.host.trim()">{{ testing ? L.testSending : L.testSend }}</button>
-          <p v-if="testMsg" class="sp-msg" :class="testFailed ? 'sp-bad' : ''" role="status">{{ testMsg }}</p>
         </div>
       </form>
     </template>

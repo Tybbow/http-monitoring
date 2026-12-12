@@ -494,3 +494,55 @@ func TestFindSendsBrowserHeaders(t *testing.T) {
 		t.Fatalf("saisie manuelle : mêmes en-têtes : %v", err)
 	}
 }
+
+// Sans icône, l'erreur dit ce que la page d'accueil a répondu : 403 anti-robot, 5xx, ou une page lue sans icône.
+func TestFindNotFoundReportsPageStatus(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int // statut de toutes les adresses
+		want   int
+	}{{"403 anti-robot", 403, 403}, {"erreur du serveur", 503, 503}, {"page introuvable", 404, 404}} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, _ := newSite(t, nil)
+			srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "non", c.status) })
+			_, _, _, err := find(t, srv)
+			var nf *NotFoundError
+			if !errors.Is(err, ErrNotFound) || !errors.As(err, &nf) || nf.Status != c.want || nf.Unreachable {
+				t.Fatalf("erreur %v (%+v), attendu un NotFoundError de statut %d", err, nf, c.want)
+			}
+		})
+	}
+
+	t.Run("page lue, sans icône", func(t *testing.T) {
+		srv, _ := newSite(t, map[string]func(http.ResponseWriter, *http.Request){"/": home("")})
+		_, _, _, err := find(t, srv)
+		var nf *NotFoundError
+		if !errors.As(err, &nf) || nf.Status != 0 || nf.Unreachable {
+			t.Fatalf("erreur %v (%+v), attendu un NotFoundError sans statut", err, nf)
+		}
+	})
+
+	t.Run("site injoignable", func(t *testing.T) {
+		srv, _ := newSite(t, nil)
+		addr := srv.URL
+		srv.Close() // plus rien n'écoute
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, err := Find(ctx, addr+"/")
+		var nf *NotFoundError
+		if !errors.As(err, &nf) || !nf.Unreachable || nf.Status != 0 {
+			t.Fatalf("erreur %v (%+v), attendu un site injoignable", err, nf)
+		}
+	})
+}
+
+// Une adresse d'icône qui répond autre chose que 200 reste « pas une image », et le statut reçu se retrouve.
+func TestFetchReportsStatus(t *testing.T) {
+	srv, _ := newSite(t, nil)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "non", http.StatusForbidden) })
+	_, err := Fetch(context.Background(), srv.URL+"/logo.png")
+	var se StatusError
+	if !errors.Is(err, ErrNotImage) || !errors.As(err, &se) || se.Code != 403 {
+		t.Fatalf("erreur %v, attendu ErrNotImage avec le statut 403", err)
+	}
+}

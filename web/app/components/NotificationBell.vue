@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Cloche de notifications : les incidents ouverts, avec lu / non lu, et une fenêtre qui s'affiche
-// quelques secondes quand un nouvel incident apparaît (rouge pour une panne, jaune pour une lenteur).
+// quelques secondes quand un nouvel incident apparaît (rouge pour une panne, jaune pour une lenteur). Les fenêtres sont
+// celles de la pile partagée (ToastStack), comme les confirmations de l'administration.
 // L'état « lu » est gardé dans ce navigateur (localStorage) : il n'y a pas de compte utilisateur.
 import type { Incident } from '~/utils/types'
 
-const TOAST_MS = 8000 // durée d'affichage de la fenêtre
 const SHOWN = 10 // notifications listées dans la cloche
 const STORE = 'monitoring-notifications-lues'
 
@@ -34,25 +34,17 @@ function markRead(...ids: string[]) {
 const markAll = () => markRead(...(data.value ?? []).map(i => i.id))
 
 // ---- fenêtres temporaires ----
-interface Toast { id: string; kind: Incident['kind']; title: string; text: string; monitorId: string }
-const toasts = ref<Toast[]>([])
-const reduceMotion = ref(false)
+const { toast } = useToasts()
 const seen = new Set<string>() // incidents déjà vus : l'identifiant ne dit plus lequel est le plus récent
 let ready = false
 
-function toastFor(i: Incident): Toast {
+function show(i: Incident) {
   const slow = i.kind === 'slow'
-  return {
-    id: i.id, kind: i.kind, monitorId: i.monitor_id,
+  toast({
+    id: i.id, kind: i.kind, to: `/monitors/${i.monitor_id}`, onOpen: () => markRead(i.id),
     title: `${slow ? 'Lenteur' : 'Panne'} : ${i.monitor_name}`,
     text: `${i.domain}${i.last_error ? ` · ${i.last_error}` : ''}`,
-  }
-}
-function dismiss(id: string) { toasts.value = toasts.value.filter(t => t.id !== id) }
-function show(i: Incident) {
-  toasts.value = [...toasts.value.filter(t => t.id !== i.id), toastFor(i)].slice(-3)
-  // Avec « réduire les animations », la barre de progression ne bouge pas : un minuteur ferme la fenêtre.
-  if (reduceMotion.value) setTimeout(() => dismiss(i.id), TOAST_MS)
+  })
 }
 
 watch(data, (incidents) => {
@@ -89,7 +81,6 @@ function onStorage(e: StorageEvent) {
   if (e.key === STORE) read.value = new Set(loadSaved() ?? []) // marqué lu dans un autre onglet
 }
 onMounted(() => {
-  reduceMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKey)
   window.addEventListener('storage', onStorage)
@@ -143,24 +134,6 @@ function open1(i: Incident) { markRead(i.id); close() }
       </footer>
     </section>
 
-    <ClientOnly>
-      <Teleport to="body">
-        <div class="toasts" aria-live="polite">
-          <div v-for="t in toasts" :key="t.id" class="toast" :class="t.kind" role="status">
-            <NuxtLink :to="`/monitors/${t.monitorId}`" class="toast-body" @click="markRead(t.id); dismiss(t.id)">
-              <strong>{{ t.title }}</strong>
-              <span>{{ t.text }}</span>
-            </NuxtLink>
-            <button type="button" class="toast-close" aria-label="Fermer la notification" @click="dismiss(t.id)">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-            </button>
-            <span class="progress" aria-hidden="true">
-              <span class="bar" :style="{ animationDuration: `${TOAST_MS}ms` }" @animationend="dismiss(t.id)" />
-            </span>
-          </div>
-        </div>
-      </Teleport>
-    </ClientOnly>
   </div>
 </template>
 
@@ -210,29 +183,4 @@ function open1(i: Incident) { markRead(i.id); close() }
 .empty-n { margin: 0; padding: 28px 14px; text-align: center; color: var(--ink-2); }
 .panel-foot { padding: 10px 14px; border-top: 1px solid var(--line); text-align: center; }
 .panel-foot a { font-size: var(--step--1); color: var(--ink); }
-
-/* Fenêtres temporaires, en haut à droite sous le bandeau. */
-.toasts { position: fixed; top: 68px; right: 16px; z-index: 50; display: grid; gap: 10px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
-.toast {
-  position: relative; pointer-events: auto; overflow: hidden; padding: 14px 44px 18px 16px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.6); animation: slide-in 220ms ease-out;
-}
-.toast.down { --accent: var(--down); border-color: color-mix(in srgb, var(--down) 55%, var(--line)); }
-.toast.slow { --accent: var(--degraded); border-color: color-mix(in srgb, var(--degraded) 55%, var(--line)); }
-.toast-body { display: grid; gap: 2px; color: var(--ink-2); text-decoration: none; }
-.toast-body strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
-.toast-body span { font-size: var(--step--1); overflow-wrap: anywhere; }
-.toast-body:hover strong { text-decoration: underline; }
-.toast-close {
-  position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer;
-  color: var(--ink-3); background: none; border: 0; border-radius: var(--radius);
-}
-.toast-close:hover { color: var(--ink); background: var(--surface-2); }
-/* Barre de temps restant : elle se vide pendant l'affichage et s'arrête quand la souris est dessus. */
-.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line-soft); }
-.bar { display: block; height: 100%; background: var(--accent); transform-origin: left; animation: drain linear forwards; }
-.toast:hover .bar, .toast:focus-within .bar { animation-play-state: paused; }
-@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@keyframes slide-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 </style>

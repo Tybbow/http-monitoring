@@ -40,8 +40,7 @@ const example = computed(() => {
 })
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function run(call: () => Promise<AlertSettings>) {
   saving.value = true
   message.value = ''
@@ -166,7 +165,6 @@ const reset = () => run(() => api<AlertSettings>('settings/alerts', { method: 'D
         <button type="submit" class="btn primary" :disabled="saving || !dirty || badDays">{{ saving ? S.saving : S.save }}</button>
         <button v-if="data.stored" type="button" class="btn" :disabled="saving" @click="reset">{{ S.reset }}</button>
         <p v-if="badDays" class="sp-msg sp-bad" role="alert">Le seuil rouge doit être plus petit que le seuil orange.</p>
-        <p v-else-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
       </div>
     </form>
   </SettingsPanel>

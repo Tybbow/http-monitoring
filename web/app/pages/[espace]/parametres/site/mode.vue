@@ -15,8 +15,7 @@ watch(site, (s) => { if (s) choice.value = s.presentation ? 'public' : 'internal
 const dirty = computed(() => !!site.value && (choice.value === 'public') !== site.value.presentation)
 
 const saving = ref(false)
-const message = ref('')
-const failed = ref(false)
+const { message, failed } = useFeedback() // le résultat s'affiche en notification
 async function save() {
   saving.value = true
   message.value = ''
@@ -56,7 +55,6 @@ const OPTIONS = [
       </div>
       <div class="sp-actions">
         <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? L.saving : L.save }}</button>
-        <p v-if="message" class="sp-msg" :class="failed ? 'sp-bad' : 'sp-ok'" :role="failed ? 'alert' : 'status'">{{ message }}</p>
       </div>
     </form>
     <p class="muted seo">{{ L.searchEngines }}</p>
