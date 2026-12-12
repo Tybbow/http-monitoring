@@ -39,7 +39,7 @@ Un groupe réunit des domaines sous un nom, par exemple « Production » ou « C
 - **Tous les groupes** : la liste, avec le nombre de domaines de chacun. On en choisit un en cliquant dessus, on en renomme un avec « Renommer » (Entrée enregistre, Échap annule), on en supprime un avec « Supprimer » (après confirmation : les domaines ne sont pas supprimés), et on en crée un en saisissant son nom (60 caractères au plus, unique sans tenir compte des majuscules, 200 groupes au plus).
 - **Deux rectangles** : à gauche « Domaines » (ceux qui ne sont pas dans le groupe choisi), à droite le groupe. Chaque rectangle a un champ de recherche et un bouton « Tout sélectionner » (les domaines qui correspondent à la recherche). Un domaine sélectionné reste affiché quand on change la recherche : on peut chercher, sélectionner, chercher autre chose, sélectionner, puis cliquer une seule fois sur la flèche. On clique sur des domaines pour les sélectionner, puis sur la flèche vers la droite pour les ajouter, ou vers la gauche pour les retirer. Les flèches préparent le groupe : « Enregistrer les domaines » l'enregistre, et une notification le confirme. Les groupes modifiés et pas encore enregistrés sont marqués « non enregistré », et quitter la page demande confirmation.
 
-Un domaine peut être dans plusieurs groupes. Supprimer un domaine le retire de ses groupes. Les groupes servent de filtre : quand il en existe, la liste des domaines a un sélecteur « Groupe » à côté de la recherche, qui s'applique aux quatre affichages (`?groupe=<identifiant>` dans l'adresse). La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public, pour ne pas révéler l'adresse secrète.
+À l'**ajout d'une URL**, le formulaire propose les groupes à cocher : le domaine de l'URL les rejoint (sans quitter ses autres groupes). Un domaine peut être dans plusieurs groupes. Supprimer un domaine le retire de ses groupes. Les groupes servent de filtre : quand il en existe, la liste des domaines a un sélecteur « Groupe » à côté de la recherche, qui s'applique aux quatre affichages (`?groupe=<identifiant>` dans l'adresse). La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public, pour ne pas révéler l'adresse secrète.
 
 #### Alertes d'un groupe
 
@@ -53,6 +53,8 @@ Exemple : « un domaine est en panne quand une de ses URL l'est » et « le grou
 L'état d'une URL pour le groupe se lit dans ses mesures, comme l'ouverture d'un incident d'URL : en panne quand ses N dernières mesures ont échoué, lente quand ses N dernières ont dépassé un seuil (N est le nombre d'échecs de l'URL, 3 par défaut). Il ne dépend pas des cases Panne et Lenteur de l'URL : décochez-les pour ne recevoir que l'alerte du groupe. Les mesures en maintenance et les URL en pause ne comptent pas, ni les URL qui n'ont pas encore assez de mesures.
 
 Un incident de groupe apparaît dans la page Incidents et dans la cloche. Il est annoncé par mail aux abonnés du groupe et à ceux de tous les domaines, et aux connecteurs qui suivent le groupe (page Connecteurs : groupes, en plus des domaines). Les règles servent aussi à l'état du groupe affiché dans la liste, même quand ses alertes sont coupées.
+
+La page **Paramètres > Notifications > Alertes par groupe** montre, en lecture seule, comment chaque groupe alerte : ses règles écrites en clair, ce que ses URL alertent par leurs propres cases (avec un avertissement de **double alerte** quand le groupe et ses URL alertent tous deux), les connecteurs qui suivent le groupe, ses abonnés, et ce qui reçoit tout (connecteurs et abonnés « tous les domaines »). Les domaines sans groupe y figurent aussi. « Modifier » ouvre la fenêtre de réglage du groupe.
 
 #### Affichage par groupe
 
@@ -217,7 +219,7 @@ A group brings domains together under a name, for example "Production" or "Clien
 - **Tous les groupes** (all groups): the list, with each group's number of domains. Click a group to choose it, rename one with "Renommer" (Enter saves, Escape cancels), remove one with "Supprimer" (after confirmation: its domains are not deleted), and create one by typing its name (60 characters at most, unique regardless of case, 200 groups at most).
 - **Two rectangles**: on the left "Domaines" (those not in the chosen group), on the right the group. Each rectangle has a search box and a "Tout sélectionner" (select all) button (the domains that match the search). A selected domain stays displayed when the search changes: search, select, search for something else, select, then click the arrow once. Click domains to select them, then the right arrow to add them or the left arrow to remove them. The arrows only prepare the group: "Enregistrer les domaines" (save the domains) saves it, and a notification confirms it. Groups changed but not yet saved are marked "non enregistré" (unsaved), and leaving the page asks for confirmation.
 
-A domain can be in several groups. Deleting a domain removes it from its groups. Groups work as a filter: when any exist, the domain list has a "Groupe" selector next to the search box, which applies to all four views (`?groupe=<identifier>` in the address). Groups are only managed in the administration area, in internal mode as in public mode, so the secret address is never revealed.
+When **adding a URL**, the form offers the groups to tick: the URL's domain joins them (without leaving its other groups). A domain can be in several groups. Deleting a domain removes it from its groups. Groups work as a filter: when any exist, the domain list has a "Groupe" selector next to the search box, which applies to all four views (`?groupe=<identifier>` in the address). Groups are only managed in the administration area, in internal mode as in public mode, so the secret address is never revealed.
 
 #### Group alerts
 
@@ -231,6 +233,8 @@ Example: "a domain is down when one of its URLs is" and "the group is down when 
 A URL's state for the group is read from its measurements, like the opening of a URL incident: down when its last N measurements failed, slow when its last N went over a threshold (N is the URL's failure count, 3 by default). It does not depend on the URL's own Panne and Lenteur boxes: untick them to receive only the group's alert. Measurements in maintenance and paused URLs do not count, nor do URLs without enough measurements yet.
 
 A group incident appears on the Incidents page and in the bell. It is announced by email to the group's subscribers and to those of all domains, and to the connectors that follow the group (Connecteurs page: groups, besides domains). The rules also set the group's state shown in the list, even when its alerts are off.
+
+The **Paramètres > Notifications > Alertes par groupe** page shows, read-only, how each group alerts: its rules in plain words, what its URLs alert through their own boxes (with a **double alert** warning when the group and its URLs both alert), the connectors that follow the group, its subscribers, and what receives everything (connectors and subscribers on "all domains"). Domains without a group are listed too. "Modifier" opens the group's settings window.
 
 #### Display by group
 

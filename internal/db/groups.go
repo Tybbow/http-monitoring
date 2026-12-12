@@ -188,3 +188,40 @@ func (s *Store) SetGroupAlerts(ctx context.Context, id model.ID, a model.GroupAl
 func (s *Store) GetGroup(ctx context.Context, id model.ID) (model.Group, error) {
 	return s.group(ctx, id)
 }
+
+// GroupsExist vérifie que tous ces groupes existent (ErrInvalid sinon) : à l'ajout d'une URL, avant de rien créer.
+func (s *Store) GroupsExist(ctx context.Context, ids []model.ID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := map[model.ID]bool{}
+	list := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			list = append(list, int64(id))
+		}
+	}
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM domain_groups WHERE id = ANY($1)`, list).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(list) {
+		return invalid("un des groupes n'existe pas")
+	}
+	return nil
+}
+
+// AddDomainToGroups verse le domaine dans ces groupes, en gardant ses autres groupes (et ceux qu'il a déjà dans cette liste).
+func (s *Store) AddDomainToGroups(ctx context.Context, domainID model.ID, ids []model.ID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	list := make([]int64, len(ids))
+	for i, id := range ids {
+		list[i] = int64(id)
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO domain_group_members (group_id, domain_id)
+		SELECT g, $2 FROM unnest($1::bigint[]) AS g ON CONFLICT DO NOTHING`, list, domainID)
+	return err
+}

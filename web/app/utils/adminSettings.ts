@@ -16,6 +16,7 @@ export const settingsMenu: SettingsGroup[] = [
   {
     id: 'notifications', title: 'Notifications', icon: 'bell', items: [
       { slug: 'alertes', label: 'Alertes', summary: 'Lenteurs, certificats, noms de domaine, réseau du checker' },
+      { slug: 'alertes-groupes', label: 'Alertes par groupe', summary: 'Règles de chaque groupe et qui est alerté' },
       { slug: 'mail', label: 'Envoi des mails', summary: 'Serveur SMTP, mail de test' },
       { slug: 'connecteurs', label: 'Connecteurs', summary: 'Webhook, Slack, Discord, Teams, Telegram, ntfy' },
       { slug: 'abonnes', label: 'Abonnés', summary: 'Adresses abonnées aux alertes' },
@@ -85,6 +86,12 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Adresse IP', text: 'Un serveur DNS précis (10.0.0.53, ou 10.0.0.53:5353). Une adresse IPv6 est acceptée.' },
     { term: 'Serveurs de secours', text: 'Jusqu\'à deux serveurs de secours. Ils ne servent que si le principal ne répond pas (erreur, ou rien au bout de 3 secondes) : jamais quand le principal dit qu\'un nom n\'existe pas. Le temps perdu avec le principal est compté dans la phase DNS, et chaque requête note le serveur qui a répondu.' },
     { term: 'Revenir au .env', text: 'Retire le choix fait ici : la variable DNS_SERVER du fichier .env s\'applique de nouveau.' },
+  ],
+  alertesGroupes: [
+    { term: 'Ce que montre cette page', text: 'Pour chaque groupe : quand il est en panne ou lent (règles ET / OU), ce que ses URL alertent par leurs propres cases, et qui reçoit : les connecteurs qui suivent le groupe, ses abonnés, et ce qui reçoit tout. C\'est une lecture : « Modifier » ouvre la fenêtre de réglage du groupe.' },
+    { term: 'Reçoivent tout', text: 'Les connecteurs réglés sur « tous les domaines » et les abonnés « tous les domaines » reçoivent aussi les alertes de chaque groupe et de chaque URL.' },
+    { term: 'Double alerte', text: 'Quand le groupe alerte et que ses URL ont encore leurs propres cases Panne ou Lenteur cochées, un incident touchant tout le groupe prévient deux fois : une fois pour le groupe, une fois par URL. Pour ne recevoir que celle du groupe, décochez les cases des URL (page URL surveillées).' },
+    { term: 'Sans groupe', text: 'Les domaines qui ne sont dans aucun groupe n\'alertent que par les cases de leurs URL.' },
   ],
   journaux: [
     { term: 'Niveaux', text: 'Aucun : rien n\'est écrit. Erreurs : ce qui ne marche pas. Avertissements : ce qui mérite attention (DNS de secours utilisé, réseau du checker interrompu, échec de connexion à l\'administration, espace disque bas). Info (par défaut) : le démarrage et l\'arrêt, les réglages modifiés, les incidents, les alertes envoyées, les cumuls et les purges. Debug : en plus, chaque mesure et chaque appel de l\'API et du serveur web (beaucoup de lignes : à réserver à la recherche d\'un problème).' },

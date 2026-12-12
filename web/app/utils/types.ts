@@ -357,6 +357,23 @@ export interface SystemInfo { version: string; go_version: string; secrets_key: 
 
 /** Canal d'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne sont jamais renvoyés : `hint` ne dit que le serveur. */
 export type ChannelKind = 'webhook' | 'slack' | 'discord' | 'teams' | 'telegram' | 'ntfy' | 'jira' | 'servicenow'
+/** Les alertes de tous les groupes avec ceux qui les reçoivent (GET /api/groups/alerts, administration). */
+export interface GroupAlertView {
+  id: string
+  name: string
+  alerts: GroupAlerts
+  urls: { domains: number; urls: number; alert_down: number; alert_slow: number }
+  open_incident: '' | 'down' | 'slow'
+  channels: { id: string; name: string; kind: string; enabled: boolean }[]
+  subscribers: number
+  pending: number
+}
+export interface GroupAlertsOverview {
+  groups: GroupAlertView[]
+  everyone: { channels: { id: string; name: string; kind: string; enabled: boolean }[]; subscribers: number; pending: number }
+  ungrouped: { domains: number; urls: number; alert_down: number; alert_slow: number }
+}
+
 /** Les journaux (Paramètres > Système > Journaux). */
 export interface LogsConfig {
   level: 'none' | 'error' | 'warn' | 'info' | 'debug'

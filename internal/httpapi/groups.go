@@ -90,6 +90,17 @@ func (s *Server) setGroupDomains(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, g)
 }
 
+// groupAlertsOverview : GET /api/groups/alerts : les alertes de tous les groupes avec ceux qui les reçoivent (connecteurs et
+// abonnés). Données privées : réservé à l'administration.
+func (s *Server) groupAlertsOverview(w http.ResponseWriter, r *http.Request) {
+	out, err := s.store.GroupAlertsOverview(r.Context())
+	if err != nil {
+		dbErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // putGroupAlerts : PUT /api/groups/{id}/alerts {down, slow, down_domain, down_group, slow_domain, slow_group}. Les champs
 // absents gardent leur valeur.
 func (s *Server) putGroupAlerts(w http.ResponseWriter, r *http.Request) {

@@ -190,6 +190,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
             </template>
           </li>
         </ul>
+        <p v-if="groups.length" class="muted help"><NuxtLink :to="`/${$route.params.espace}/parametres/notifications/alertes-groupes`">{{ L.allAlerts }}</NuxtLink></p>
         <form class="create" @submit.prevent="create">
           <label class="field">
             <span>{{ L.name }}</span>

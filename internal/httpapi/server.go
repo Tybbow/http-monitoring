@@ -60,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/groups", s.listGroups)
 	mux.HandleFunc("GET /api/groups/overview", s.groupsOverview)
+	mux.HandleFunc("GET /api/groups/alerts", s.groupAlertsOverview)
 	mux.HandleFunc("GET /api/groups/series", s.groupsSeries)
 	mux.HandleFunc("GET /api/groups/incidents", s.listGroupIncidents)
 	mux.HandleFunc("PUT /api/groups/{id}/alerts", s.putGroupAlerts)

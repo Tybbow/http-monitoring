@@ -223,12 +223,22 @@ func (s *Server) rejectUnknownCredential(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
-	m, err := s.newMonitorBase(r)
+	base, err := s.newMonitorBase(r)
 	if err != nil {
 		dbErr(w, err)
 		return
 	}
-	if !decodeBody(w, r, &m) {
+	// group_ids : les groupes que le domaine de l'URL rejoint (propre à l'ajout : une URL ne porte pas de groupe).
+	in := struct {
+		model.Monitor
+		GroupIDs []model.ID `json:"group_ids"`
+	}{Monitor: base}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	m := in.Monitor
+	if err := s.store.GroupsExist(r.Context(), in.GroupIDs); err != nil {
+		dbErr(w, err)
 		return
 	}
 	m.ID = 0
@@ -248,6 +258,10 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.setIcon(r.Context(), m.DomainID, m.URL, icon); err != nil {
+		dbErr(w, err)
+		return
+	}
+	if err := s.store.AddDomainToGroups(r.Context(), m.DomainID, in.GroupIDs); err != nil {
 		dbErr(w, err)
 		return
 	}

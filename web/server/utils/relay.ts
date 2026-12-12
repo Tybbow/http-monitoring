@@ -19,7 +19,7 @@ const FORWARDED = ['content-type', 'content-disposition', 'cache-control', 'cont
 const PUBLIC_READS = /^(overview|site|domains|domains\/series|domains\/[0-9A-Za-z]{10}|domains\/[0-9A-Za-z]{10}\/(series|icon)|monitors|monitors\/[0-9A-Za-z]{10}|monitors\/[0-9A-Za-z]{10}\/(checks|export|stats|series|errors|codes|alert)|monitors\/[0-9A-Za-z]{10}\/checks\/[0-9A-Za-z]{10}\/trace|incidents|subscription|groups|groups\/(overview|series|incidents))$/
 // Données privées : adresses des abonnés, configuration du mail, statistiques de l'administration.
 // Les pages gardées (la réponse du serveur surveillé) se lisent comme le reste : tout visiteur, en mode public aussi (démonstration).
-const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention|proxy|logs)|logs\/preview|logs\/download|admin\/(stats|system|tables)|credentials|channels)$/
+const ADMIN_READS = /^(subscribers|settings\/(mail|dns|defaults|traces|alerts|retention|proxy|logs)|groups\/alerts|logs\/preview|logs\/download|admin\/(stats|system|tables)|credentials|channels)$/
 const WRITES: Record<string, { public?: RegExp; admin: RegExp }> = {
   POST: { public: /^(subscriptions|subscription\/(confirm|unsubscribe))$/, admin: /^(probe|favicon|groups|monitors|monitors\/alerts|credentials|channels|channels\/test|monitors\/[0-9A-Za-z]{10}\/poll|settings\/(mail|proxy)\/test)$/ },
   PATCH: { admin: /^(monitors|credentials|channels|groups)\/[0-9A-Za-z]{10}$/ },

@@ -97,3 +97,8 @@ test('journaux : réglages, aperçu et archive réservés à l\'administration, 
   assert.equal(allowed('POST', 'logs/ingest', 'admin'), false)
   assert.equal(allowed('POST', 'logs/ingest', 'public'), false)
 })
+
+test('alertes par groupe : destinataires et abonnés réservés à l\'administration', () => {
+  assert.equal(allowed('GET', 'groups/alerts', 'public'), false)
+  assert.equal(allowed('GET', 'groups/alerts', 'admin'), true)
+})

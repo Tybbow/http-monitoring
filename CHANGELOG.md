@@ -2,6 +2,8 @@
 
 ## 1.9.4 (12 décembre 2026)
 
+- Ajout d'une URL : le formulaire propose les groupes (sélecteur avec recherche, liste défilante et pastilles, fait pour des dizaines de groupes), et le domaine de l'URL les rejoint. `POST /api/monitors` accepte `group_ids` (400 si un groupe n'existe pas, sans rien créer).
+- Page « Alertes par groupe » (Paramètres > Notifications), en lecture seule : les règles de chaque groupe en clair, les cases d'alerte des URL (avec un avertissement de double alerte), les connecteurs et les abonnés qui reçoivent, et ceux qui reçoivent tout. `GET /api/groups/alerts` (clé d'API).
 - Groupes : le bouton « Alertes » de la liste (à côté de Renommer et Supprimer) ouvre une fenêtre de réglage des alertes de groupe, et la liste indique les alertes actives de chaque groupe.
 - Groupes : alertes de groupe. Deux règles ET / OU par type d'alerte (panne, lenteur) : un domaine est touché quand une ou toutes ses URL le sont, le groupe quand un ou tous ses domaines le sont. L'état d'une URL se lit dans ses mesures, sans tenir compte de ses cases Panne et Lenteur. Un incident de groupe apparaît dans la page Incidents et dans la cloche, et il est annoncé par mail et par connecteur.
 - Abonnés par mail : on peut suivre un groupe (administration > Notifications > Abonnés, page des liens des mails). Les connecteurs peuvent aussi suivre des groupes.

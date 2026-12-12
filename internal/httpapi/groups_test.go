@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"monitoring/internal/channel"
 	"monitoring/internal/db"
 	"monitoring/internal/mail"
 	"monitoring/internal/mail/mailtest"
 	"monitoring/internal/model"
+	"monitoring/internal/secrets"
 )
 
 func TestGroupsAPI(t *testing.T) {
@@ -374,5 +376,185 @@ func TestSubscribeToGroupAPI(t *testing.T) {
 	code, raw = call("POST", "/api/subscription/unsubscribe", `{"token":"`+token+`","group_id":"`+g.ID.String()+`"}`)
 	if code != 200 || !strings.Contains(string(raw), `"gone":true`) {
 		t.Fatalf("désinscription du seul groupe suivi : %d %s (l'abonné ne suit plus rien)", code, raw)
+	}
+}
+
+// La vue d'ensemble des alertes : règles, cases des URL, connecteurs et abonnés de chaque groupe.
+func TestGroupAlertsOverviewAPI(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	store := db.NewStore(conn)
+	box, _ := secrets.New("cle-de-test-pour-la-vue-alertes")
+	store.Secrets = box
+	if err := model.UseIDKey([]byte("une-clé-de-test-assez-longue")); err != nil {
+		t.Fatal(err)
+	}
+	clean := func() {
+		conn.Exec(`DELETE FROM domain_groups WHERE name LIKE 'test-vue-alertes%'`)
+		conn.Exec(`DELETE FROM channels WHERE name LIKE 'test-vue-alertes%'`)
+		conn.Exec(`DELETE FROM subscribers WHERE email LIKE '%@vue-alertes.example'`)
+		conn.Exec(`DELETE FROM domains WHERE name IN ('test-vue-a.example', 'test-vue-b.example')`)
+	}
+	clean()
+	t.Cleanup(clean)
+	ctx := t.Context()
+	mk := func(url string, down, slow bool) *model.Monitor {
+		m := &model.Monitor{Name: "m", URL: url, Enabled: true, AlertEnabled: down, AlertSlow: slow, FailureThreshold: 3}
+		if err := store.CreateMonitor(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	a, b := mk("https://test-vue-a.example/", true, false), mk("https://test-vue-b.example/", true, true)
+	g, _ := store.CreateGroup(ctx, "test-vue-alertes Production")
+	store.SetGroupDomains(ctx, g.ID, []model.ID{a.DomainID})
+	store.SetGroupAlerts(ctx, g.ID, model.GroupAlerts{Down: true, DownDomain: "all", DownGroup: "any", SlowDomain: "any", SlowGroup: "any"})
+	if _, err := store.CreateChannel(ctx, db.ChannelInput{Name: "test-vue-alertes Équipe", Kind: "slack", Enabled: true, GroupIDs: []model.ID{g.ID}, Config: channel.Config{URL: "https://hooks.example/a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateChannel(ctx, db.ChannelInput{Name: "test-vue-alertes Tous", Kind: "webhook", Enabled: true, AllDomains: true, Config: channel.Config{URL: "https://hooks.example/b"}}); err != nil {
+		t.Fatal(err)
+	}
+	r1, _ := store.SubscribeGroup(ctx, "ana@vue-alertes.example", g.ID, "tok-vue-1")
+	store.ConfirmSubscriber(ctx, r1.Subscriber.Token)
+	store.SubscribeGroup(ctx, "bob@vue-alertes.example", g.ID, "tok-vue-2") // pas confirmé
+	r3, _ := store.Subscribe(ctx, "tous@vue-alertes.example", 0, true, "tok-vue-3")
+	store.ConfirmSubscriber(ctx, r3.Subscriber.Token)
+	store.StartGroupIncident(ctx, g.ID, "down", "1 domaine sur 1", time.Now())
+
+	s := New(store, "k", "", mail.Config{})
+	req := httptest.NewRequest("GET", "/api/groups/alerts", nil)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 401 {
+		t.Fatalf("sans clé : %d, attendu 401", w.Code)
+	}
+	req = httptest.NewRequest("GET", "/api/groups/alerts", nil)
+	req.Header.Set("X-API-Key", "k")
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var out db.GroupAlertsOverview
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var got *db.GroupAlertView
+	for i := range out.Groups {
+		if out.Groups[i].ID == g.ID {
+			got = &out.Groups[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("groupe absent : %s", w.Body)
+	}
+	if !got.Alerts.Down || got.Alerts.DownDomain != "all" || got.URLs.Domains != 1 || got.URLs.URLs != 1 || got.URLs.AlertDown != 1 || got.URLs.AlertSlow != 0 ||
+		got.OpenIncident != "down" || got.Subscribers != 1 || got.Pending != 1 || len(got.Channels) != 1 || got.Channels[0].Name != "test-vue-alertes Équipe" {
+		t.Errorf("groupe : %+v", *got)
+	}
+	// Ce qui reçoit tout : le connecteur « tous les domaines » et l'abonné « tous les domaines », jamais comptés dans un groupe.
+	var every bool
+	for _, c := range out.Everyone.Channels {
+		every = every || c.Name == "test-vue-alertes Tous"
+	}
+	if !every || out.Everyone.Subscribers < 1 {
+		t.Errorf("tous : %+v", out.Everyone)
+	}
+	// Les domaines sans groupe : leurs URL et leurs cases.
+	if out.Ungrouped.URLs < 1 || out.Ungrouped.AlertSlow < 1 {
+		t.Errorf("sans groupe : %+v (b : %v)", out.Ungrouped, b.ID)
+	}
+}
+
+// Ajouter une URL dans des groupes : le domaine de l'URL rejoint les groupes demandés, un groupe inconnu refuse tout.
+func TestCreateMonitorInGroups(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	store := db.NewStore(conn)
+	if err := model.UseIDKey([]byte("une-clé-de-test-assez-longue")); err != nil {
+		t.Fatal(err)
+	}
+	clean := func() {
+		conn.Exec(`DELETE FROM domain_groups WHERE name LIKE 'test-ajout-groupe%'`)
+		conn.Exec(`DELETE FROM domains WHERE name IN ('test-ajout-groupe.example', 'test-ajout-groupe-b.example')`)
+	}
+	clean()
+	t.Cleanup(clean)
+	ctx := t.Context()
+	g1, _ := store.CreateGroup(ctx, "test-ajout-groupe A")
+	g2, _ := store.CreateGroup(ctx, "test-ajout-groupe B")
+	s := New(store, "k", "", mail.Config{})
+	call := func(body string) (int, string) {
+		req := httptest.NewRequest("POST", "/api/monitors", strings.NewReader(body))
+		req.Header.Set("X-API-Key", "k")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	members := func(id model.ID) []model.ID {
+		g, err := store.GetGroup(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.DomainIDs
+	}
+
+	// Un groupe inconnu : refusé, et l'URL n'est pas créée.
+	code, raw := call(`{"url":"https://test-ajout-groupe.example/","group_ids":["` + g1.ID.String() + `","` + model.ID(999999999).String() + `"]}`)
+	if code != 400 || !strings.Contains(raw, "groupes n'existe pas") {
+		t.Fatalf("groupe inconnu : %d %s", code, raw)
+	}
+	var n int
+	conn.QueryRow(`SELECT count(*) FROM domains WHERE name = 'test-ajout-groupe.example'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("rien ne doit être créé quand un groupe n'existe pas")
+	}
+	// Deux groupes : le domaine y est versé.
+	code, raw = call(`{"url":"https://test-ajout-groupe.example/","group_ids":["` + g1.ID.String() + `","` + g2.ID.String() + `"]}`)
+	if code != 201 {
+		t.Fatalf("ajout : %d %s", code, raw)
+	}
+	var created model.MonitorView
+	json.Unmarshal([]byte(raw), &created)
+	for _, id := range []model.ID{g1.ID, g2.ID} {
+		if got := members(id); len(got) != 1 || got[0] != created.DomainID {
+			t.Fatalf("membres du groupe %v : %v", id, got)
+		}
+	}
+	// Une seconde URL du même domaine, dans un seul groupe : le domaine garde ses autres groupes.
+	if code, raw = call(`{"url":"https://test-ajout-groupe.example/api","group_ids":["` + g1.ID.String() + `"]}`); code != 201 {
+		t.Fatalf("seconde URL : %d %s", code, raw)
+	}
+	if len(members(g1.ID)) != 1 || len(members(g2.ID)) != 1 {
+		t.Fatalf("après la seconde URL : %v %v", members(g1.ID), members(g2.ID))
+	}
+	// Sans group_ids : comme avant, aucun groupe.
+	code, raw = call(`{"url":"https://test-ajout-groupe-b.example/"}`)
+	var other model.MonitorView
+	json.Unmarshal([]byte(raw), &other)
+	if code != 201 {
+		t.Fatalf("sans groupe : %d %s", code, raw)
+	}
+	for _, id := range []model.ID{g1.ID, g2.ID} {
+		for _, d := range members(id) {
+			if d == other.DomainID {
+				t.Fatal("une URL ajoutée sans groupe ne doit entrer dans aucun groupe")
+			}
+		}
 	}
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Formulaire d'une URL surveillée, pour l'ajout et pour la modification (reprend les champs de l'ancienne page d'ajout).
 // À la modification, l'adresse, la méthode et les codes attendus restent ceux de l'URL : l'historique mesuré va avec eux.
-import type { Check, Credential, Monitor, MonitorDefaults, ProbeResult } from '~/utils/types'
+import type { Check, Credential, Group, Monitor, MonitorDefaults, ProbeResult } from '~/utils/types'
 import type { HeaderRow } from '~/components/HeadersEditor.vue'
 
 const props = defineProps<{ monitor?: Monitor }>()
@@ -20,6 +20,7 @@ const form = reactive({
   name: m?.name ?? '',
   icon_url: m?.icon_url ?? '',
   icon_found: false, // adresse venue de la recherche automatique et non d'une saisie
+  group_ids: [] as string[], // à l'ajout : les groupes que le domaine de l'URL rejoint
   method: m?.method ?? 'GET',
   interval_seconds: m?.interval_seconds ?? 300,
   timeout_seconds: m?.timeout_seconds ?? 10,
@@ -70,6 +71,7 @@ const createPayload = () => ({
   url: form.url.trim(),
   name: form.name.trim(),
   icon_url: form.icon_found ? '' : form.icon_url.trim(), // trouvée : le serveur refait la recherche à l'ajout
+  group_ids: form.group_ids,
   method: form.method,
   interval_seconds: Number(form.interval_seconds),
   timeout_seconds: Number(form.timeout_seconds),
@@ -112,6 +114,14 @@ const hasBody = computed(() => ['POST', 'PUT', 'PATCH'].includes(form.method))
 const credentials = ref<Credential[]>([])
 onMounted(async () => {
   try { credentials.value = await api<Credential[]>('credentials') } catch { /* liste vide */ }
+})
+
+// Les groupes existants, à cocher à l'ajout : le domaine de l'URL y est versé. À la modification, rien : les groupes sont ceux du
+// domaine, et se gèrent dans l'onglet Groupes.
+const groups = ref<Group[]>([])
+onMounted(async () => {
+  if (editing.value) return
+  try { groups.value = await api<Group[]>('groups') } catch { /* pas de groupes */ }
 })
 
 // À l'ajout, les valeurs par défaut choisies dans Paramètres préremplissent le formulaire (sinon, celles d'origine).
@@ -237,6 +247,11 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
           v-model="form.icon_url" v-model:found="form.icon_found" :page-url="form.url" :auto="!editing"
           :stored="iconSrc" :note="iconHint" class="wide"
         />
+        <fieldset v-if="!editing && groups.length" class="field wide groups-field">
+          <legend>{{ L.groups }}</legend>
+          <GroupPicker v-model="form.group_ids" :groups="groups" />
+          <span class="help">{{ L.groupsHelp }}</span>
+        </fieldset>
         <label class="check wide home">
           <input v-model="form.is_home" type="checkbox">
           <span><strong>{{ L.home }}</strong><span class="help">{{ L.homeHelp }}</span></span>
@@ -462,6 +477,8 @@ const totalSlow = computed(() => !result.value ? false : (limitOf('total') ?? In
 .field { display: grid; gap: 4px; font-size: var(--step--1); color: var(--ink-2); }
 .fixed { margin: 0; padding: 9px 12px; color: var(--ink); background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); overflow-wrap: anywhere; font-size: var(--step-0); }
 .check { display: flex; align-items: center; gap: 8px; }
+.groups-field { margin: 0; padding: 0; border: 0; }
+.groups-field legend { padding: 0; margin-bottom: 4px; }
 .check.sub { align-items: flex-start; margin-top: 8px; }
 .check.sub input { margin-top: 4px; }
 .help { display: block; margin: 0; font-size: var(--step--1); color: var(--ink-2); max-width: 70ch; }
