@@ -188,7 +188,8 @@ async function test() {
   error.value = ''
   testing.value = true
   try {
-    result.value = await api<ProbeResult>('probe', { method: 'POST', body: createPayload() })
+    const { group_ids: _groups, ...probeBody } = createPayload() // un test ne range rien dans un groupe
+    result.value = await api<ProbeResult>('probe', { method: 'POST', body: probeBody })
   } catch (e) {
     result.value = null
     error.value = apiError(e)

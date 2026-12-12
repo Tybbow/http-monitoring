@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"mime"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -556,5 +557,31 @@ func TestCreateMonitorInGroups(t *testing.T) {
 				t.Fatal("une URL ajoutée sans groupe ne doit entrer dans aucun groupe")
 			}
 		}
+	}
+}
+
+// « Tester sans enregistrer » reçoit le même corps que l'ajout, group_ids compris : il l'accepte et l'ignore.
+func TestProbeAcceptsGroupIDs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+	defer srv.Close()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL non défini (PostgreSQL requis)")
+	}
+	conn, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := model.UseIDKey([]byte("une-clé-de-test-assez-longue")); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db.NewStore(conn), "k", "", mail.Config{})
+	req := httptest.NewRequest("POST", "/api/probe", strings.NewReader(`{"url":"`+srv.URL+`/","name":"essai","group_ids":["`+model.ID(5).String()+`"]}`))
+	req.Header.Set("X-API-Key", "k")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"success":true`) {
+		t.Fatalf("test avec group_ids : %d %s", w.Code, w.Body)
 	}
 }

@@ -373,10 +373,15 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 
 // probe exécute une requête de test sans rien enregistrer.
 func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
-	m := defaultMonitor()
-	if !decodeBody(w, r, &m) {
+	// Le même corps que l'ajout d'une URL : group_ids est accepté et ignoré (un test ne range rien dans un groupe).
+	in := struct {
+		model.Monitor
+		GroupIDs []model.ID `json:"group_ids"`
+	}{Monitor: defaultMonitor()}
+	if !decodeBody(w, r, &in) {
 		return
 	}
+	m := in.Monitor
 	m.ID = 0
 	if err := validateMonitor(&m); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

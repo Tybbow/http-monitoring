@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.4.1 (12 décembre 2026)
+
+- Correction : le bouton « Tester sans enregistrer » de l'ajout d'une URL répondait « requête invalide » depuis l'ajout des groupes à ce formulaire. Il n'envoie plus la liste des groupes, et `/api/probe` accepte et ignore `group_ids`.
+
 ## 1.9.4 (12 décembre 2026)
 
 - Ajout d'une URL : le formulaire propose les groupes (sélecteur avec recherche, liste défilante et pastilles, fait pour des dizaines de groupes), et le domaine de l'URL les rejoint. `POST /api/monitors` accepte `group_ids` (400 si un groupe n'existe pas, sans rien créer).
