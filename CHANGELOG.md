@@ -2,6 +2,7 @@
 
 ## 1.9.4 (12 décembre 2026)
 
+- Groupes : le bouton « Alertes » de la liste (à côté de Renommer et Supprimer) ouvre une fenêtre de réglage des alertes de groupe, et la liste indique les alertes actives de chaque groupe.
 - Groupes : alertes de groupe. Deux règles ET / OU par type d'alerte (panne, lenteur) : un domaine est touché quand une ou toutes ses URL le sont, le groupe quand un ou tous ses domaines le sont. L'état d'une URL se lit dans ses mesures, sans tenir compte de ses cases Panne et Lenteur. Un incident de groupe apparaît dans la page Incidents et dans la cloche, et il est annoncé par mail et par connecteur.
 - Abonnés par mail : on peut suivre un groupe (administration > Notifications > Abonnés, page des liens des mails). Les connecteurs peuvent aussi suivre des groupes.
 - Affichage par groupe : un sélecteur Domaines / Groupes à côté de la période montre la liste par groupe dans les quatre affichages, avec l'entrée « Sans groupe » (`?groupe=aucun` filtre les domaines sans groupe).

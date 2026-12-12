@@ -736,7 +736,7 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
               champ de recherche en filtre la liste), puis on clique sur la flèche vers la droite. La flèche vers la gauche les retire. Un domaine peut être dans plusieurs groupes. La
               liste des domaines a ensuite un sélecteur « Groupe » qui ne garde que les domaines du groupe, dans les quatre
               affichages. La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public.
-              Un groupe peut aussi alerter : sous les rectangles, deux règles ET / OU par type d'alerte (panne, lenteur) disent
+              Un groupe peut aussi alerter : le bouton « Alertes » de la liste ouvre une fenêtre avec deux règles ET / OU par type d'alerte (panne, lenteur) disent
               quand un domaine est touché (une ou toutes ses URL) et quand le groupe l'est (un ou tous ses domaines). L'incident
               du groupe est annoncé aux abonnés du groupe, à ceux de tous les domaines et aux connecteurs qui suivent le groupe. À côté de la
               période, « Domaines / Groupes » affiche la liste par groupe, avec une entrée « Sans groupe ».

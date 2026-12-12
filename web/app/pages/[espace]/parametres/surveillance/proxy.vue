@@ -83,7 +83,7 @@ async function test() {
       <div class="sp-card">
         <div class="sp-card-head">{{ L.current }}</div>
         <div class="sp-card-body">
-          <div class="sp-row"><span class="sp-label">{{ L.state }}</span><span class="sp-value"><span class="sp-tag">{{ data.active ? L.active : L.envOnly }}</span></span></div>
+          <div class="sp-row"><span class="sp-label">{{ L.state }}</span><span class="sp-value"><span class="sp-tag">{{ data.active ? L.active : L.envOnly }}</span><span v-if="!data.active" class="muted note"> {{ L.envOnlyNote }}</span></span></div>
         </div>
       </div>
 
@@ -136,6 +136,7 @@ async function test() {
 .pick { grid-template-columns: auto minmax(0, 1fr); cursor: pointer; }
 .pick input { margin: 0; }
 .sub { border-top: 1px solid var(--line); border-radius: 0; font-weight: 600; }
+.note { margin-left: 8px; overflow-wrap: anywhere; }
 .mono { font-family: var(--font-mono); font-size: var(--step--1); }
 textarea.input { resize: vertical; min-height: 4.5rem; }
 </style>

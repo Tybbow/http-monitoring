@@ -43,7 +43,7 @@ Un domaine peut être dans plusieurs groupes. Supprimer un domaine le retire de 
 
 #### Alertes d'un groupe
 
-Sous les deux rectangles, la carte **Alertes du groupe** décide quand le groupe entier est en panne ou lent. Deux règles par type d'alerte, **ET** ou **OU** :
+Le bouton **Alertes** de chaque groupe (à côté de Renommer et Supprimer) ouvre une fenêtre qui décide quand le groupe entier est en panne ou lent. Deux règles par type d'alerte, **ET** ou **OU** :
 
 - **Un domaine est touché** quand une (OU) ou toutes (ET) de ses URL le sont.
 - **Le groupe est touché** quand un (OU) ou tous (ET) de ses domaines le sont.
@@ -221,7 +221,7 @@ A domain can be in several groups. Deleting a domain removes it from its groups.
 
 #### Group alerts
 
-Under the two rectangles, the **Alertes du groupe** card decides when the whole group is down or slow. Two rules per alert type, **AND** or **OR**:
+The **Alertes** button of each group (next to Renommer and Supprimer) opens a window that decides when the whole group is down or slow. Two rules per alert type, **AND** or **OR**:
 
 - **A domain is hit** when one (OR) or all (AND) of its URLs are.
 - **The group is hit** when one (OR) or all (AND) of its domains are.
