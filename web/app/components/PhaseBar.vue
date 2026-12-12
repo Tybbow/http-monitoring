@@ -8,7 +8,7 @@ const parts = computed(() => {
   const c = props.check
   if (!c) return []
   const total = props.scale || c.total_ms || 1
-  return PHASES.map(p => ({ ...p, ms: p.check(c), pct: (p.check(c) / total) * 100 }))
+  return phasesWith((c.proxy_ms ?? 0) > 0).map(p => ({ ...p, ms: p.check(c), pct: (p.check(c) / total) * 100 }))
 })
 const label = computed(() => parts.value.map(p => `${p.label} ${fmtMs(p.ms)}`).join(', '))
 </script>

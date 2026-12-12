@@ -25,6 +25,8 @@ const older = ref<Check[]>([])
 const loadingMore = ref(false)
 const exhausted = ref(false)
 const allChecks = computed(() => [...(checks.value ?? []), ...older.value])
+// Le proxy est une colonne et une couche de plus, seulement quand les requêtes affichées en ont un.
+const tablePhases = computed(() => phasesWith(checksUseProxy(allChecks.value)))
 async function refreshChecks() {
   older.value = []
   exhausted.value = false
@@ -251,7 +253,7 @@ watch([rawOn, range, id], async ([on]) => {
 }, { immediate: true }) // immédiat : une adresse ouverte avec ?data=raw charge tout de suite les données brutes
 // Point sans requête : l'intervalle reste dans la courbe (le graphique le trace à 0 quand un filtre est actif).
 const emptyBucket = (t: string): Bucket => ({
-  t, checks: 0, successes: 0, violations: 0, avg_dns_ms: null, avg_connect_ms: null, avg_tls_ms: null, avg_ttfb_ms: null,
+  t, checks: 0, successes: 0, violations: 0, avg_dns_ms: null, avg_connect_ms: null, avg_proxy_ms: null, avg_tls_ms: null, avg_ttfb_ms: null,
   avg_download_ms: null, avg_total_ms: null, p95_total_ms: null, trim_mean_total_ms: null, min_total_ms: null, max_total_ms: null,
   avg_size_bytes: null,
 })
@@ -263,7 +265,7 @@ const chartBuckets = computed<Bucket[]>(() => rawOn.value
     const ok = c.success || c.total_ms > 0
     return {
       t: c.checked_at, checks: 1, successes: c.success ? 1 : 0, violations: 0,
-      avg_dns_ms: ok ? c.dns_ms : null, avg_connect_ms: ok ? c.connect_ms : null, avg_tls_ms: ok ? c.tls_ms : null,
+      avg_dns_ms: ok ? c.dns_ms : null, avg_connect_ms: ok ? c.connect_ms : null, avg_proxy_ms: ok ? (c.proxy_ms ?? 0) : null, avg_tls_ms: ok ? c.tls_ms : null,
       avg_ttfb_ms: ok ? c.ttfb_ms : null, avg_download_ms: ok ? c.download_ms : null, avg_total_ms: ok ? c.total_ms : null,
       p95_total_ms: null, trim_mean_total_ms: null, min_total_ms: null, max_total_ms: null, avg_size_bytes: c.size_bytes,
     }
@@ -307,9 +309,9 @@ async function exportCsv() {
       if (page.length < 1000) break
       before = page[page.length - 1]!.checked_at
     }
-    const head = ['heure_utc', 'succes', 'code', 'erreur', 'dns_ms', 'connexion_ms', 'tls_ms', 'ttfb_ms', 'download_ms', 'total_ms', 'taille_octets', 'ip', 'serveur_dns']
+    const head = ['heure_utc', 'succes', 'code', 'erreur', 'dns_ms', 'connexion_ms', 'tls_ms', 'ttfb_ms', 'download_ms', 'total_ms', 'taille_octets', 'ip', 'serveur_dns', 'proxy_ms', 'via_proxy']
     const lines = rows.reverse().map(c => [c.checked_at, c.success, c.status_code, c.error, c.dns_ms, c.connect_ms,
-      c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.ip, c.dns_server].map(csvCell).join(','))
+      c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.ip, c.dns_server, c.proxy_ms ?? 0, c.via_proxy ?? false].map(csvCell).join(','))
     const url = URL.createObjectURL(new Blob([[head.join(','), ...lines].join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
     a.href = url
@@ -427,7 +429,7 @@ const nextPoll = computed(() => {
           </div>
           <div class="legend-line">
             <PhaseLegend :avg="rawOn || show.avg" :min="!rawOn && show.min" :max="!rawOn && show.max" :p95="showExtras" :trim="showExtras"
-                         :selected="only" @hover="hl = $event" @toggle="pick" />
+                         :selected="only" :proxy="bucketsUseProxy(chartBuckets)" @hover="hl = $event" @toggle="pick" />
             <ChartHelp />
           </div>
         </div>
@@ -539,7 +541,7 @@ const nextPoll = computed(() => {
             <thead>
               <tr>
                 <th>Heure</th><th class="hide-sm">Adresse IP</th><th class="r">Code</th>
-                <th v-for="p in PHASES" :key="p.key" class="r hide-sm">{{ p.label }}</th>
+                <th v-for="p in tablePhases" :key="p.key" class="r hide-sm">{{ p.label }}</th>
                 <th class="r">Total</th><th class="r hide-sm">Taille</th><th>Résultat</th>
                 <th v-if="hasTrace"><span class="visually-hidden">Page reçue</span></th>
               </tr>
@@ -550,7 +552,7 @@ const nextPoll = computed(() => {
                 <td class="ip hide-sm" :class="{ changed: ipChanged(i) }"
                     :title="ipChanged(i) ? `Adresse différente de la requête précédente (${allChecks[i + 1]!.ip})` : undefined">{{ c.ip || '—' }}</td>
                 <td class="r num" :class="{ 'down-t': !c.success }">{{ c.status_code || '—' }}</td>
-                <td v-for="p in PHASES" :key="p.key" class="r num hide-sm"
+                <td v-for="p in tablePhases" :key="p.key" class="r num hide-sm"
                     :class="{ 'deg-t': p.limit(m) != null && p.check(c) > p.limit(m)!, 'down-t': stalledPhase(c) === p.key }">{{ phaseText(c, p) }}</td>
                 <td class="r num">{{ fmtMs(c.total_ms) }}</td>
                 <td class="r num hide-sm">{{ fmtBytes(c.size_bytes) }}</td>

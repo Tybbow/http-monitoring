@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Formulaire d'abonnement aux alertes par mail : un domaine (page d'un domaine) ou tous (espace d'administration).
+// Formulaire d'abonnement aux alertes par mail : un domaine (page d'un domaine), un groupe ou tous les domaines (espace
+// d'administration).
 // L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation envoyé par mail.
 
-const props = defineProps<{ domainId?: string; domainName?: string; all?: boolean; label: string }>()
+const props = defineProps<{ domainId?: string; domainName?: string; groupId?: string; groupName?: string; all?: boolean; label: string }>()
 const emit = defineEmits<{ done: [] }>()
 
 const { site } = useSite()
@@ -12,7 +13,7 @@ const email = ref('')
 const sending = ref(false)
 const message = ref('')
 const failed = ref(false)
-const what = computed(() => props.all ? 'de tous les domaines' : `de ${props.domainName ?? 'ce domaine'}`)
+const what = computed(() => props.all ? 'de tous les domaines' : props.groupId ? `du groupe « ${props.groupName ?? ''} »` : `de ${props.domainName ?? 'ce domaine'}`)
 
 async function submit() {
   sending.value = true
@@ -20,7 +21,7 @@ async function submit() {
   failed.value = false
   try {
     const r = await $fetch<{ status: string; email: string }>('/api/subscriptions', {
-      method: 'POST', body: { email: email.value.trim(), domain_id: props.domainId, all: !!props.all },
+      method: 'POST', body: { email: email.value.trim(), domain_id: props.domainId, group_id: props.groupId, all: !!props.all },
     })
     message.value = {
       pending: `Un mail de confirmation vient de partir vers ${r.email}. Les alertes commenceront après un clic sur son lien.`,
@@ -41,17 +42,17 @@ async function submit() {
 
 <template>
   <form class="sub-form" @submit.prevent="submit">
-    <label :for="`sub-${domainId ?? 'all'}`" class="sub-label">{{ label }}</label>
+    <label :for="`sub-${domainId ?? groupId ?? 'all'}`" class="sub-label">{{ label }}</label>
     <template v-if="ready">
       <div class="sub-row">
         <input
-          :id="`sub-${domainId ?? 'all'}`" v-model="email" type="email" class="input" required autocomplete="email"
+          :id="`sub-${domainId ?? groupId ?? 'all'}`" v-model="email" type="email" class="input" required autocomplete="email"
           placeholder="prenom.nom@entreprise.fr"
         >
         <button type="submit" class="btn" :disabled="sending || !email.trim()">{{ sending ? 'Envoi…' : "M'abonner" }}</button>
       </div>
       <p v-if="message" class="sub-msg" :class="failed ? 'down-t' : 'muted'" role="status">{{ message }}</p>
-      <p v-else class="sub-msg faint">Un mail à chaque panne d'une URL, puis à son retour. Un lien de confirmation est envoyé d'abord.</p>
+      <p v-else class="sub-msg faint">{{ groupId ? 'Un mail quand le groupe est en panne ou lent, puis à son retour.' : 'Un mail à chaque panne d\'une URL, puis à son retour.' }} Un lien de confirmation est envoyé d'abord.</p>
     </template>
     <p v-else-if="site" class="sub-msg faint">
       Les alertes par mail ne sont pas configurées sur ce serveur.

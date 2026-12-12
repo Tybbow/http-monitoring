@@ -1,0 +1,255 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"monitoring/internal/channel"
+	"monitoring/internal/db"
+	"monitoring/internal/mail"
+	"monitoring/internal/model"
+)
+
+// Annonces des incidents de groupe, par mail et par canal. Même principe que les incidents d'URL (notify.go, channels.go) :
+// ce qui a déjà été annoncé est noté, un envoi qui échoue est retenté sans jamais doubler un message.
+
+// groupNotices sépare ce qu'il faut annoncer : les ouvertures, les fermetures, et ce qui ne dit plus rien (alertes de ce
+// type coupées sur le groupe, ou incident ouvert puis refermé avant d'avoir été annoncé).
+func groupNotices(ns []db.GroupNotice) (opens, resolves []db.GroupNotice, silent []model.ID) {
+	for _, n := range ns {
+		switch {
+		case n.Kind == "down" && !n.AlertDown, n.Kind == "slow" && !n.AlertSlow:
+			silent = append(silent, n.IncidentID)
+		case n.OpenPending && n.ResolvedAt != nil:
+			silent = append(silent, n.IncidentID)
+		case n.OpenPending:
+			opens = append(opens, n)
+		case n.ResolvePending:
+			resolves = append(resolves, n)
+		}
+	}
+	return opens, resolves, silent
+}
+
+func groupIDs(ns []db.GroupNotice) []model.ID {
+	out := make([]model.ID, len(ns))
+	for i, n := range ns {
+		out[i] = n.IncidentID
+	}
+	return out
+}
+
+// groupAlertBody : le texte d'une annonce de groupe, commun aux mails et aux canaux.
+func groupAlertBody(cfg mail.Config, opens, resolves []db.GroupNotice) string {
+	now := time.Now().In(cfg.Location)
+	var b strings.Builder
+	detail := func(n db.GroupNotice) {
+		if cfg.PublicURL != "" {
+			fmt.Fprintf(&b, "  Détail : %s\n", cfg.Link("/domaines?groupe="+n.GroupID.String()))
+		}
+	}
+	for _, n := range opens {
+		if n.Kind == "slow" {
+			fmt.Fprintf(&b, "Lenteur du groupe : %s\n\n  %s\n  Lent depuis %s\n", n.Group, n.Detail, clock(n.StartedAt, now, cfg.Location))
+		} else {
+			fmt.Fprintf(&b, "Panne du groupe : %s\n\n  %s\n  En panne depuis %s\n", n.Group, n.Detail, clock(n.StartedAt, now, cfg.Location))
+		}
+		detail(n)
+		b.WriteString("\n")
+	}
+	for _, n := range resolves {
+		if n.ResolvedAt == nil {
+			continue
+		}
+		if n.Kind == "slow" {
+			fmt.Fprintf(&b, "Temps de réponse normal : groupe %s\n\n  Revenu à la normale à %s, après %s de lenteur (depuis %s)\n", n.Group,
+				clock(*n.ResolvedAt, now, cfg.Location), duration(n.ResolvedAt.Sub(n.StartedAt)), clock(n.StartedAt, now, cfg.Location))
+		} else {
+			fmt.Fprintf(&b, "Rétabli : groupe %s\n\n  De nouveau disponible à %s, après %s de panne (depuis %s)\n", n.Group,
+				clock(*n.ResolvedAt, now, cfg.Location), duration(n.ResolvedAt.Sub(n.StartedAt)), clock(n.StartedAt, now, cfg.Location))
+		}
+		detail(n)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// groupSubject : « Panne du groupe Production », « Lenteur : groupes A, B », « Rétabli : groupe Production »…
+func groupSubject(opens, resolves []db.GroupNotice) string {
+	label := func(ns []db.GroupNotice) string {
+		names := make([]string, 0, len(ns))
+		for _, n := range ns {
+			if !slices.Contains(names, n.Group) {
+				names = append(names, n.Group)
+			}
+		}
+		if len(names) == 1 {
+			return "groupe " + names[0]
+		}
+		return "groupes " + strings.Join(names, ", ")
+	}
+	kinds := func(ns []db.GroupNotice, kind string) []db.GroupNotice {
+		var out []db.GroupNotice
+		for _, n := range ns {
+			if n.Kind == kind {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	var parts []string
+	add := func(prefix string, ns []db.GroupNotice) {
+		if len(ns) == 0 {
+			return
+		}
+		if len(parts) > 0 {
+			prefix = strings.ToLower(prefix[:1]) + prefix[1:]
+		}
+		parts = append(parts, prefix+" : "+label(ns))
+	}
+	add("Panne", kinds(opens, "down"))
+	add("Lenteur", kinds(opens, "slow"))
+	add("Rétabli", kinds(resolves, "down"))
+	add("Temps de réponse normal", kinds(resolves, "slow"))
+	return strings.Join(parts, " - ")
+}
+
+// forSubscriberGroups : les annonces que reçoit cet abonné : tous les groupes s'il suit tous les domaines, sinon ses groupes.
+func forSubscriberGroups(sub model.Subscriber, ns []db.GroupNotice) []db.GroupNotice {
+	if sub.AllDomains {
+		return ns
+	}
+	var out []db.GroupNotice
+	for _, n := range ns {
+		if slices.ContainsFunc(sub.Groups, func(g model.GroupRef) bool { return g.ID == n.GroupID }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// notifyGroups envoie par mail les ouvertures et fermetures d'incidents de groupe. Une erreur signifie « rien n'est parti,
+// réessayer plus tard ».
+func notifyGroups(ctx context.Context, store *db.Store, cfg mail.Config) error {
+	notices, err := store.PendingGroupNotices(ctx)
+	if err != nil || len(notices) == 0 {
+		return err
+	}
+	opens, resolves, silent := groupNotices(notices)
+	if err := store.MarkGroupNotified(ctx, silent); err != nil {
+		return err
+	}
+	if len(opens) == 0 && len(resolves) == 0 {
+		return nil
+	}
+	if !cfg.Configured() { // envoi désactivé : rien ne reste en attente (pas d'avalanche le jour où il sera configuré)
+		return store.MarkGroupNotified(ctx, groupIDs(append(slices.Clone(opens), resolves...)))
+	}
+	subs, err := store.ConfirmedSubscribers(ctx)
+	if err != nil {
+		return err
+	}
+	sent, failed, retry := 0, 0, false
+	var lastErr error
+	for _, sub := range subs {
+		o, r := forSubscriberGroups(sub, opens), forSubscriberGroups(sub, resolves)
+		if len(o) == 0 && len(r) == 0 {
+			continue
+		}
+		var b strings.Builder
+		b.WriteString(groupAlertBody(cfg, o, r))
+		b.WriteString("-- \n")
+		if sub.AllDomains {
+			b.WriteString("Vous recevez ce mail car vous êtes abonné aux alertes de tous les domaines.\n")
+		} else {
+			names := make([]string, len(sub.Groups))
+			for i, g := range sub.Groups {
+				names[i] = g.Name
+			}
+			fmt.Fprintf(&b, "Vous recevez ce mail car vous êtes abonné aux alertes des groupes : %s.\n", strings.Join(names, ", "))
+		}
+		msg := mail.Message{To: sub.Email, Subject: groupSubject(o, r)}
+		if cfg.PublicURL != "" {
+			msg.Unsubscribe = cfg.Link("/abonnement?jeton=" + sub.Token)
+			fmt.Fprintf(&b, "Gérer ou arrêter ces alertes : %s\n", msg.Unsubscribe)
+		}
+		msg.Body = b.String()
+		if err := cfg.Send(ctx, msg); err != nil {
+			failed++
+			lastErr = err
+			retry = retry || !mail.Permanent(err)
+			slog.Error("mail d'alerte de groupe non envoyé", "à", sub.Email, "err", err)
+			continue
+		}
+		sent++
+	}
+	// Même règle que les mails d'URL : tout a échoué pour une raison passagère, on garde tout pour plus tard.
+	if sent == 0 && retry {
+		return lastErr
+	}
+	slog.Info("mails d'alerte de groupe", "ouvertures", len(opens), "rétablies", len(resolves), "envoyés", sent, "échecs", failed)
+	return store.MarkGroupNotified(ctx, groupIDs(append(slices.Clone(opens), resolves...)))
+}
+
+// deliverGroups envoie à un canal les incidents de groupe qu'il n'a pas encore reçus, dans un message à part.
+func deliverGroups(ctx context.Context, store *db.Store, cfg mail.Config, job db.ChannelJob, send sender) error {
+	if job.ConfigErr != nil {
+		return job.ConfigErr
+	}
+	notices, err := store.ChannelGroupNotices(ctx, job.Channel)
+	if err != nil || len(notices) == 0 {
+		return err
+	}
+	opens, resolves, silent := groupNotices(notices)
+	if err := store.RecordGroupDeliveries(ctx, job.ID, silent, silent); err != nil {
+		return err
+	}
+	if len(opens) == 0 && len(resolves) == 0 {
+		return nil
+	}
+	msg := composeGroupChannel(cfg, opens, resolves)
+	sendErr := send(ctx, job.Kind, job.Config, msg)
+	_ = store.SetChannelResult(ctx, job.ID, sendErr)
+	if sendErr != nil {
+		return sendErr
+	}
+	slog.Info("canal d'alerte de groupe", "canal", job.Name, "type", job.Kind, "ouvertures", len(opens), "rétablies", len(resolves))
+	return store.RecordGroupDeliveries(ctx, job.ID, groupIDs(opens), groupIDs(resolves))
+}
+
+// composeGroupChannel écrit le message d'un canal pour des incidents de groupe : le même texte que le mail, et le détail
+// structuré pour les webhooks.
+func composeGroupChannel(cfg mail.Config, opens, resolves []db.GroupNotice) channel.Message {
+	msg := channel.Message{
+		Status: "resolved", Title: groupSubject(opens, resolves), SentAt: time.Now().UTC(),
+		Text: strings.TrimSpace(groupAlertBody(cfg, opens, resolves)),
+	}
+	link := func(n db.GroupNotice) string {
+		if cfg.PublicURL == "" {
+			return ""
+		}
+		return cfg.Link("/domaines?groupe=" + n.GroupID.String())
+	}
+	rank := map[string]int{"resolved": 0, "slow": 1, "down": 2}
+	for _, n := range opens {
+		if rank[n.Kind] > rank[msg.Status] {
+			msg.Status = n.Kind
+		}
+		msg.Alerts = append(msg.Alerts, channel.Alert{Event: "group_" + n.Kind, Name: n.Group, Cause: n.Detail, StartedAt: n.StartedAt, Link: link(n)})
+	}
+	for _, n := range resolves {
+		event := "group_resolved"
+		if n.Kind == "slow" {
+			event = "group_slow_resolved"
+		}
+		msg.Alerts = append(msg.Alerts, channel.Alert{Event: event, Name: n.Group, Cause: n.Detail, StartedAt: n.StartedAt, ResolvedAt: n.ResolvedAt, Link: link(n)})
+	}
+	if len(msg.Alerts) > 0 {
+		msg.Link = msg.Alerts[0].Link
+	}
+	return msg
+}

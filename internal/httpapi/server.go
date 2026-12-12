@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"monitoring/internal/db"
+	"monitoring/internal/logging"
 	"monitoring/internal/mail"
 	"monitoring/internal/model"
 )
@@ -27,6 +28,7 @@ type Server struct {
 	mailEnv    mail.Config // réglages du .env : repli tant que rien n'est enregistré dans l'administration
 	DNSEnv     string      // DNS_SERVER du .env : le réglage de repli quand rien n'est choisi dans Paramètres
 	budget     mailBudget
+	Logs       *logging.Controller // les journaux de l'API (nil dans les tests)
 
 	pollMu   sync.Mutex
 	lastPoll map[model.ID]time.Time // dernier « Interroger maintenant » de chaque URL
@@ -57,6 +59,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/domains/{id}/icon", s.domainIcon)
 
 	mux.HandleFunc("GET /api/groups", s.listGroups)
+	mux.HandleFunc("GET /api/groups/overview", s.groupsOverview)
+	mux.HandleFunc("GET /api/groups/series", s.groupsSeries)
+	mux.HandleFunc("GET /api/groups/incidents", s.listGroupIncidents)
+	mux.HandleFunc("PUT /api/groups/{id}/alerts", s.putGroupAlerts)
 	mux.HandleFunc("POST /api/groups", s.createGroup)
 	mux.HandleFunc("PATCH /api/groups/{id}", s.renameGroup)
 	mux.HandleFunc("DELETE /api/groups/{id}", s.deleteGroup)
@@ -86,6 +92,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/subscription/unsubscribe", s.unsubscribe)
 	mux.HandleFunc("GET /api/subscribers", s.listSubscribers)
 	mux.HandleFunc("DELETE /api/subscribers/{id}", s.deleteSubscriber)
+	mux.HandleFunc("GET /api/settings/logs", s.logSettings)
+	mux.HandleFunc("PUT /api/settings/logs", s.putLogs)
+	mux.HandleFunc("DELETE /api/settings/logs", s.deleteLogs)
+	mux.HandleFunc("GET /api/logs/preview", s.logPreview)
+	mux.HandleFunc("GET /api/logs/download", s.logDownload)
+	mux.HandleFunc("POST /api/logs/ingest", s.logIngest)
+	mux.HandleFunc("GET /api/settings/proxy", s.proxySettings)
+	mux.HandleFunc("PUT /api/settings/proxy", s.putProxy)
+	mux.HandleFunc("DELETE /api/settings/proxy", s.deleteProxy)
+	mux.HandleFunc("POST /api/settings/proxy/test", s.testProxy)
 	mux.HandleFunc("GET /api/settings/mail", s.mailSettings)
 	mux.HandleFunc("PUT /api/settings/mail", s.putMail)
 	mux.HandleFunc("DELETE /api/settings/mail", s.deleteMail)
@@ -122,7 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/settings/defaults", s.putDefaults)
 	mux.HandleFunc("DELETE /api/settings/defaults", s.deleteDefaults)
 
-	return logging(s.cors(s.auth(mux)))
+	return accessLog(s.cors(s.auth(mux)))
 }
 
 // ---------- middlewares ----------
@@ -163,12 +179,21 @@ type statusWriter struct {
 
 func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
 
-func logging(next http.Handler) http.Handler {
+func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
-		slog.Info("requête", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+		// Chaque appel est une ligne de debug. Une réponse en erreur du serveur est une erreur, et un réglage modifié une info
+		// (le chemin dit lequel, jamais sa valeur).
+		level, msg := slog.LevelDebug, "requête"
+		switch {
+		case sw.status >= 500:
+			level, msg = slog.LevelError, "requête en erreur"
+		case r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/settings/"):
+			level, msg = slog.LevelInfo, "réglage modifié"
+		}
+		slog.Log(r.Context(), level, msg, "method", r.Method, "path", r.URL.Path, "status", sw.status,
 			"duration", time.Since(start).Round(time.Microsecond))
 	})
 }

@@ -25,6 +25,7 @@ import (
 
 	"monitoring/internal/model"
 	"monitoring/internal/probe"
+	"monitoring/internal/proxy"
 )
 
 const (
@@ -144,7 +145,7 @@ func newFinder() *finder {
 		Jar:     jar,
 		Timeout: requestTimeout,
 		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
+			Proxy:               proxy.For,                  // celui de l'administration, sinon celui de l'environnement
 			DialContext:         probe.Dialer().DialContext, // même DNS que les checks
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: requestTimeout,

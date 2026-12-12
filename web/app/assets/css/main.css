@@ -27,6 +27,7 @@
   /* Phases : du plus sombre (DNS) au plus lumineux (téléchargement). Le plus sombre garde 3:1 sur le noir. */
   --phase-dns: #2c5d8c;
   --phase-connect: #2f78ad;
+  --phase-proxy: #8d7be0; /* le proxy : sa propre teinte, hors de la séquence bleue des cinq phases */
   --phase-tls: #3a8fc7;
   --phase-ttfb: #67b3ea;
   --phase-download: #b9e0ff;

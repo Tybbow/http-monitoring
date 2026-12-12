@@ -171,7 +171,7 @@ func migrateChecks(ctx context.Context, conn *sql.Conn) error {
 		return nil
 	}
 	started := time.Now()
-	slog.Info("migration de la table checks en table partitionnée par jour (quelques minutes si la base est grosse)")
+	slog.With("service", "bdd").Info("migration de la table checks en table partitionnée par jour (quelques minutes si la base est grosse)")
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -248,7 +248,7 @@ func migrateChecks(ctx context.Context, conn *sql.Conn) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	slog.Info("table checks partitionnée", "jours", len(days), "durée", time.Since(started).Round(time.Millisecond))
+	slog.With("service", "bdd").Info("table checks partitionnée", "jours", len(days), "durée", time.Since(started).Round(time.Millisecond))
 	return nil
 }
 

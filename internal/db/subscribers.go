@@ -20,7 +20,36 @@ type Subscription struct {
 
 // Subscribe inscrit une adresse (créée au besoin, non confirmée) à un domaine, ou à tous si all est vrai
 // (sql.ErrNoRows si le domaine n'existe pas).
-func (s *Store) Subscribe(ctx context.Context, email string, domainID model.ID, all bool, token string) (out Subscription, err error) {
+func (s *Store) Subscribe(ctx context.Context, email string, domainID model.ID, all bool, token string) (Subscription, error) {
+	return s.subscribe(ctx, email, token, func(tx *sql.Tx, out *Subscription) (sql.Result, error) {
+		sub := &out.Subscriber
+		if all {
+			res, err := tx.ExecContext(ctx, `UPDATE subscribers SET all_domains = true WHERE id = $1 AND NOT all_domains`, sub.ID)
+			sub.AllDomains = true
+			return res, err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM domains WHERE id = $1`, domainID).Scan(&out.Domain); err != nil {
+			return nil, err // sql.ErrNoRows : inconnu
+		}
+		return tx.ExecContext(ctx, `INSERT INTO subscriptions(subscriber_id, domain_id) VALUES($1, $2)
+			ON CONFLICT DO NOTHING`, sub.ID, domainID)
+	})
+}
+
+// SubscribeGroup inscrit une adresse aux incidents d'un groupe (sql.ErrNoRows si le groupe n'existe pas). Subscription.Domain
+// porte alors le nom du groupe.
+func (s *Store) SubscribeGroup(ctx context.Context, email string, groupID model.ID, token string) (Subscription, error) {
+	return s.subscribe(ctx, email, token, func(tx *sql.Tx, out *Subscription) (sql.Result, error) {
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM domain_groups WHERE id = $1`, groupID).Scan(&out.Domain); err != nil {
+			return nil, err
+		}
+		return tx.ExecContext(ctx, `INSERT INTO subscriber_groups(subscriber_id, group_id) VALUES($1, $2)
+			ON CONFLICT DO NOTHING`, out.Subscriber.ID, groupID)
+	})
+}
+
+// subscribe crée l'abonné au besoin, puis ajoute l'abonnement que décrit add.
+func (s *Store) subscribe(ctx context.Context, email, token string, add func(*sql.Tx, *Subscription) (sql.Result, error)) (out Subscription, err error) {
 	sub := &out.Subscriber
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -36,17 +65,7 @@ func (s *Store) Subscribe(ctx context.Context, email string, domainID model.ID, 
 		return out, err
 	}
 	sub.Confirmed = confirmed.Valid
-	var res sql.Result
-	if all {
-		res, err = tx.ExecContext(ctx, `UPDATE subscribers SET all_domains = true WHERE id = $1 AND NOT all_domains`, sub.ID)
-		sub.AllDomains = true
-	} else {
-		err = tx.QueryRowContext(ctx, `SELECT name FROM domains WHERE id = $1`, domainID).Scan(&out.Domain) // ErrNoRows : inconnu
-		if err == nil {
-			res, err = tx.ExecContext(ctx, `INSERT INTO subscriptions(subscriber_id, domain_id) VALUES($1, $2)
-				ON CONFLICT DO NOTHING`, sub.ID, domainID)
-		}
-	}
+	res, err := add(tx, &out)
 	if err != nil {
 		return out, err
 	}
@@ -91,8 +110,24 @@ func (s *Store) Unsubscribe(ctx context.Context, token string, domainID model.ID
 	if err := rowsOrNotFound(res, err); err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `DELETE FROM subscribers s WHERE s.token = $1 AND NOT s.all_domains
-		AND NOT EXISTS (SELECT 1 FROM subscriptions sc WHERE sc.subscriber_id = s.id)`, token)
+	return s.dropIdle(ctx, token)
+}
+
+// UnsubscribeGroup retire un groupe des alertes d'un abonné.
+func (s *Store) UnsubscribeGroup(ctx context.Context, token string, groupID model.ID) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM subscriber_groups sg USING subscribers s
+		WHERE sg.subscriber_id = s.id AND s.token = $1 AND sg.group_id = $2`, token, groupID)
+	if err := rowsOrNotFound(res, err); err != nil {
+		return err
+	}
+	return s.dropIdle(ctx, token)
+}
+
+// dropIdle supprime l'abonné qui ne suit plus rien (ni tous les domaines, ni un domaine, ni un groupe).
+func (s *Store) dropIdle(ctx context.Context, token string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM subscribers s WHERE s.token = $1 AND NOT s.all_domains
+		AND NOT EXISTS (SELECT 1 FROM subscriptions sc WHERE sc.subscriber_id = s.id)
+		AND NOT EXISTS (SELECT 1 FROM subscriber_groups sg WHERE sg.subscriber_id = s.id)`, token)
 	return err
 }
 
@@ -113,12 +148,13 @@ func (s *Store) DeleteSubscriber(ctx context.Context, id model.ID) error {
 
 func (s *Store) subscribers(ctx context.Context, where string, args ...any) ([]model.Subscriber, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT s.id, s.email, s.token, s.all_domains, s.confirmed_at IS NOT NULL, s.created_at,
-			COALESCE(json_agg(json_build_object('id', d.id, 'name', d.name) ORDER BY d.name) FILTER (WHERE d.id IS NOT NULL), '[]')
+			COALESCE((SELECT json_agg(json_build_object('id', d.id, 'name', d.name) ORDER BY d.name)
+				FROM subscriptions sc JOIN domains d ON d.id = sc.domain_id WHERE sc.subscriber_id = s.id), '[]'),
+			COALESCE((SELECT json_agg(json_build_object('id', g.id, 'name', g.name) ORDER BY lower(g.name))
+				FROM subscriber_groups sg JOIN domain_groups g ON g.id = sg.group_id WHERE sg.subscriber_id = s.id), '[]')
 		FROM subscribers s
-		LEFT JOIN subscriptions sc ON sc.subscriber_id = s.id
-		LEFT JOIN domains d ON d.id = sc.domain_id
 		`+where+`
-		GROUP BY s.id ORDER BY s.email`, args...)
+		ORDER BY s.email`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -126,21 +162,28 @@ func (s *Store) subscribers(ctx context.Context, where string, args ...any) ([]m
 	out := []model.Subscriber{}
 	for rows.Next() {
 		var sub model.Subscriber
-		var domains []byte
-		if err := rows.Scan(&sub.ID, &sub.Email, &sub.Token, &sub.AllDomains, &sub.Confirmed, &sub.CreatedAt, &domains); err != nil {
+		var domains, groups []byte
+		if err := rows.Scan(&sub.ID, &sub.Email, &sub.Token, &sub.AllDomains, &sub.Confirmed, &sub.CreatedAt, &domains, &groups); err != nil {
 			return nil, err
 		}
 		// La base livre l'identifiant en nombre ; le texte de model.ID n'existe qu'à la sortie de l'API.
-		var raw []struct {
+		var raw, rawGroups []struct {
 			ID   int64  `json:"id"`
 			Name string `json:"name"`
 		}
 		if err := json.Unmarshal(domains, &raw); err != nil {
 			return nil, err
 		}
+		if err := json.Unmarshal(groups, &rawGroups); err != nil {
+			return nil, err
+		}
 		sub.Domains = make([]model.DomainRef, len(raw))
 		for i, d := range raw {
 			sub.Domains[i] = model.DomainRef{ID: model.ID(d.ID), Name: d.Name}
+		}
+		sub.Groups = make([]model.GroupRef, len(rawGroups))
+		for i, g := range rawGroups {
+			sub.Groups[i] = model.GroupRef{ID: model.ID(g.ID), Name: g.Name}
 		}
 		out = append(out, sub)
 	}

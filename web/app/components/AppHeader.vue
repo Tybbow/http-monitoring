@@ -1,12 +1,18 @@
 <script setup lang="ts">
 // Bandeau du haut : marque, onglets, période. La dernière mise à jour est dans la barre de gauche
 // (ici seulement sur petit écran, où la barre de gauche est masquée).
-import type { Overview } from '~/utils/types'
+import type { Group, Overview } from '~/utils/types'
 
 const { range, setRange } = useRange()
 const route = useRoute()
 const { home } = useSite()
 const { data: o } = useApi<Overview>('/api/overview') // même donnée que la barre de gauche (relue par elle)
+
+// Domaines ou groupes : le sélecteur est sur la liste, à côté de la période, et seulement quand des groupes existent.
+const { mode, setMode } = useDisplayMode()
+const { data: groups } = useApi<Group[]>('/api/groups')
+const onList = computed(() => route.path === '/' || route.path === '/domaines')
+const showDisplay = computed(() => onList.value && (groups.value?.length ?? 0) > 0)
 
 const section = computed(() =>
   route.path.startsWith('/incidents') ? 'incidents' : route.path.startsWith('/documentation') ? 'doc'
@@ -30,6 +36,10 @@ const section = computed(() =>
         <NuxtLink to="/documentation" :class="{ on: section === 'doc' }">Documentation</NuxtLink>
       </nav>
       <div class="tools">
+        <div v-if="showDisplay" class="range" role="group" aria-label="Afficher par">
+          <button type="button" :aria-pressed="mode === 'domaines'" @click="setMode('domaines')">Domaines</button>
+          <button type="button" :aria-pressed="mode === 'groupes'" @click="setMode('groupes')">Groupes</button>
+        </div>
         <div v-if="section !== 'doc' && section !== 'rapport' && section !== 'abonnement'" class="range" role="group" aria-label="Période affichée">
           <button
             v-for="r in RANGES" :key="r.value" type="button"
@@ -64,6 +74,7 @@ const section = computed(() =>
   border: 0; background: none; color: var(--ink-2); font: inherit; font-family: var(--font-mono);
   font-size: 0.75rem; padding: 4px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap;
 }
+.range button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .range button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .range button:hover:not([aria-pressed='true']) { color: var(--ink); }
 .live-small { display: none; }

@@ -26,13 +26,13 @@ onMounted(async () => {
   }
 })
 
-async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: string) {
+async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: string, groupId?: string) {
   busy.value = true
   failed.value = false
   message.value = ''
   try {
     const r = await $fetch<Subscriber & { gone?: boolean }>(`/api/subscription/${path}`, {
-      method: 'POST', body: { token: token.value, domain_id: domainId },
+      method: 'POST', body: { token: token.value, domain_id: domainId, group_id: groupId },
     })
     if (r.gone) { gone.value = true; sub.value = null } else sub.value = r
     message.value = done ?? ''
@@ -43,6 +43,7 @@ async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: st
     busy.value = false
   }
 }
+const followed = (s: Subscriber) => [...s.domains.map(d => d.name), ...(s.groups ?? []).map(g => `groupe ${g.name}`)].join(', ')
 </script>
 
 <template>
@@ -59,7 +60,7 @@ async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: st
       <template v-if="!sub.confirmed">
         <p>
           Confirmez-vous que <strong>{{ sub.email }}</strong> doit recevoir un mail à chaque panne
-          {{ sub.all_domains ? 'de tous les domaines surveillés' : `de : ${sub.domains.map(d => d.name).join(', ')}` }} ?
+          {{ sub.all_domains ? 'de tous les domaines surveillés' : `de : ${followed(sub)}` }} ?
         </p>
         <div class="actions">
           <button type="button" class="btn primary" :disabled="busy" @click="act('confirm', undefined, 'C\'est confirmé : les alertes commencent dès maintenant.')">Confirmer</button>
@@ -68,11 +69,15 @@ async function act(path: 'confirm' | 'unsubscribe', domainId?: string, done?: st
       </template>
       <template v-else>
         <p v-if="message && !failed" class="done" role="status">{{ message }}</p>
-        <p><strong>{{ sub.email }}</strong> reçoit les pannes {{ sub.all_domains ? 'de tous les domaines surveillés.' : 'de ces domaines :' }}</p>
+        <p><strong>{{ sub.email }}</strong> reçoit les pannes {{ sub.all_domains ? 'de tous les domaines surveillés.' : sub.groups?.length ? 'de ces domaines et groupes :' : 'de ces domaines :' }}</p>
         <ul v-if="!sub.all_domains" class="domains">
           <li v-for="d in sub.domains" :key="d.id">
             <span>{{ d.name }}</span>
             <button type="button" class="btn" :disabled="busy" @click="act('unsubscribe', d.id, `Vous ne recevrez plus les alertes de ${d.name}.`)">Arrêter</button>
+          </li>
+          <li v-for="g in sub.groups" :key="`g${g.id}`">
+            <span>Groupe {{ g.name }}</span>
+            <button type="button" class="btn" :disabled="busy" @click="act('unsubscribe', undefined, `Vous ne recevrez plus les alertes du groupe ${g.name}.`, g.id)">Arrêter</button>
           </li>
         </ul>
         <div class="actions">

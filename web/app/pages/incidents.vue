@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DomainSummary, Incident, Monitor } from '~/utils/types'
+import type { DomainSummary, GroupIncident, Incident, Monitor } from '~/utils/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,12 +21,16 @@ const domainId = computed(() => String(route.query.domain ?? ''))
 const { data, error, refresh } = useApi<Incident[]>('/api/incidents', {
   query: computed(() => ({ status: status.value || undefined, domain_id: domainId.value || undefined, range: range.value })),
 })
+// Pannes et lenteurs de groupes entiers (voir Administration > Groupes). Elles ne dépendent pas du filtre de domaine.
+const { data: groupData, refresh: refreshGroups } = useApi<GroupIncident[]>('/api/groups/incidents', {
+  query: computed(() => ({ status: status.value || undefined, range: range.value })),
+})
 // URL en échec dont l'incident n'est pas encore ouvert (ou dont les alertes sont coupées) : rouges partout ailleurs,
 // elles doivent apparaître ici aussi, sinon la page dit « rien » au moment où l'on vient vérifier.
 const { data: monitors, refresh: refreshMonitors } = useApi<Monitor[]>('/api/monitors')
 const pending = computed(() => status.value === 'resolved' ? [] : (monitors.value ?? [])
   .filter(m => outageStage(m) && (!domainId.value || m.domain_id === domainId.value)))
-useLive(refresh, refreshMonitors)
+useLive(refresh, refreshMonitors, refreshGroups)
 useSeoPage({
   title: 'Incidents : pannes et lenteurs en cours · ntwrkperf',
   description: 'Pannes et lenteurs des sites surveillés, en cours ou résolues : durée, étape en cause et code reçu.',
@@ -39,6 +43,10 @@ function setStatus(v: string) {
 function setDomain(e: Event) {
   const v = (e.target as HTMLSelectElement).value
   router.replace({ query: { ...route.query, domain: v || undefined } })
+}
+function groupDuration(i: GroupIncident) {
+  const end = i.resolved_at ? new Date(i.resolved_at).getTime() : now.value
+  return fmtDuration(i.started_at, end)
 }
 function duration(i: Incident) {
   const end = i.resolved_at ? new Date(i.resolved_at).getTime() : now.value
@@ -69,6 +77,23 @@ function duration(i: Incident) {
           <span class="muted small">{{ outageStage(m) }}</span>
         </li>
       </ul>
+    </section>
+
+    <section v-if="groupData?.length" class="groups" aria-labelledby="groups-title">
+      <h2 id="groups-title" class="groups-title">Groupes</h2>
+      <table class="grid-table">
+        <thead><tr><th>Groupe</th><th>Type</th><th>Domaines touchés</th><th>Début</th><th class="r">Durée</th><th>État</th></tr></thead>
+        <tbody>
+          <tr v-for="g in groupData" :key="g.id">
+            <td><NuxtLink :to="{ path: '/domaines', query: { groupe: g.group_id, affichage: 'domaines' } }" class="iname">{{ g.group_name }}</NuxtLink></td>
+            <td class="nowrap"><span :class="g.kind === 'slow' ? 'deg-t' : 'down-t'">{{ g.kind === 'slow' ? 'Lenteur' : 'Panne' }}</span></td>
+            <td>{{ g.detail }}</td>
+            <td class="muted nowrap"><LocalTime :iso="g.started_at" /></td>
+            <td class="r num"><ClientOnly>{{ groupDuration(g) }}</ClientOnly></td>
+            <td><span class="state" :class="g.resolved_at ? 'done' : 'live'">{{ g.resolved_at ? 'Résolu' : 'En cours' }}</span></td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <LoadError v-if="error" :error="error" />
@@ -110,6 +135,8 @@ function duration(i: Incident) {
   border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer;
 }
 .pills button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.groups { margin: 0 0 32px; }
+.groups-title { margin: 0 0 12px; font-size: var(--step-0); font-weight: 600; }
 .pending { margin: 0 0 32px; padding: 16px 20px; border: 1px solid color-mix(in srgb, var(--down) 45%, var(--line)); border-radius: var(--radius); background: var(--down-soft); }
 .pending-title { margin: 0 0 12px; font-size: var(--step-0); font-weight: 600; }
 .pending ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }

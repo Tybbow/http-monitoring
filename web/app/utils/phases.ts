@@ -1,10 +1,10 @@
-// Les cinq phases d'une requête HTTP, dans l'ordre où elles se produisent.
-// Elles forment une séquence : une seule teinte, du plus clair au plus profond.
+// Les cinq phases d'une requête HTTP, dans l'ordre où elles se produisent, et la phase du proxy quand une requête en a un.
+// Les cinq forment une séquence : une seule teinte, du plus clair au plus profond. Le proxy a sa propre couleur.
 import type { Bucket, Check, Monitor } from './types'
 import { fmtMs } from './format'
 
 export interface Phase {
-  key: 'dns' | 'connect' | 'tls' | 'ttfb' | 'download'
+  key: 'dns' | 'connect' | 'proxy' | 'tls' | 'ttfb' | 'download'
   label: string
   hint: string
   color: string // variable CSS
@@ -26,6 +26,23 @@ export const PHASES: Phase[] = [
     check: c => c.download_ms, bucket: b => b.avg_download_ms, limit: m => m.max_download_ms },
 ]
 
+/**
+ * La phase du proxy : sa réponse à la demande CONNECT, entre la connexion et le TLS. Selon l'affichage choisi dans l'administration
+ * (Paramètres > Surveillance > Proxy), elle réunit aussi la connexion au proxy (« Proxy »), ou n'existe pas (tout est dans
+ * « Connexion »). Elle ne figure dans un graphique ou un tableau que si les données ont un temps de proxy.
+ */
+export const PROXY_PHASE: Phase = {
+  key: 'proxy', label: 'Proxy', hint: 'Réponse du proxy à la demande CONNECT (selon l\'affichage choisi, aussi sa connexion TCP)',
+  color: 'var(--phase-proxy)', check: c => c.proxy_ms ?? 0, bucket: b => b.avg_proxy_ms ?? null, limit: () => null,
+}
+
+/** Les phases à montrer : les cinq, plus le proxy quand les données en ont un. */
+export function phasesWith(proxy: boolean): Phase[] {
+  return proxy ? [PHASES[0]!, PHASES[1]!, PROXY_PHASE, ...PHASES.slice(2)] : PHASES
+}
+export const checksUseProxy = (cs: Check[]) => cs.some(c => (c.proxy_ms ?? 0) > 0)
+export const bucketsUseProxy = (bs: Bucket[]) => bs.some(b => (b.avg_proxy_ms ?? 0) > 0)
+
 /** Lit la valeur calculée d'une variable CSS (pour ECharts, qui ne comprend pas var()). */
 export function cssVar(name: string): string {
   if (import.meta.server) return '#888'
@@ -39,7 +56,7 @@ export function cssVar(name: string): string {
 export function stalledPhase(c: Check): Phase['key'] | null {
   if (c.status_code) return null
   let last: Phase['key'] | null = null
-  for (const p of PHASES) if (p.check(c) > 0) last = p.key
+  for (const p of phasesWith(true)) if (p.check(c) > 0) last = p.key
   return last
 }
 
@@ -56,7 +73,7 @@ export function phaseText(c: Check, p: Phase): string {
 export function failureCause(c: Check | null | undefined): string {
   if (!c) return 'Aucun résultat'
   const st = stalledPhase(c)
-  if (st) return `${c.error || 'Pas de réponse'}, bloqué à l'étape ${PHASES.find(p => p.key === st)!.label}`
+  if (st) return `${c.error || 'Pas de réponse'}, bloqué à l'étape ${phasesWith(true).find(p => p.key === st)!.label}`
   const code = c.status_code
   const byStatus = !c.error || c.error.startsWith('statut')
   if (code && byStatus) {

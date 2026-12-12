@@ -144,13 +144,15 @@ const (
 )
 
 // RefreshBaselines recalcule le temps habituel (médiane et p95 des requêtes réussies, hors maintenance, des 7 derniers
-// jours) des URL actives qui alertent sur les lenteurs. Une lecture dans l'index (monitor_id, checked_at) par URL.
+// jours) des URL actives qui alertent sur les lenteurs, ou dont un groupe en alerte. Une lecture dans l'index (monitor_id, checked_at) par URL.
 func (s *Store) RefreshBaselines(ctx context.Context) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO monitor_baselines (monitor_id, computed_at, first_at, samples, p50_ms, p95_ms)
 		SELECT c.monitor_id, now(), min(c.checked_at), count(*),
 		       percentile_cont(0.5) WITHIN GROUP (ORDER BY c.total_ms),
 		       percentile_cont(0.95) WITHIN GROUP (ORDER BY c.total_ms)
-		FROM checks c JOIN monitors m ON m.id = c.monitor_id AND m.enabled AND m.alert_slow
+		FROM checks c JOIN monitors m ON m.id = c.monitor_id AND m.enabled
+			AND (m.alert_slow OR EXISTS (SELECT 1 FROM domain_group_members gm JOIN domain_groups g ON g.id = gm.group_id AND g.alert_slow
+			                             WHERE gm.domain_id = m.domain_id))
 		WHERE c.success AND NOT c.maintenance AND c.checked_at > now() - make_interval(secs => $1)
 		GROUP BY c.monitor_id
 		ON CONFLICT (monitor_id) DO UPDATE SET computed_at = EXCLUDED.computed_at, first_at = EXCLUDED.first_at,

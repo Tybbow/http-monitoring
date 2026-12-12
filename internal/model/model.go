@@ -91,6 +91,8 @@ type Check struct {
 	IP          string     `json:"ip,omitempty"`          // adresse du serveur contacté (résolue par le DNS)
 	DNSServer   string     `json:"dns_server,omitempty"`  // serveur DNS interrogé pour la résolution
 	Maintenance bool       `json:"maintenance,omitempty"` // la réponse contient le mot de maintenance de l'URL : ni incident ni alerte
+	ProxyMs     float64    `json:"proxy_ms"`              // temps de réponse du proxy à la demande CONNECT (la connexion au proxy est dans ConnectMs)
+	ViaProxy    bool       `json:"via_proxy,omitempty"`   // la mesure est passée par un proxy : DNS et adresse sont alors ceux du proxy
 	Trace       bool       `json:"trace,omitempty"`       // la page reçue est gardée (voir Store.GetTrace) ; rempli à la lecture d'une liste
 }
 
@@ -207,6 +209,7 @@ type Subscriber struct {
 	Confirmed  bool        `json:"confirmed"`
 	AllDomains bool        `json:"all_domains"`
 	Domains    []DomainRef `json:"domains"`
+	Groups     []GroupRef  `json:"groups"`
 	CreatedAt  time.Time   `json:"created_at"`
 	Token      string      `json:"-"`
 }
@@ -233,6 +236,7 @@ type Stats struct {
 	MaintenancePct *float64 `json:"maintenance_pct"`
 	AvgDNSMs       *float64 `json:"avg_dns_ms"`
 	AvgConnectMs   *float64 `json:"avg_connect_ms"`
+	AvgProxyMs     *float64 `json:"avg_proxy_ms"`
 	AvgTLSMs       *float64 `json:"avg_tls_ms"`
 	AvgTTFBMs      *float64 `json:"avg_ttfb_ms"`
 	AvgDownload    *float64 `json:"avg_download_ms"`
@@ -266,6 +270,7 @@ type Bucket struct {
 	Violations  int       `json:"violations"` // checks réussis mais au-delà d'un seuil
 	AvgDNSMs    *float64  `json:"avg_dns_ms"`
 	AvgConnect  *float64  `json:"avg_connect_ms"`
+	AvgProxyMs  *float64  `json:"avg_proxy_ms"`
 	AvgTLSMs    *float64  `json:"avg_tls_ms"`
 	AvgTTFBMs   *float64  `json:"avg_ttfb_ms"`
 	AvgDownload *float64  `json:"avg_download_ms"`
@@ -279,10 +284,48 @@ type Bucket struct {
 
 // Group : un groupe de domaines, avec les domaines qu'il réunit.
 type Group struct {
-	ID        ID        `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	DomainIDs []ID      `json:"domain_ids"`
+	ID        ID          `json:"id"`
+	Name      string      `json:"name"`
+	CreatedAt time.Time   `json:"created_at"`
+	DomainIDs []ID        `json:"domain_ids"`
+	Alerts    GroupAlerts `json:"alerts"`
+}
+
+// GroupAlerts : quand un groupe est en panne ou lent. Deux règles par type d'alerte : une pour dire quand un domaine est
+// touché (une de ses URL, ou toutes), une pour dire quand le groupe l'est (un de ses domaines, ou tous). Une règle vaut
+// RuleAny (un seul suffit : OU) ou RuleAll (tous ensemble : ET).
+type GroupAlerts struct {
+	Down       bool   `json:"down"`        // alerter quand le groupe est en panne
+	Slow       bool   `json:"slow"`        // alerter quand le groupe est lent
+	DownDomain string `json:"down_domain"` // un domaine est en panne quand une (any) ou toutes (all) ses URL le sont
+	DownGroup  string `json:"down_group"`  // le groupe est en panne quand un (any) ou tous (all) ses domaines le sont
+	SlowDomain string `json:"slow_domain"`
+	SlowGroup  string `json:"slow_group"`
+}
+
+const (
+	RuleAny = "any"
+	RuleAll = "all"
+)
+
+// ValidRule : la valeur d'une règle ET / OU.
+func ValidRule(r string) bool { return r == RuleAny || r == RuleAll }
+
+// GroupIncident : une panne ou une lenteur d'un groupe entier (voir GroupAlerts). Il y en a au plus un d'ouvert par groupe.
+type GroupIncident struct {
+	ID         ID         `json:"id"`
+	GroupID    ID         `json:"group_id"`
+	GroupName  string     `json:"group_name"`
+	Kind       string     `json:"kind"` // "down" ou "slow"
+	StartedAt  time.Time  `json:"started_at"`
+	ResolvedAt *time.Time `json:"resolved_at"`
+	Detail     string     `json:"detail"` // les domaines touchés
+}
+
+// GroupRef : un groupe désigné par son identifiant et son nom.
+type GroupRef struct {
+	ID   ID     `json:"id"`
+	Name string `json:"name"`
 }
 
 // CountBucket : une tranche réduite à ses comptes. C'est tout ce qu'il faut aux barres d'historique, et la réponse est
@@ -367,6 +410,8 @@ type SiteInfo struct {
 	// Certificat : jours restants sous lesquels il passe en orange, puis en rouge (Paramètres > Notifications > Alertes).
 	CertWarnDays int `json:"cert_warn_days"`
 	CertCritDays int `json:"cert_crit_days"`
+	// ProxyDisplay : ce que montrent les mesures faites par le proxy (detailed, proxy ou none). Seul le mode est public.
+	ProxyDisplay string `json:"proxy_display"`
 }
 
 // AdminStats : le tableau de bord de l'espace d'administration.
@@ -434,6 +479,7 @@ type Channel struct {
 	Enabled       bool        `json:"enabled"`
 	AllDomains    bool        `json:"all_domains"`
 	Domains       []DomainRef `json:"domains"` // les domaines suivis quand AllDomains est faux
+	Groups        []GroupRef  `json:"groups"`  // les groupes suivis quand AllDomains est faux
 	Hint          string      `json:"hint"`
 	LastAttemptAt *time.Time  `json:"last_attempt_at"`
 	LastSentAt    *time.Time  `json:"last_sent_at"`

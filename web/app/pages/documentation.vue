@@ -62,7 +62,10 @@ const READS = [
   { path: '/api/domains/{id}/icon', params: '', role: 'L\'image de l\'icône du domaine (favicon). Renvoie 404 s\'il n\'en a pas. Le champ icon_v du domaine vaut 0 sans icône, sinon un numéro qui change avec l\'image : l\'ajouter à l\'adresse (?v=) renouvelle le cache du navigateur.' },
   { path: '/api/domains/series', params: 'range, tz, points, fields', role: 'Historique (tranches de temps) de tous les domaines. fields=counts ne renvoie que les comptes de chaque tranche (t, checks, successes, violations) : c\'est ce qui trace les barres d\'historique de la liste, en bien plus léger et plus rapide.' },
   { path: '/api/domains/{id}/series', params: 'range, tz, points', role: 'Historique de chaque URL d\'un domaine.' },
-  { path: '/api/groups', params: '', role: 'Les groupes de domaines : id, name, created_at et domain_ids (les identifiants des domaines du groupe, liste vide si le groupe n\'en a pas). Libre : la liste des domaines filtre par groupe.' },
+  { path: '/api/groups', params: '', role: 'Les groupes de domaines : id, name, created_at et domain_ids (les identifiants des domaines du groupe, liste vide si le groupe n\'en a pas) et alerts (les règles d\'alerte du groupe). Libre : la liste des domaines filtre par groupe.' },
+  { path: '/api/groups/overview', params: '', role: 'L\'état de chaque groupe, tel que la liste le montre : status (selon les règles ET / OU du groupe), counts (URL par état), domains_down, domains_degraded et open_incident. L\'entrée « Sans groupe » (ungrouped: true) réunit les domaines qui ne sont dans aucun groupe.' },
+  { path: '/api/groups/series', params: 'range, tz, points', role: 'L\'historique de chaque groupe : les comptes (requêtes, réussies, au-delà d\'un seuil) de chaque tranche, somme de ses domaines.' },
+  { path: '/api/groups/incidents', params: 'status, group_id, range, tz, limit', role: 'Les pannes et lenteurs de groupes entiers.' },
   { path: '/api/monitors', params: 'domain_id', role: 'Les URL, avec état, dernière requête, disponibilité et p95 sur 24 h, et fail_streak (échecs de suite : l\'incident de panne s\'ouvre quand il atteint failure_threshold). Les en-têtes et le corps des requêtes ne sont renvoyés qu\'avec la clé d\'API.' },
   { path: '/api/monitors/{id}', params: '', role: 'Une URL, avec en plus status_since (début de l\'état en cours).' },
   { path: '/api/monitors/{id}/checks', params: 'range, tz, from, to, before, limit', role: 'Journal des requêtes, de la plus récente à la plus ancienne, par pages de 1000 au plus.' },
@@ -78,6 +81,8 @@ const READS = [
   { path: '/api/subscribers', params: '', role: 'Clé d\'API requise. Les adresses abonnées aux alertes, confirmées ou non, avec leurs domaines.' },
   { path: '/api/admin/system', params: '', role: 'Clé d\'API requise. Version installée, version de Go, présence de SECRETS_KEY et de la configuration mail (jamais les valeurs), et checker : le dernier battement du checker (at, started, network_down_since), null s\'il n\'a jamais démarré.' },
   { path: '/api/admin/tables', params: '', role: 'Clé d\'API requise. La taille de chaque table de la base (name, rows, bytes, partitions), de la plus grosse à la plus petite. Les mesures brutes (checks) comptent pour une seule table, avec le nombre de ses partitions journalières.' },
+  { path: '/api/settings/logs', params: '', role: 'Clé d\'API requise. Les réglages des journaux (config : level, files, max_size_mb, max_files, min_free_unit, min_free), leurs valeurs d\'origine (defaults), stored, et l\'état des fichiers (status : dir, files, total_bytes, free_bytes, low).' },
+  { path: '/api/settings/proxy', params: '', role: 'Clé d\'API requise. Le proxy de sortie : enabled, url, user, no_proxy (hôtes exclus), display (detailed, proxy ou none : ce que montrent les temps du proxy), password_set, et active (le proxy de l\'administration s\'applique). Jamais le mot de passe.' },
   { path: '/api/settings/dns', params: '', role: 'Clé d\'API requise. Le serveur DNS en vigueur : value (systeme, cloudflare, google ou une IP, ou une liste séparée par des virgules avec jusqu\'à deux secours), source (interface ou env), env (DNS_SERVER du .env), address (adresse interrogée).' },
   { path: '/api/settings/alerts', params: '', role: 'Clé d\'API requise. Réglages d\'alerte communs : cert_alerts, cert_warn_days (orange), cert_crit_days (rouge), baseline_factor (sensibilité des lenteurs), baseline_floor_ms (écart minimal), domain_alerts, domain_warn_days, domain_crit_days (nom de domaine), network_guard et network_targets (garde-fou du réseau du checker), system_email (adresses prévenues quand le checker s\'arrête), stored. Les seuils de certificat sont aussi dans GET /api/site.' },
   { path: '/api/settings/retention', params: '', role: 'Clé d\'API requise. Conservation des mesures, en jours : raw_days (mesures brutes, 40 par défaut), hourly_days (résumés par heure, 183), daily_days (résumés par jour, 0 : sans limite), les valeurs d\'origine (defaults), stored, et usage : lignes, octets et plus ancienne date de chaque niveau (raw, hourly, daily).' },
@@ -89,7 +94,7 @@ const READS = [
 const WRITES = [
   { call: 'POST /api/probe', role: 'Clé d\'API requise. Teste une URL sans l\'enregistrer et renvoie la requête mesurée, avec en plus response : le protocole, le titre de la page et tous les en-têtes de la réponse.' },
   { call: 'POST /api/favicon', role: 'Clé d\'API requise. Cherche le favicon d\'un site sans rien enregistrer. Corps JSON : url. Réponse : icon_url (adresse trouvée) et preview (image en data:), tous deux vides si rien n\'est trouvé, et reason, la raison quand la page du site n\'a pas répondu 200 (403 anti-robot, 404, 5xx, site injoignable).' },
-  { call: 'GET /api/channels', role: 'Clé d\'API requise. Les connecteurs d\'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy), sans leur adresse ni leurs jetons : seul le nom du serveur est renvoyé (hint). POST /api/channels crée un connecteur (name, kind, config, all_domains ou domain_ids, enabled), PATCH /api/channels/{id} le modifie (un secret laissé vide est conservé), DELETE le supprime. SECRETS_KEY est nécessaire.' },
+  { call: 'GET /api/channels', role: 'Clé d\'API requise. Les connecteurs d\'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy, et les connecteurs de tickets jira et servicenow), sans leur adresse ni leurs jetons : seul le nom du serveur est renvoyé (hint). POST /api/channels crée un connecteur (name, kind, config, all_domains ou domain_ids, enabled), PATCH /api/channels/{id} le modifie (un secret laissé vide est conservé), DELETE le supprime. SECRETS_KEY est nécessaire.' },
   { call: 'POST /api/channels/test', role: 'Clé d\'API requise. Envoie un message de test, sans rien enregistrer. Corps : kind, config, et id d\'un connecteur enregistré (les champs vides de config viennent alors de lui). Répond {ok: true} ou {ok: false, error}.' },
   { call: 'GET /api/monitors/{id}/checks/{check}/trace', role: 'Libre, en mode public comme en mode interne. La page reçue par une requête : proto, status_code, content_type, headers, truncated, size_bytes et body (en base64). Les requêtes qui en ont une portent "trace": true dans /checks. Une requête en échec garde sa page. Les autres ne la gardent que si l\'URL a trace_all.' },
   { call: 'POST /api/monitors', role: 'Clé d\'API requise. Ajoute une URL (409 si elle est déjà surveillée). Corps JSON : url (obligatoire), name, is_home (page d\'accueil du domaine : une seule par domaine, 409 si le domaine en a déjà une), method (GET, HEAD, POST, PUT ou PATCH), headers (objet), browser_headers, body et body_type (json, form ou text), interval_seconds (de 5 à 86400), timeout_seconds, expected_status (texte : 200,204 · 2xx · 200-299. Vide = 2xx ou 3xx), expected_body, body_not_contains, body_regex, json_checks (une condition par ligne : $.status == "ok"), expected_headers, target_ip et ip_version (IP imposée, comme curl --resolve), insecure_tls, credential_id, trace_all (garder la page de chaque requête), maintenance_word (un mot dont la présence dans la réponse met l\'URL en maintenance : ni incident ni alerte), alert_enabled (alerter les pannes), alert_slow (alerter aussi les lenteurs), follow_redirects, seuils, icon_url (adresse de l\'icône du domaine, vide pour chercher le favicon du site).' },
@@ -103,6 +108,7 @@ const WRITES = [
   { call: 'POST /api/groups', role: 'Clé d\'API requise. Crée un groupe vide. Corps JSON : name (60 caractères au plus, unique sans tenir compte des majuscules). 400 si le nom est vide ou déjà pris. 200 groupes au plus.' },
   { call: 'PATCH /api/groups/{id}', role: 'Clé d\'API requise. Renomme le groupe, sans toucher à ses domaines. Corps JSON : name (mêmes règles qu\'à la création).' },
   { call: 'PUT /api/groups/{id}/domains', role: 'Clé d\'API requise. Les domaines du groupe deviennent cette liste. Corps JSON : domain_ids. Un domaine peut être dans plusieurs groupes. 400 si un identifiant n\'est pas un domaine.' },
+  { call: 'PUT /api/groups/{id}/alerts', role: 'Clé d\'API requise. Règle les alertes du groupe. Corps JSON, tous les champs facultatifs : down et slow (alerter), down_domain, down_group, slow_domain et slow_group (« any » : un seul suffit, OU ; « all » : tous ensemble, ET). 400 si une règle est inconnue.' },
   { call: 'DELETE /api/groups/{id}', role: 'Clé d\'API requise. Supprime le groupe, pas ses domaines.' },
   { call: 'POST /api/subscriptions', role: 'Abonne une adresse aux pannes d\'un domaine. Corps JSON : email et domain_id, ou email et all: true pour tous les domaines. Une adresse nouvelle reçoit un mail de confirmation (un au plus toutes les 10 minutes). Réponse : status pending, pending_recent, already ou subscribed.' },
   { call: 'POST /api/subscription/confirm', role: 'Confirme un abonnement. Corps JSON : token.' },
@@ -112,6 +118,9 @@ const WRITES = [
   { call: 'POST /api/settings/mail/test', role: 'Clé d\'API requise. Envoie un mail de test. Corps JSON : to, et config (mêmes champs que PUT) pour essayer des réglages sans les enregistrer. Un toutes les 20 secondes au plus ; en cas d\'échec, la raison donnée par le serveur.' },
   { call: 'PUT /api/settings/alerts', role: 'Clé d\'API requise. Enregistre ces réglages (un champ absent reprend sa valeur d\'origine). DELETE revient aux valeurs d\'origine.' },
   { call: 'POST /api/monitors/alerts', role: 'Clé d\'API requise. Règle les alertes de plusieurs URL à la fois. Corps JSON : ids, et alert_enabled (pannes) et/ou alert_slow (lenteurs). Réponse : updated, le nombre d\'URL modifiées.' },
+  { call: 'PUT /api/settings/logs', role: 'Clé d\'API requise. Règle les journaux sans redémarrage ; un champ absent garde sa valeur. level : none, error, warn, info ou debug ; files : single ou split ; max_size_mb (1 à 1000) ; max_files (2 à 50) ; min_free_unit (percent ou gb) et min_free. DELETE revient aux valeurs d\'origine. GET /api/logs/preview?anonymize=1 donne les dernières lignes, GET /api/logs/download?anonymize=1 le zip des fichiers (anonymize=0 pour des journaux bruts).' },
+  { call: 'PUT /api/settings/proxy', role: 'Clé d\'API requise. Règle le proxy de sortie, sans redémarrage. Corps JSON : enabled, url (http://hôte:port), user, password (chiffré avec SECRETS_KEY ; vide : l\'ancien est gardé), no_proxy, display. DELETE /api/settings/proxy revient aux variables d\'environnement (HTTP_PROXY, HTTPS_PROXY, NO_PROXY).' },
+  { call: 'POST /api/settings/proxy/test', role: 'Clé d\'API requise. Essaie le proxy sans rien enregistrer : il se connecte, demande un tunnel et lit la réponse. Corps JSON facultatif : config (mêmes champs que PUT). Répond ok, status (200, 407, 403…), connect_ms, proxy_ms et message.' },
   { call: 'PUT /api/settings/dns', role: 'Clé d\'API requise. Choisit le serveur DNS de toutes les mesures, sans redémarrage. Corps JSON : value (systeme, cloudflare, google ou une IP, vide pour revenir à DNS_SERVER du .env).' },
   { call: 'PUT /api/settings/defaults', role: 'Clé d\'API requise. Enregistre les valeurs par défaut de l\'ajout d\'une URL (mêmes champs que la lecture). Un champ absent d\'un POST /api/monitors prend cette valeur. DELETE /api/settings/defaults revient aux valeurs d\'origine.' },
   { call: 'PUT /api/settings/retention', role: 'Clé d\'API requise. Règle la conservation des mesures. Corps JSON : raw_days (2 au minimum), hourly_days, daily_days. Un champ absent reprend sa valeur d\'origine. Les durées incohérentes sont refusées (400), par exemple des heures gardées moins longtemps que le brut. DELETE revient aux valeurs d\'origine.' },
@@ -203,7 +212,7 @@ const PARAMS = [
               </p>
               <p>
                 <strong>Groupe.</strong> Quand des groupes existent, un sélecteur à côté de la recherche ne garde que les domaines
-                d'un groupe, dans les quatre affichages. Le choix est dans l'adresse (<code>?groupe=</code>).
+                d'un groupe, dans les quatre affichages. Le choix est dans l'adresse (<code>?groupe=</code>). <code>?groupe=aucun</code> garde les domaines qui ne sont dans aucun groupe, et <code>?affichage=groupes</code> passe la liste en affichage par groupe.
               </p>
               <p>
                 <strong>Tri.</strong> Par défaut, la liste met en tête les domaines en panne, puis lents, puis sans données,
@@ -362,6 +371,14 @@ const PARAMS = [
             neuve : DNS, connexion et TLS sont donc mesurés à chaque fois, comme pour un premier visiteur.
             Quand l'URL redirige, chaque phase additionne tous les sauts (l'attente de la réponse de redirection compte
             dans le TTFB) : la somme des phases fait toujours le temps total.
+          </p>
+          <p>
+            <strong>Derrière un proxy</strong> (Paramètres > Surveillance > Proxy), le DNS mesuré est celui du nom du proxy (c'est lui
+            qui résout le site) et la connexion est la connexion TCP au proxy. En HTTPS, le proxy répond ensuite à la demande
+            <code>CONNECT</code> : ce temps est une phase de plus, <strong>Proxy</strong>, entre la connexion et le TLS. L'affichage se choisit
+            dans l'administration : <em>détaillé</em> (la connexion au proxy et sa réponse comme deux phases), <em>Proxy</em> (une seule
+            phase qui réunit les deux) ou <em>aucun</em> (tout est dans la phase Connexion). Les deux temps sont toujours enregistrés :
+            changer d'affichage ne perd rien. La phase Proxy n'apparaît dans un graphique ou un tableau que si ses données en ont un.
           </p>
 
           <h3>Également relevé</h3>
@@ -575,7 +592,7 @@ const PARAMS = [
           <p>
             Les noms de domaine suivent la même règle que les certificats : une alerte au seuil orange et une au seuil
             rouge (30 et 7 jours par défaut), d'après la date de fin publiée par le registre (RDAP). Les mêmes alertes
-            partent aussi vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy), réglés dans
+            partent aussi vers les connecteurs (webhook, Slack, Discord, Teams, Telegram, ntfy, ou un ticket Jira ou ServiceNow par incident), réglés dans
             Paramètres > Notifications > Connecteurs. Enfin, les adresses « Alertes du système » sont prévenues quand le
             checker s'arrête ou que son réseau est interrompu plus de 2 minutes, puis à leur retour.
           </p>
@@ -719,18 +736,24 @@ API_KEY=une-cle-longue                # pour les scripts (en-tête X-API-Key)</c
               champ de recherche en filtre la liste), puis on clique sur la flèche vers la droite. La flèche vers la gauche les retire. Un domaine peut être dans plusieurs groupes. La
               liste des domaines a ensuite un sélecteur « Groupe » qui ne garde que les domaines du groupe, dans les quatre
               affichages. La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public.
+              Un groupe peut aussi alerter : sous les rectangles, deux règles ET / OU par type d'alerte (panne, lenteur) disent
+              quand un domaine est touché (une ou toutes ses URL) et quand le groupe l'est (un ou tous ses domaines). L'incident
+              du groupe est annoncé aux abonnés du groupe, à ceux de tous les domaines et aux connecteurs qui suivent le groupe. À côté de la
+              période, « Domaines / Groupes » affiche la liste par groupe, avec une entrée « Sans groupe ».
             </dd>
             <dt>Surveillance</dt>
             <dd>
               Les identifiants (Basic, Bearer ou en-tête, chiffrés dans la base et jamais réaffichés), les valeurs par défaut de
-              l'ajout d'une URL (fréquence, délai, redirections, alertes) et la résolution DNS (un serveur principal et jusqu'à
-              deux de secours).
+              l'ajout d'une URL (fréquence, délai, redirections, alertes), la résolution DNS (un serveur principal et jusqu'à
+              deux de secours) et le proxy de sortie (adresse, identifiants chiffrés, hôtes exclus, et trois affichages de ses
+              temps : détaillé, une seule phase Proxy, ou aucun). Système et sécurité comprend aussi les journaux : niveau, fichiers,
+              rotation, espace libre minimum, et l'archive anonymisée pour le support.
             </dd>
             <dt>Notifications</dt>
             <dd>
               Les alertes (sensibilité des lenteurs, certificats, noms de domaine, garde-fou du réseau du checker, adresses
               prévenues quand le checker s'arrête), l'envoi des mails (serveur SMTP et mail de test), les connecteurs (webhook,
-              Slack, Discord, Teams, Telegram, ntfy) et les abonnés.
+              Slack, Discord, Teams, Telegram, ntfy, et les tickets Jira et ServiceNow) et les abonnés.
             </dd>
             <dt>Site public</dt>
             <dd>Le mode Public ou Interne, l'adresse publique et le référencement.</dd>

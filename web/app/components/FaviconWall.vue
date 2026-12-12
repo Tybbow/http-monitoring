@@ -3,10 +3,14 @@
 // Les domaines en difficulté d'abord, en haut à gauche. La tuile est claire et estompée, avec un contour vert quand tout va bien ; un
 // contour rouge (panne) ou jaune (lenteur), avec une lueur, signale un problème ; un domaine en pause est grisé.
 // Le nom et les chiffres du domaine n'apparaissent qu'au survol (infobulle de la ruche). Sans icône (rien trouvé sur le site), la tuile affiche les deux premières lettres.
-import type { LocationQueryRaw } from 'vue-router'
+import type { LocationQueryRaw, RouteLocationRaw } from 'vue-router'
 import type { CountSeries, DomainSummary } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, CountSeries> }>()
+// group : l'affichage par groupe. Chaque tuile est alors un groupe, avec les icônes de ses premiers domaines ; `to` donne son lien
+// et `icons` les identifiants des domaines dont on montre l'icône (quatre au plus).
+const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, CountSeries>; group?: boolean; to?: (d: DomainSummary) => RouteLocationRaw; icons?: Map<string, { id: string; v: number }[]> }>()
+const linkOf = (d: DomainSummary): RouteLocationRaw => props.to?.(d) ?? { path: `/domains/${d.id}`, query: props.query }
+const mosaic = (d: DomainSummary) => (props.group ? (props.icons?.get(d.id) ?? []) : [])
 
 const sorted = computed(() => [...props.domains].sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name)))
 
@@ -33,23 +37,26 @@ function show(d: DomainSummary, e: Event) {
 <template>
   <div>
     <ul class="legend muted" aria-label="Légende">
-      <li><span class="sw ring-up" aria-hidden="true" />Contour vert : toutes les URL en ligne</li>
-      <li><span class="sw ring-down" aria-hidden="true" />Contour rouge : une URL au moins en panne</li>
-      <li><span class="sw ring-deg" aria-hidden="true" />Contour jaune : une URL au moins lente</li>
+      <li><span class="sw ring-up" aria-hidden="true" />{{ group ? 'Contour vert : le groupe va bien' : 'Contour vert : toutes les URL en ligne' }}</li>
+      <li><span class="sw ring-down" aria-hidden="true" />{{ group ? 'Contour rouge : groupe en panne, selon ses règles' : 'Contour rouge : une URL au moins en panne' }}</li>
+      <li><span class="sw ring-deg" aria-hidden="true" />{{ group ? 'Contour jaune : groupe lent, selon ses règles' : 'Contour jaune : une URL au moins lente' }}</li>
       <li><span class="sw dim" aria-hidden="true" />Estompé : en pause ou sans données</li>
     </ul>
 
     <div ref="wall" class="wall">
       <NuxtLink
-        v-for="d in sorted" :key="d.id" :to="{ path: `/domains/${d.id}`, query }"
+        v-for="d in sorted" :key="d.id" :to="linkOf(d)"
         class="tile" :class="`st-${d.status}`" :aria-label="label(d)"
         @mouseenter="show(d, $event)" @mouseleave="active = null" @focus="show(d, $event)" @blur="active = null"
       >
-        <img v-if="hasIcon(d)" :src="iconSrc(d)" alt="" width="36" height="36" loading="lazy" decoding="async" @error="broken.add(d.id)">
+        <span v-if="mosaic(d).length" class="mosaic" :class="`n${mosaic(d).length}`" aria-hidden="true">
+          <img v-for="m in mosaic(d)" :key="m.id" :src="`/api/domains/${m.id}/icon?v=${m.v}`" alt="" loading="lazy" decoding="async">
+        </span>
+        <img v-else-if="hasIcon(d)" :src="iconSrc(d)" alt="" width="36" height="36" loading="lazy" decoding="async" @error="broken.add(d.id)">
         <span v-else class="abbr">{{ domainAbbr(d.name) }}</span>
       </NuxtLink>
 
-      <DomainTip v-if="active" :d="active.d" :series="series?.get(active.d.id)" :class="{ below: active.below }" :style="{ left: `${active.x}px`, top: `${active.y}px` }" />
+      <DomainTip v-if="active" :d="active.d" :group="group" :series="series?.get(active.d.id)" :class="{ below: active.below }" :style="{ left: `${active.x}px`, top: `${active.y}px` }" />
     </div>
   </div>
 </template>
@@ -75,6 +82,10 @@ function show(d: DomainSummary, e: Event) {
 }
 .tile img { width: 36px; height: 36px; object-fit: contain; }
 .abbr { font-family: var(--font-mono); font-weight: 600; font-size: 18px; color: #3a3a3a; }
+/* Groupe : jusqu'à quatre icônes de ses domaines, serrées dans la tuile. */
+.mosaic { display: grid; grid-template-columns: repeat(2, 20px); grid-auto-rows: 20px; gap: 2px; place-content: center; }
+.mosaic.n1 { grid-template-columns: 36px; grid-auto-rows: 36px; }
+.mosaic img { width: 100%; height: 100%; object-fit: contain; }
 .tile:hover, .tile:focus-visible { transform: scale(1.08); filter: none; z-index: 2; }
 .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 /* Le contour et sa lueur marquent le problème ; la panne l'emporte sur la lenteur (l'état du domaine est le pire de ses URL). */

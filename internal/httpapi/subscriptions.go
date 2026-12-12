@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"monitoring/internal/db"
 	"monitoring/internal/mail"
 	"monitoring/internal/model"
 )
@@ -82,11 +83,12 @@ func (s *Server) send(ctx context.Context, cfg mail.Config, m mail.Message, test
 	return nil
 }
 
-// subscribe : POST /api/subscriptions {email, domain_id} ou {email, all: true}.
+// subscribe : POST /api/subscriptions {email, domain_id}, {email, group_id} ou {email, all: true}.
 func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string   `json:"email"`
 		DomainID model.ID `json:"domain_id"`
+		GroupID  model.ID `json:"group_id"`
 		All      bool     `json:"all"`
 	}
 	if !decodeBody(w, r, &in) {
@@ -101,18 +103,27 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !in.All && in.DomainID <= 0 {
-		writeErr(w, http.StatusBadRequest, "domain_id ou all requis")
+	if !in.All && in.DomainID <= 0 && in.GroupID <= 0 {
+		writeErr(w, http.StatusBadRequest, "domain_id, group_id ou all requis")
 		return
 	}
-	res, err := s.store.Subscribe(r.Context(), email, in.DomainID, in.All, mail.Token())
+	var res db.Subscription
+	if in.GroupID > 0 && !in.All {
+		res, err = s.store.SubscribeGroup(r.Context(), email, in.GroupID, mail.Token())
+	} else {
+		res, err = s.store.Subscribe(r.Context(), email, in.DomainID, in.All, mail.Token())
+	}
 	if err != nil {
 		dbErr(w, err)
 		return
 	}
-	sub, what := res.Subscriber, res.Domain
-	if in.All {
-		what = "tous les domaines"
+	// what : de quoi l'on parle (« example.com », « le groupe « Production » »), of : le même, précédé de « de ».
+	sub, what, of := res.Subscriber, res.Domain, "de "+res.Domain
+	switch {
+	case in.All:
+		what, of = "tous les domaines", "de tous les domaines"
+	case in.GroupID > 0:
+		what, of = "le groupe « "+res.Domain+" »", "du groupe « "+res.Domain+" »"
 	}
 	link := cfg.Link("/abonnement?jeton=" + sub.Token)
 
@@ -123,9 +134,9 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "pending_recent", "email": email})
 			return
 		}
-		body := fmt.Sprintf("Bonjour,\n\nQuelqu'un a demandé que cette adresse reçoive un mail à chaque panne de %s.\n\n"+
+		body := fmt.Sprintf("Bonjour,\n\nQuelqu'un a demandé que cette adresse reçoive un mail à chaque panne %s.\n\n"+
 			"Pour la confirmer, ouvrez ce lien puis cliquez sur « Confirmer » :\n%s\n\n"+
-			"Sans confirmation, vous ne recevrez rien. Si vous n'êtes pas à l'origine de cette demande, ignorez ce mail.\n", what, link)
+			"Sans confirmation, vous ne recevrez rien. Si vous n'êtes pas à l'origine de cette demande, ignorez ce mail.\n", of, link)
 		if err := s.send(r.Context(), cfg, mail.Message{To: email, Subject: "Confirmez vos alertes pour " + what, Body: body}, false); err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
@@ -136,11 +147,19 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "already", "email": email})
 	default:
 		// Adresse déjà confirmée : l'abonnement est actif tout de suite ; un mail le signale (avec de quoi l'annuler).
-		body := fmt.Sprintf("Bonjour,\n\nVous recevrez désormais un mail quand une URL de %s tombe en panne, puis quand elle est rétablie.\n\n"+
-			"Gérer ou arrêter ces alertes :\n%s\n", what, link)
+		body := fmt.Sprintf("Bonjour,\n\nVous recevrez désormais un mail quand %s, puis quand c'est rétabli.\n\n"+
+			"Gérer ou arrêter ces alertes :\n%s\n", when(in.GroupID > 0 && !in.All, what), link)
 		_ = s.send(r.Context(), cfg, mail.Message{To: email, Subject: "Alertes activées pour " + what, Body: body, Unsubscribe: link}, false)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "subscribed", "email": email})
 	}
+}
+
+// when : la phrase qui annonce ce qui déclenche un mail.
+func when(group bool, what string) string {
+	if group {
+		return what + " est en panne ou lent"
+	}
+	return "une URL de " + what + " tombe en panne"
 }
 
 // tokenOK vérifie la forme d'un jeton ; 404 sinon (même réponse qu'un jeton inconnu).
@@ -181,16 +200,23 @@ func (s *Server) confirmSubscription(w http.ResponseWriter, r *http.Request) {
 	s.getSubscriptionByToken(w, r, in.Token)
 }
 
-// unsubscribe : POST /api/subscription/unsubscribe {token, domain_id} ; sans domain_id, tout est arrêté.
+// unsubscribe : POST /api/subscription/unsubscribe {token, domain_id ou group_id} ; sans eux, tout est arrêté.
 func (s *Server) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Token    string   `json:"token"`
 		DomainID model.ID `json:"domain_id"`
+		GroupID  model.ID `json:"group_id"`
 	}
 	if !decodeBody(w, r, &in) || !tokenOK(w, in.Token) {
 		return
 	}
-	if err := s.store.Unsubscribe(r.Context(), in.Token, in.DomainID); err != nil {
+	var err error
+	if in.GroupID > 0 {
+		err = s.store.UnsubscribeGroup(r.Context(), in.Token, in.GroupID)
+	} else {
+		err = s.store.Unsubscribe(r.Context(), in.Token, in.DomainID)
+	}
+	if err != nil {
 		dbErr(w, err)
 		return
 	}

@@ -19,6 +19,7 @@ func (s *Server) siteInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.CertWarnDays, in.CertCritDays = g.CertWarnDays, g.CertCritDays
+	in.ProxyDisplay = s.proxyDisplay(r.Context())
 	writeJSON(w, http.StatusOK, in)
 }
 

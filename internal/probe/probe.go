@@ -5,17 +5,20 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"monitoring/internal/model"
+	"monitoring/internal/proxy"
 )
 
 // dnsAddr : serveur DNS imposé (« 1.1.1.1:53 »), ou la liste du principal et de ses secours séparés par des virgules ;
@@ -104,6 +107,14 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 	// Le download d'un saut intermédiaire va de son premier octet au début du saut suivant (lecture de la réponse
 	// de redirection).
 	var dnsTotal, connTotal, tlsTotal, ttfbTotal, dlTotal time.Duration
+	// Proxy : proxyTotal est le temps de réponse du proxy à la demande CONNECT (la connexion TCP au proxy est comptée dans
+	// connTotal). hopProxied / hopHTTPS décrivent le saut en cours ; waitingConnect : la demande est partie, la réponse du
+	// proxy n'est pas revenue (si la requête échoue là, c'est le proxy qu'on attendait).
+	var (
+		proxyTotal                     time.Duration
+		viaProxy, hopProxied, hopHTTPS bool
+		waitingConnect                 bool
+	)
 
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) { // début de chaque saut
@@ -112,6 +123,7 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 				dlTotal += time.Since(firstByte)
 			}
 			wroteReq, firstByte = time.Time{}, time.Time{}
+			waitingConnect = false
 			mu.Unlock()
 		},
 		DNSStart: func(httptrace.DNSStartInfo) { mu.Lock(); dnsStart = time.Now(); mu.Unlock() },
@@ -133,6 +145,7 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 			mu.Lock()
 			connDone = time.Now()
 			connTotal += connDone.Sub(connStart)
+			waitingConnect = err == nil && hopProxied && hopHTTPS // l'étape suivante est la réponse du proxy au CONNECT
 			mu.Unlock()
 		},
 		TLSHandshakeStart: func() { mu.Lock(); tlsStart = time.Now(); mu.Unlock() },
@@ -172,6 +185,8 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 		chk.TLSMs = ms(tlsTotal)
 		chk.TTFBMs = ms(ttfbTotal)
 		chk.DownloadMs = ms(dlTotal)
+		chk.ProxyMs = ms(proxyTotal)
+		chk.ViaProxy = viaProxy
 		chk.TLSExpiry = tlsExpiry
 		chk.IP = ip
 		chk.DNSServer = dnsServer
@@ -254,16 +269,36 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 		}
 		return dialer.DialContext(ctx, nw, addr)
 	}
-	proxy := http.ProxyFromEnvironment
-	if m.TargetIP != "" {
-		proxy = nil // l'IP imposée est celle du serveur, pas celle d'un proxy
+	// Le proxy : celui de l'administration (ou de l'environnement). L'IP imposée est celle du serveur, pas celle d'un proxy.
+	var viaProxyFunc func(*http.Request) (*url.URL, error)
+	if m.TargetIP == "" {
+		viaProxyFunc = func(r *http.Request) (*url.URL, error) {
+			u, err := proxy.For(r)
+			mu.Lock()
+			hopProxied, hopHTTPS = u != nil, r.URL.Scheme == "https"
+			viaProxy = viaProxy || u != nil
+			mu.Unlock()
+			return u, err
+		}
 	}
 
 	client := &http.Client{
 		// Pas de keep-alive : chaque check mesure une connexion complète (DNS+TCP+TLS).
 		Transport: &http.Transport{
-			Proxy:             proxy,
-			DialContext:       dial,
+			Proxy:       viaProxyFunc,
+			DialContext: dial,
+			OnProxyConnectResponse: func(_ context.Context, _ *url.URL, _ *http.Request, res *http.Response) error {
+				mu.Lock()
+				if waitingConnect && !connDone.IsZero() {
+					proxyTotal += time.Since(connDone)
+				}
+				waitingConnect = false
+				mu.Unlock()
+				if res.StatusCode != http.StatusOK { // le message de Go (« Proxy Authentication Required ») ne dit pas que c'est le proxy
+					return fmt.Errorf("proxy : %s", proxy.Explain(res.StatusCode))
+				}
+				return nil
+			},
 			TLSClientConfig:   &tls.Config{InsecureSkipVerify: m.InsecureTLS},
 			DisableKeepAlives: true,
 			// Un transport personnalisé désactive HTTP/2 par défaut ; les navigateurs l'utilisent, et certains sites
@@ -310,6 +345,9 @@ func run(ctx context.Context, m model.Monitor, out *Response, tr *Trace) model.C
 		}
 		if !connStart.IsZero() && connDone.IsZero() {
 			connTotal += at.Sub(connStart)
+		}
+		if waitingConnect && !connDone.IsZero() { // le proxy n'a pas répondu à la demande CONNECT
+			proxyTotal += at.Sub(connDone)
 		}
 		if !tlsStart.IsZero() && !tlsDone.After(tlsStart) {
 			tlsTotal += at.Sub(tlsStart)

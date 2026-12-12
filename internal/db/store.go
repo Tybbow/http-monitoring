@@ -221,8 +221,8 @@ func (s *Store) InsertCheck(ctx context.Context, c *model.Check) error {
 
 func (s *Store) insertCheck(ctx context.Context, c *model.Check) error {
 	return s.DB.QueryRowContext(ctx, `INSERT INTO checks
-		(monitor_id,checked_at,success,status_code,error,dns_ms,connect_ms,tls_ms,ttfb_ms,download_ms,total_ms,size_bytes,tls_expiry,ip,dns_server,maintenance)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+		(monitor_id,checked_at,success,status_code,error,dns_ms,connect_ms,tls_ms,ttfb_ms,download_ms,total_ms,size_bytes,tls_expiry,ip,dns_server,maintenance,proxy_ms,via_proxy)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
 		c.MonitorID, c.CheckedAt, c.Success, c.StatusCode, c.Error,
-		c.DNSMs, c.ConnectMs, c.TLSMs, c.TTFBMs, c.DownloadMs, c.TotalMs, c.SizeBytes, c.TLSExpiry, c.IP, c.DNSServer, c.Maintenance).Scan(&c.ID)
+		c.DNSMs, c.ConnectMs, c.TLSMs, c.TTFBMs, c.DownloadMs, c.TotalMs, c.SizeBytes, c.TLSExpiry, c.IP, c.DNSServer, c.Maintenance, c.ProxyMs, c.ViaProxy).Scan(&c.ID)
 }

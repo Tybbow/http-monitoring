@@ -3,14 +3,40 @@
 // quelques secondes quand un nouvel incident apparaît (rouge pour une panne, jaune pour une lenteur). Les fenêtres sont
 // celles de la pile partagée (ToastStack), comme les confirmations de l'administration.
 // L'état « lu » est gardé dans ce navigateur (localStorage) : il n'y a pas de compte utilisateur.
-import type { Incident } from '~/utils/types'
+import type { GroupIncident, Incident } from '~/utils/types'
 
 const SHOWN = 10 // notifications listées dans la cloche
 const STORE = 'monitoring-notifications-lues'
 
 const { lastUpdate, now } = useLiveState()
-const { data, refresh } = useApi<Incident[]>('/api/incidents', { query: { limit: 30 } })
-watch(lastUpdate, () => { refresh() }) // relue à chaque actualisation automatique
+// Une entrée de la cloche : l'incident d'une URL ou celui d'un groupe entier. La clé des groupes est préfixée : leurs identifiants
+// ne sont pas ceux des incidents d'URL.
+interface Entry {
+  key: string
+  kind: 'down' | 'slow'
+  started_at: string
+  resolved_at: string | null
+  title: string // « Panne : Accueil », « Lenteur du groupe : Production »
+  detail: string
+  to: string
+  label: string // pour les lecteurs d'écran : ce que marque le bouton
+}
+const { data: urls, refresh } = useApi<Incident[]>('/api/incidents', { query: { limit: 30 } })
+const { data: groupIncidents, error: groupError, refresh: refreshGroups } = useApi<GroupIncident[]>('/api/groups/incidents', { query: { limit: 30 } })
+// Rien ne s'affiche avant que les deux listes soient là : sinon les incidents de groupe, qui arrivent un instant après, passeraient pour nouveaux.
+const data = computed<Entry[] | null>(() => {
+  if (!urls.value || (!groupIncidents.value && !groupError.value)) return null
+  const fromUrls = urls.value.map<Entry>(i => ({
+    key: i.id, kind: i.kind, started_at: i.started_at, resolved_at: i.resolved_at, to: `/monitors/${i.monitor_id}`, label: i.monitor_name,
+    title: `${i.kind === 'slow' ? 'Lenteur' : 'Panne'} : ${i.monitor_name}`, detail: `${i.domain}${i.last_error ? ` · ${i.last_error}` : ''}`,
+  }))
+  const fromGroups = (groupIncidents.value ?? []).map<Entry>(i => ({
+    key: `g${i.id}`, kind: i.kind, started_at: i.started_at, resolved_at: i.resolved_at, to: `/domaines?groupe=${i.group_id}&affichage=domaines`,
+    label: `groupe ${i.group_name}`, title: `${i.kind === 'slow' ? 'Lenteur' : 'Panne'} du groupe : ${i.group_name}`, detail: i.detail,
+  }))
+  return [...fromUrls, ...fromGroups]
+})
+watch(lastUpdate, () => { refresh(); refreshGroups() }) // relues à chaque actualisation automatique
 
 // ---- lu / non lu ----
 const read = ref<Set<string>>(new Set())
@@ -24,27 +50,22 @@ function loadSaved(): string[] | null {
   } catch { return null }
 }
 const list = computed(() => (data.value ?? []).slice().sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, SHOWN))
-const unread = computed(() => (data.value ?? []).filter(i => !read.value.has(i.id)).length)
+const unread = computed(() => (data.value ?? []).filter(i => !read.value.has(i.key)).length)
 function markRead(...ids: string[]) {
   const next = new Set(read.value)
   ids.forEach(id => next.add(id))
   read.value = next
   save()
 }
-const markAll = () => markRead(...(data.value ?? []).map(i => i.id))
+const markAll = () => markRead(...(data.value ?? []).map(i => i.key))
 
 // ---- fenêtres temporaires ----
 const { toast } = useToasts()
 const seen = new Set<string>() // incidents déjà vus : l'identifiant ne dit plus lequel est le plus récent
 let ready = false
 
-function show(i: Incident) {
-  const slow = i.kind === 'slow'
-  toast({
-    id: i.id, kind: i.kind, to: `/monitors/${i.monitor_id}`, onOpen: () => markRead(i.id),
-    title: `${slow ? 'Lenteur' : 'Panne'} : ${i.monitor_name}`,
-    text: `${i.domain}${i.last_error ? ` · ${i.last_error}` : ''}`,
-  })
+function show(i: Entry) {
+  toast({ id: i.key, kind: i.kind, to: i.to, onOpen: () => markRead(i.key), title: i.title, text: i.detail })
 }
 
 watch(data, (incidents) => {
@@ -53,14 +74,14 @@ watch(data, (incidents) => {
     // Premier chargement : rien ne s'affiche. Au tout premier usage, les incidents déjà résolus comptent comme lus.
     const saved = loadSaved()
     if (saved) read.value = new Set(saved)
-    else { read.value = new Set(incidents.filter(i => i.resolved_at).map(i => i.id)); save() }
-    incidents.forEach(i => seen.add(i.id))
+    else { read.value = new Set(incidents.filter(i => i.resolved_at).map(i => i.key)); save() }
+    incidents.forEach(i => seen.add(i.key))
     ready = true
     return
   }
   // Ensuite, chaque incident jamais vu déclenche une fenêtre, du plus ancien au plus récent.
-  incidents.filter(i => !seen.has(i.id)).sort((a, b) => a.started_at.localeCompare(b.started_at)).forEach(show)
-  incidents.forEach(i => seen.add(i.id))
+  incidents.filter(i => !seen.has(i.key)).sort((a, b) => a.started_at.localeCompare(b.started_at)).forEach(show)
+  incidents.forEach(i => seen.add(i.key))
 }, { immediate: true })
 
 // ---- panneau ----
@@ -92,7 +113,7 @@ onBeforeUnmount(() => {
 })
 
 const label = computed(() => unread.value ? `Notifications, ${unread.value} non lue${unread.value > 1 ? 's' : ''}` : 'Notifications')
-function open1(i: Incident) { markRead(i.id); close() }
+function open1(i: Entry) { markRead(i.key); close() }
 </script>
 
 <template>
@@ -111,19 +132,19 @@ function open1(i: Incident) { markRead(i.id); close() }
         <button type="button" class="link" :disabled="!unread" @click="markAll">Tout marquer comme lu</button>
       </header>
       <ul v-if="list.length" class="items">
-        <li v-for="i in list" :key="i.id" :class="[i.kind, { unread: !read.has(i.id) }]">
-          <NuxtLink :to="`/monitors/${i.monitor_id}`" class="item" @click="open1(i)">
+        <li v-for="i in list" :key="i.key" :class="[i.kind, { unread: !read.has(i.key) }]">
+          <NuxtLink :to="i.to" class="item" @click="open1(i)">
             <span class="dot" aria-hidden="true" />
             <span class="body">
-              <strong>{{ i.kind === 'slow' ? 'Lenteur' : 'Panne' }} : {{ i.monitor_name }}</strong>
-              <span class="detail">{{ i.domain }}{{ i.last_error ? ` · ${i.last_error}` : '' }}</span>
+              <strong>{{ i.title }}</strong>
+              <span class="detail">{{ i.detail }}</span>
               <span class="when">
                 <ClientOnly>{{ fmtAgo(i.started_at, now) }}</ClientOnly>
                 · {{ i.resolved_at ? 'résolu' : 'en cours' }}
               </span>
             </span>
           </NuxtLink>
-          <button v-if="!read.has(i.id)" type="button" class="check" :aria-label="`Marquer comme lu : ${i.monitor_name}`" title="Marquer comme lu" @click="markRead(i.id)">
+          <button v-if="!read.has(i.key)" type="button" class="check" :aria-label="`Marquer comme lu : ${i.label}`" title="Marquer comme lu" @click="markRead(i.key)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
           </button>
         </li>

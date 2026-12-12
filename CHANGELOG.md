@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.4 (12 décembre 2026)
+
+- Groupes : alertes de groupe. Deux règles ET / OU par type d'alerte (panne, lenteur) : un domaine est touché quand une ou toutes ses URL le sont, le groupe quand un ou tous ses domaines le sont. L'état d'une URL se lit dans ses mesures, sans tenir compte de ses cases Panne et Lenteur. Un incident de groupe apparaît dans la page Incidents et dans la cloche, et il est annoncé par mail et par connecteur.
+- Abonnés par mail : on peut suivre un groupe (administration > Notifications > Abonnés, page des liens des mails). Les connecteurs peuvent aussi suivre des groupes.
+- Affichage par groupe : un sélecteur Domaines / Groupes à côté de la période montre la liste par groupe dans les quatre affichages, avec l'entrée « Sans groupe » (`?groupe=aucun` filtre les domaines sans groupe).
+- API : `PUT /api/groups/{id}/alerts`, `GET /api/groups/overview`, `/api/groups/series` et `/api/groups/incidents`, et `alerts` dans `GET /api/groups`. `POST /api/subscriptions` accepte `group_id`.
+- Correction de la documentation : le titre « Alerts » de ADMIN.md en anglais avait disparu.
+- Proxy de sortie (Paramètres > Surveillance > Proxy) : adresse, identifiants chiffrés avec `SECRETS_KEY`, hôtes exclus, bouton « Tester le proxy ». Les mesures, le test d'une URL, la recherche d'icônes, l'annuaire des noms de domaine et les connecteurs en tiennent compte. Sans réglage, `HTTP_PROXY` et `HTTPS_PROXY` s'appliquent comme avant.
+- Mesures par un proxy : la réponse du proxy à sa demande `CONNECT` est une phase de plus, « Proxy » (colonnes `proxy_ms` et `via_proxy`, aussi dans les cumuls, les statistiques et les exports, à la fin des colonnes). Trois affichages au choix, sans perte : détaillé, une seule phase Proxy (défaut) ou aucun (tout dans Connexion). Le seuil de connexion d'une URL compte la connexion et la réponse du proxy.
+- Garde-fou « panne de mon réseau » : derrière un proxy, il teste le proxy au lieu d'adresses publiques.
+- Journaux (Paramètres > Système > Journaux) : niveau (Aucun, Erreurs, Avertissements, Info, Debug détaillé), un fichier ou un par service (api, worker, web, bdd), rotation (taille et nombre de fichiers), espace libre minimum en pourcentage ou en Go, et archive zip pour le support avec une case « Anonymiser » (domaines, URL, adresses IP, serveurs DNS, adresses mail remplacés par des repères stables) et un aperçu. Les mots de passe, jetons et clés ne sont jamais écrits. Les réglages s'appliquent en 10 secondes, sans redémarrage. `docker-compose.yml` et le `Dockerfile` ajoutent `LOG_DIR` et un volume `logs`.
+- Niveaux : une ligne par mesure et par appel de l'API passe de « info » à « debug » ; l'ancienne sortie des conteneurs en « info » ne les montre donc plus. Le serveur web envoie ses lignes à l'API, qui les écrit.
+- Connecteurs Jira et ServiceNow : un ticket par incident d'URL ou de groupe, ouvert à l'ouverture et mis à jour (commentaire, puis fermeture) à la résolution, sans doublon à la reprise. « Tester » vérifie l'accès sans créer de ticket. Essayés contre de faux serveurs seulement.
+
 ## 1.9.2 (12 décembre 2026)
 
 - Notifications : les résultats d'un bouton « Enregistrer » (réglages, identifiants, connecteurs, groupes, modification d'une URL…) ne s'écrivent plus à côté du bouton. Ils s'affichent dans les petites fenêtres en haut à droite que le site utilisait déjà pour les incidents : même apparence (titre, texte, barre de temps, pause au survol, croix), verte pour une confirmation, rouge pour une erreur. La cloche et l'administration partagent la même pile.

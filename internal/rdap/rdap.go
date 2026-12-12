@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"monitoring/internal/proxy"
 )
 
 var (
@@ -41,7 +43,9 @@ type Client struct {
 }
 
 func NewClient() *Client {
-	return &Client{HTTP: &http.Client{Timeout: 8 * time.Second}, BootstrapURL: bootstrapURL}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = proxy.For // le proxy de l'administration, sinon celui de l'environnement
+	return &Client{HTTP: &http.Client{Timeout: 8 * time.Second, Transport: t}, BootstrapURL: bootstrapURL}
 }
 
 // Candidates : les noms à essayer, du plus précis au plus général, deux étiquettes au moins (a.b.example.co.uk, b.example.co.uk,

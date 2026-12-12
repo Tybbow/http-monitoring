@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { CountSeries, DomainSummary, Group, Overview } from '~/utils/types'
+import type { RouteLocationRaw } from 'vue-router'
+import type { CountSeries, DomainSummary, Group, GroupOverview, Overview } from '~/utils/types'
 
 const { range, label: rangeLabel } = useRange()
 
@@ -15,9 +16,16 @@ const { data: series, refresh: r3 } = useApi<CountSeries[]>('/api/domains/series
 })
 // Les groupes : un sélecteur ne garde que les domaines d'un groupe. Aucun groupe, aucun sélecteur.
 const { data: groups, refresh: r4 } = useApi<Group[]>('/api/groups')
-useLive(r1, r2, r3, r4)
+// Affichage par groupe : l'état de chaque groupe d'après ses règles ET / OU, et son historique (somme de ses domaines).
+const { mode } = useDisplayMode()
+const { data: groupsOv, refresh: r5 } = useApi<GroupOverview[]>('/api/groups/overview')
+const { data: groupSeries, refresh: r6 } = useApi<CountSeries[]>('/api/groups/series', {
+  query: computed(() => ({ range: range.value, points: 48 })),
+})
+useLive(r1, r2, r3, r4, r5, r6)
 
 const seriesById = computed(() => new Map((series.value ?? []).map(s => [s.id, s])))
+const groupSeriesById = computed(() => new Map((groupSeries.value ?? []).map(s => [s.id, s])))
 
 // Une seule adresse canonique, quels que soient l'affichage, le tri et la page choisis (/domaines en mode public, / sinon).
 const { isPublic } = useSite()
@@ -69,7 +77,14 @@ const HOWTO: Record<View, { title: string; paras: string[] }> = {
     ],
   },
 }
-const howto = computed(() => HOWTO[view.value])
+const GROUP_HOWTO = {
+  title: 'Comprendre l\'affichage par groupe',
+  paras: [
+    'Chaque entrée est un groupe de domaines, par exemple « Production » ou « Clients ». Son état suit ses règles : un domaine est touché quand une (OU) ou toutes (ET) de ses URL le sont, et le groupe quand un (OU) ou tous (ET) de ses domaines le sont. En ET, un groupe peut donc rester en ligne alors qu\'un domaine est en panne : les décomptes le montrent toujours.',
+    'La disponibilité et l\'historique additionnent les requêtes de tous les domaines du groupe sur la période choisie. « Sans groupe » réunit les domaines qui ne sont dans aucun groupe. Un clic ouvre la liste des domaines du groupe.',
+  ],
+}
+const howto = computed(() => (byGroup.value ? GROUP_HOWTO : HOWTO[view.value]))
 function setView(v: View) {
   saved.value = v
   router.replace({ query: { ...route.query, vue: v, page: undefined } })
@@ -163,15 +178,50 @@ const uptimeHint = (d: DomainSummary) => d.uptime_source === 'home'
 const carry = computed(() => (route.query.range ? { range: route.query.range } : {}))
 // Groupe choisi : /?groupe=<identifiant> (partageable). Un groupe qui n'existe plus est ignoré.
 const group = computed(() => (groups.value ?? []).find(g => g.id === route.query.groupe) ?? null)
+// ?groupe=aucun : les domaines qui ne sont dans aucun groupe (l'entrée « Sans groupe » de l'affichage par groupe).
+const noGroup = computed(() => route.query.groupe === 'aucun' && (groups.value?.length ?? 0) > 0)
 const groupId = computed({
-  get: () => group.value?.id ?? '',
+  get: () => (noGroup.value ? 'aucun' : group.value?.id ?? ''),
   set: (v: string) => { router.replace({ query: { ...route.query, groupe: v || undefined, page: undefined } }) },
 })
 const shown = computed(() => {
   const q = search.value.trim().toLowerCase()
   const members = group.value ? new Set(group.value.domain_ids) : null
-  return (domains.value ?? []).filter(d => d.name.toLowerCase().includes(q) && (!members || members.has(d.id)))
+  const grouped = noGroup.value ? new Set((groups.value ?? []).flatMap(g => g.domain_ids)) : null
+  return (domains.value ?? []).filter(d => d.name.toLowerCase().includes(q) && (!members || members.has(d.id)) && (!grouped || !grouped.has(d.id)))
 })
+
+// ---- affichage par groupe ----
+// Chaque groupe se lit comme un domaine : un état, des décomptes, une disponibilité sur la période et un historique.
+interface GroupRow extends GroupOverview { uptime: number | null }
+const byGroup = computed(() => mode.value === 'groupes' && (groupsOv.value?.length ?? 0) > 0)
+const groupRows = computed<GroupRow[]>(() => {
+  const q = search.value.trim().toLowerCase()
+  return (groupsOv.value ?? [])
+    .filter(g => g.name.toLowerCase().includes(q))
+    .map((g) => {
+      const b = groupSeriesById.value.get(g.id)?.buckets ?? []
+      const checks = b.reduce((n, x) => n + x.checks, 0)
+      return { ...g, uptime: checks ? (100 * b.reduce((n, x) => n + x.successes, 0)) / checks : null }
+    })
+    .sort((a, b) => statusRank[a.status] - statusRank[b.status] || a.name.localeCompare(b.name, 'fr', { numeric: true }))
+})
+// Lien d'un groupe : la liste de ses domaines (filtre ?groupe=), dans l'affichage par domaine.
+function groupLink(g: { id: string; ungrouped?: boolean }): RouteLocationRaw {
+  return { path: route.path, query: { ...carry.value, groupe: g.ungrouped ? 'aucun' : g.id, affichage: 'domaines' } }
+}
+// La ruche et les favicons savent dessiner des domaines : on leur donne les groupes sous cette forme.
+const groupsAsDomains = computed<DomainSummary[]>(() => groupRows.value.map(g => ({
+  id: g.id, name: g.name, created_at: '', monitors: g.monitors, status: g.status, counts: g.counts, open_incidents: g.open_incident ? 1 : 0,
+  uptime_24h: g.uptime, uptime_source: 'home', uptime_urls_24h: g.uptime, p95_total_24h: null, tls_expiry: null, domain_expiry: null, icon_v: 0,
+})))
+const groupTo = (d: DomainSummary) => groupLink({ id: d.id, ungrouped: groupRows.value.find(g => g.id === d.id)?.ungrouped })
+// Les icônes des premiers domaines de chaque groupe (quatre au plus), pour la tuile du mur de favicons.
+const groupIcons = computed(() => {
+  const withIcon = new Map((domains.value ?? []).filter(d => d.icon_v > 0).map(d => [d.id, d.icon_v]))
+  return new Map(groupRows.value.map(g => [g.id, g.domain_ids.filter(id => withIcon.has(id)).slice(0, 4).map(id => ({ id, v: withIcon.get(id)! }))]))
+})
+const groupTally = (g: GroupOverview) => `${g.counts.up} / ${g.monitors - g.counts.paused}`
 
 const subline = computed(() => {
   const o = overview.value
@@ -196,15 +246,16 @@ function tally(d: DomainSummary) {
     <template v-else>
       <section class="hero" aria-live="polite">
         <StatusDot v-if="overview" :status="overview.status" size="md" class="hero-dot" />
-        <h1 class="headline">Monitoring par domaine</h1>
+        <h1 class="headline">{{ byGroup ? 'Monitoring par groupe' : 'Monitoring par domaine' }}</h1>
         <p class="muted sub">{{ subline }}</p>
       </section>
 
       <section v-if="domains?.length" ref="listTop" class="domains">
         <div class="tools">
-          <input v-model="search" type="search" class="search" placeholder="Rechercher un domaine" aria-label="Rechercher un domaine">
-          <select v-if="groups?.length" v-model="groupId" class="group-select" aria-label="Filtrer par groupe">
+          <input v-model="search" type="search" class="search" :placeholder="byGroup ? 'Rechercher un groupe' : 'Rechercher un domaine'" :aria-label="byGroup ? 'Rechercher un groupe' : 'Rechercher un domaine'">
+          <select v-if="groups?.length && !byGroup" v-model="groupId" class="group-select" aria-label="Filtrer par groupe">
             <option value="">Tous les groupes</option>
+            <option value="aucun">Sans groupe</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} ({{ g.domain_ids.length }})</option>
           </select>
           <div class="toggle" role="group" aria-label="Affichage">
@@ -214,8 +265,68 @@ function tally(d: DomainSummary) {
             <button type="button" :aria-pressed="view === 'favicons'" @click="setView('favicons')">Favicons</button>
           </div>
         </div>
+        <!-- Affichage par groupe : une entrée par groupe, dans les mêmes quatre vues. Un clic ouvre la liste de ses domaines. -->
+        <template v-if="byGroup">
+          <p v-if="!groupRows.length" class="muted">Aucun groupe ne correspond<template v-if="search"> à « {{ search }} »</template>.</p>
+          <HoneycombView v-else-if="view === 'ruche'" :domains="groupsAsDomains" :query="carry" :series="groupSeriesById" group :to="groupTo" />
+          <FaviconWall v-else-if="view === 'favicons'" :domains="groupsAsDomains" :query="carry" :series="groupSeriesById" group :to="groupTo" :icons="groupIcons" />
+          <ul v-else-if="view === 'grille'" class="cards">
+            <li v-for="g in groupRows" :key="g.id" class="card" :class="`st-${g.status}`" @click="navigateTo(groupLink(g))">
+              <div class="card-head one">
+                <span class="dname">
+                  <StatusDot :status="g.status" />
+                  <NuxtLink :to="groupLink(g)" @click.stop>{{ g.name }}</NuxtLink>
+                </span>
+                <span class="muted tally">{{ plural(g.domains, 'domaine', 'domaines') }} · {{ groupTally(g) }} en ligne</span>
+              </div>
+              <dl class="figures">
+                <div><dt>Dispo. ({{ rangeLabel }})</dt><dd class="num">{{ fmtPct(g.uptime) }}</dd></div>
+                <div><dt>Incident</dt><dd class="num" :class="{ 'down-t': g.open_incident === 'down', 'deg-t': g.open_incident === 'slow' }">{{ g.open_incident === 'down' ? 'Panne' : g.open_incident === 'slow' ? 'Lenteur' : '—' }}</dd></div>
+                <div><dt>Domaines en panne</dt><dd class="num" :class="{ 'down-t': g.domains_down }">{{ g.domains_down }}</dd></div>
+                <div><dt>Domaines lents</dt><dd class="num" :class="{ 'deg-t': g.domains_degraded }">{{ g.domains_degraded }}</dd></div>
+              </dl>
+              <div class="card-hist">
+                <HistoryStrip v-if="groupSeriesById.get(g.id)" :buckets="groupSeriesById.get(g.id)!.buckets" :height="18" fit />
+                <span class="muted cap">Historique ({{ rangeLabel }})</span>
+              </div>
+            </li>
+          </ul>
+          <div v-else class="table-scroll">
+            <table class="grid-table">
+              <thead>
+                <tr>
+                  <th>Groupe</th>
+                  <th class="r">Domaines</th>
+                  <th class="r">En ligne</th>
+                  <th class="hist">Historique ({{ rangeLabel }})</th>
+                  <th class="r">Dispo. ({{ rangeLabel }})</th>
+                  <th class="r">Domaines en panne</th>
+                  <th class="r">Domaines lents</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="g in groupRows" :key="g.id" class="clickable" :class="`st-${g.status}`" @click="navigateTo(groupLink(g))">
+                  <td>
+                    <span class="dname">
+                      <StatusDot :status="g.status" />
+                      <NuxtLink :to="groupLink(g)" @click.stop>{{ g.name }}</NuxtLink>
+                      <span v-if="g.open_incident" class="muted small">{{ g.open_incident === 'down' ? 'panne en cours' : 'lenteur en cours' }}</span>
+                    </span>
+                  </td>
+                  <td class="r num">{{ g.domains }}</td>
+                  <td class="r num">{{ groupTally(g) }}</td>
+                  <td class="hist"><HistoryStrip v-if="groupSeriesById.get(g.id)" :buckets="groupSeriesById.get(g.id)!.buckets" /></td>
+                  <td class="r num">{{ fmtPct(g.uptime) }}</td>
+                  <td class="r num" :class="{ 'down-t': g.domains_down }">{{ g.domains_down }}</td>
+                  <td class="r num" :class="{ 'deg-t': g.domains_degraded }">{{ g.domains_degraded }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <template v-else>
         <p v-if="!shown.length" class="muted">
-          Aucun domaine ne correspond<template v-if="search"> à « {{ search }} »</template><template v-if="group"> dans le groupe « {{ group.name }} »</template>.
+          Aucun domaine ne correspond<template v-if="search"> à « {{ search }} »</template><template v-if="group"> dans le groupe « {{ group.name }} »</template><template v-else-if="noGroup"> parmi ceux qui sont sans groupe</template>.
         </p>
         <HoneycombView v-else-if="view === 'ruche'" :domains="shown" :query="carry" :series="seriesById" />
         <FaviconWall v-else-if="view === 'favicons'" :domains="shown" :query="carry" :series="seriesById" />
@@ -278,6 +389,7 @@ function tally(d: DomainSummary) {
           v-if="shown.length && (view === 'liste' || view === 'grille')" :total="shown.length" :page="page" :per-page="perPage" :options="PER_PAGE"
           @update:page="setPage" @update:per-page="setPerPage"
         />
+        </template>
       </section>
 
       <LoadingSpinner v-else-if="!domains" />
@@ -336,6 +448,7 @@ function tally(d: DomainSummary) {
 .card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; }
 /* L'icône occupe le coin en haut à droite, sur la hauteur du nom et du compteur. */
 .card-icon { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.card-head.one { grid-template-columns: minmax(0, 1fr); } /* groupe : le nom prend toute la largeur, le décompte dessous */
 .card-head .dname { min-width: 0; }
 .card-head .dname a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tally { font-size: var(--step--1); }

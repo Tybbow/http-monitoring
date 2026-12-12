@@ -117,6 +117,39 @@ CREATE TABLE IF NOT EXISTS domain_group_members (
 );
 CREATE INDEX IF NOT EXISTS idx_domain_group_members_domain ON domain_group_members(domain_id); -- suppression d'un domaine
 
+-- Alertes d'un groupe : une règle pour dire quand un domaine est touché (une de ses URL, ou toutes : any / all) et une
+-- pour dire quand le groupe l'est (un de ses domaines, ou tous), pour les pannes et pour les lenteurs.
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS alert_down       BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS alert_slow       BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS down_domain_rule TEXT    NOT NULL DEFAULT 'any';
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS down_group_rule  TEXT    NOT NULL DEFAULT 'any';
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS slow_domain_rule TEXT    NOT NULL DEFAULT 'any';
+ALTER TABLE domain_groups ADD COLUMN IF NOT EXISTS slow_group_rule  TEXT    NOT NULL DEFAULT 'any';
+
+-- Incidents de groupe : un seul ouvert à la fois par groupe (panne ou lenteur). À part de incidents, dont chaque ligne
+-- appartient à une URL. Un domaine ou un groupe supprimé emporte ses incidents.
+CREATE TABLE IF NOT EXISTS group_incidents (
+    id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    group_id             BIGINT      NOT NULL REFERENCES domain_groups(id) ON DELETE CASCADE,
+    kind                 TEXT        NOT NULL,           -- down ou slow
+    started_at           TIMESTAMPTZ NOT NULL,
+    resolved_at          TIMESTAMPTZ,
+    detail               TEXT        NOT NULL DEFAULT '', -- les domaines touchés, mis à jour tant que l'incident dure
+    opened_notified_at   TIMESTAMPTZ,
+    resolved_notified_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_group_incidents_one_open ON group_incidents(group_id) WHERE resolved_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_group_incidents_started ON group_incidents(started_at DESC);
+
+-- Abonnés par mail à un groupe : ils reçoivent les incidents du groupe (pas ceux de chaque URL de ses domaines).
+CREATE TABLE IF NOT EXISTS subscriber_groups (
+    subscriber_id BIGINT      NOT NULL REFERENCES subscribers(id) ON DELETE CASCADE,
+    group_id      BIGINT      NOT NULL REFERENCES domain_groups(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (subscriber_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriber_groups_group ON subscriber_groups(group_id);
+
 -- Icône (favicon) d'un domaine, pour la vue « Favicons ». À part de domains : la liste des domaines, lue toutes les
 -- 30 s, ne touche jamais aux images. Une ligne sans image (data NULL) signifie « recherchée, rien trouvé ».
 CREATE TABLE IF NOT EXISTS domain_icons (
@@ -295,6 +328,10 @@ CREATE TABLE IF NOT EXISTS channel_deliveries (
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS alert_slow       BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE monitors ADD COLUMN IF NOT EXISTS maintenance_word TEXT    NOT NULL DEFAULT '';
 ALTER TABLE checks   ADD COLUMN IF NOT EXISTS maintenance      BOOLEAN NOT NULL DEFAULT false;
+-- Proxy de sortie : proxy_ms est le temps de réponse du proxy à la demande CONNECT (HTTPS), après la connexion TCP qui, elle, reste
+-- dans connect_ms. via_proxy : la mesure est passée par un proxy (le DNS et l'adresse notés sont alors ceux du proxy).
+ALTER TABLE checks   ADD COLUMN IF NOT EXISTS proxy_ms          DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE checks   ADD COLUMN IF NOT EXISTS via_proxy         BOOLEAN NOT NULL DEFAULT false;
 
 -- Temps habituel d'une URL (médiane et p95 des requêtes réussies des 7 derniers jours), recalculé chaque heure pour les
 -- URL qui alertent sur les lenteurs. first_at : la plus ancienne mesure retenue (24 h d'apprentissage).
@@ -371,6 +408,8 @@ CREATE TABLE IF NOT EXISTS checks_daily (
     PRIMARY KEY (monitor_id, t)
 );
 CREATE INDEX IF NOT EXISTS idx_checks_daily_t ON checks_daily(t);
+ALTER TABLE checks_hourly ADD COLUMN IF NOT EXISTS avg_proxy_ms DOUBLE PRECISION;
+ALTER TABLE checks_daily  ADD COLUMN IF NOT EXISTS avg_proxy_ms DOUBLE PRECISION;
 
 -- Expiration des noms de domaine : la date de fin lue dans l'annuaire du registre (RDAP) une fois par jour. expiry_status :
 -- vide (date connue), nodate (le registre ne la publie pas), unsupported (pas d'annuaire pour ce nom) ou error (à réessayer).
@@ -383,3 +422,31 @@ ALTER TABLE cert_alerts ALTER COLUMN monitor_id DROP NOT NULL;
 ALTER TABLE cert_alerts ADD COLUMN IF NOT EXISTS kind      TEXT NOT NULL DEFAULT 'certificate';
 ALTER TABLE cert_alerts ADD COLUMN IF NOT EXISTS domain_id BIGINT REFERENCES domains(id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_alerts_domain ON cert_alerts(domain_id, not_after, level) WHERE domain_id IS NOT NULL;
+
+-- Groupes suivis par un canal (en plus de ses domaines), et ce que chaque canal a déjà reçu des incidents de groupe.
+CREATE TABLE IF NOT EXISTS channel_groups (
+    channel_id BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    group_id   BIGINT NOT NULL REFERENCES domain_groups(id) ON DELETE CASCADE,
+    PRIMARY KEY (channel_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_channel_groups_group ON channel_groups(group_id);
+CREATE TABLE IF NOT EXISTS channel_group_deliveries (
+    channel_id        BIGINT      NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    group_incident_id BIGINT      NOT NULL REFERENCES group_incidents(id) ON DELETE CASCADE,
+    event             TEXT        NOT NULL,
+    sent_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (channel_id, group_incident_id, event)
+);
+
+-- Tickets ouverts par les connecteurs Jira et ServiceNow : un par incident (scope « url » : table incidents ; « group » : table
+-- group_incidents). ref retrouve le ticket pour le mettre à jour à la résolution ; la ligne est écrite avant la livraison, donc
+-- une reprise ne crée jamais un second ticket pour le même incident.
+CREATE TABLE IF NOT EXISTS channel_tickets (
+    channel_id  BIGINT      NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    scope       TEXT        NOT NULL,
+    incident_id BIGINT      NOT NULL,
+    ref         TEXT        NOT NULL,
+    url         TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (channel_id, scope, incident_id)
+);

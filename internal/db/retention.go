@@ -106,11 +106,11 @@ func (s *Store) rollup(ctx context.Context, table string, step time.Duration) er
 	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO `+table+` (monitor_id, t, checks, successes, measured, violations,
 			avg_dns_ms, avg_connect_ms, avg_tls_ms, avg_ttfb_ms, avg_download_ms, avg_total_ms,
-			p95_total_ms, trim_mean_ms, min_total_ms, max_total_ms, avg_size_bytes)
+			p95_total_ms, trim_mean_ms, min_total_ms, max_total_ms, avg_size_bytes, avg_proxy_ms)
 		WITH x AS (
 			SELECT c.monitor_id, date_bin($1::interval, c.checked_at, timestamptz '1970-01-01 00:00:00+00') AS t, c.success,
 				(c.success OR c.total_ms > 0) AS measured,
-				c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
+				c.dns_ms, c.connect_ms, c.proxy_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
 				m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms
 			FROM checks c JOIN monitors m ON m.id = c.monitor_id
 			WHERE c.checked_at >= $2 AND c.checked_at < $3
@@ -121,21 +121,23 @@ func (s *Store) rollup(ctx context.Context, table string, step time.Duration) er
 		)
 		SELECT monitor_id, t, COUNT(*), COUNT(*) FILTER (WHERE success), COUNT(*) FILTER (WHERE measured),
 			COUNT(*) FILTER (WHERE success AND (
-				dns_ms > max_dns_ms OR connect_ms > max_connect_ms OR tls_ms > max_tls_ms OR
+				dns_ms > max_dns_ms OR connect_ms + proxy_ms > max_connect_ms OR tls_ms > max_tls_ms OR
 				ttfb_ms > max_ttfb_ms OR download_ms > max_download_ms OR total_ms > max_total_ms)),
 			AVG(dns_ms) FILTER (WHERE measured), AVG(connect_ms) FILTER (WHERE measured),
 			AVG(tls_ms) FILTER (WHERE measured), AVG(ttfb_ms) FILTER (WHERE measured),
 			AVG(download_ms) FILTER (WHERE measured), AVG(total_ms) FILTER (WHERE measured),
 			percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE measured),
 			AVG(total_ms) FILTER (WHERE measured AND rn <= n_ok - floor(n_ok * 0.05)),
-			MIN(total_ms) FILTER (WHERE measured), MAX(total_ms) FILTER (WHERE measured), AVG(size_bytes) FILTER (WHERE measured)
+			MIN(total_ms) FILTER (WHERE measured), MAX(total_ms) FILTER (WHERE measured), AVG(size_bytes) FILTER (WHERE measured),
+			AVG(proxy_ms) FILTER (WHERE measured)
 		FROM y GROUP BY 1, 2
 		ON CONFLICT (monitor_id, t) DO UPDATE SET checks = EXCLUDED.checks, successes = EXCLUDED.successes,
 			measured = EXCLUDED.measured, violations = EXCLUDED.violations, avg_dns_ms = EXCLUDED.avg_dns_ms,
 			avg_connect_ms = EXCLUDED.avg_connect_ms, avg_tls_ms = EXCLUDED.avg_tls_ms, avg_ttfb_ms = EXCLUDED.avg_ttfb_ms,
 			avg_download_ms = EXCLUDED.avg_download_ms, avg_total_ms = EXCLUDED.avg_total_ms,
 			p95_total_ms = EXCLUDED.p95_total_ms, trim_mean_ms = EXCLUDED.trim_mean_ms,
-			min_total_ms = EXCLUDED.min_total_ms, max_total_ms = EXCLUDED.max_total_ms, avg_size_bytes = EXCLUDED.avg_size_bytes
+			min_total_ms = EXCLUDED.min_total_ms, max_total_ms = EXCLUDED.max_total_ms, avg_size_bytes = EXCLUDED.avg_size_bytes,
+			avg_proxy_ms = EXCLUDED.avg_proxy_ms
 			WHERE EXCLUDED.checks > `+table+`.checks`,
 		fmt.Sprintf("%d seconds", int(step.Seconds())), from, to)
 	return err

@@ -166,6 +166,10 @@ Gardez le fichier `.env` et une copie de la base :
 docker compose exec -T db pg_dump -U monitoring monitoring | gzip > sauvegarde-$(date +%F).sql.gz
 ```
 
+### Journaux
+
+Les services écrivent aussi leurs journaux dans des fichiers (volume Docker `logs`, dossier `/var/log/ntwrkperf` dans les conteneurs `api` et `checker`). Niveau, fichiers, rotation et espace libre minimum se règlent dans **Paramètres > Système > Journaux**, qui propose aussi une archive anonymisée à joindre à une demande de support. Sans configuration, le niveau est « Info » et un fichier tourne à 10 Mo, 5 fichiers gardés. Pour lire les fichiers à la main : `docker compose exec api ls /var/log/ntwrkperf` n'est pas possible (l'image n'a pas de shell), utilisez l'archive de l'administration ou `docker run --rm -v <projet>_logs:/l alpine cat /l/ntwrkperf.log`.
+
 ### Réglages du fichier .env
 
 | Variable | Défaut | Rôle |
@@ -372,6 +376,10 @@ Keep the `.env` file and a copy of the database:
 ```sh
 docker compose exec -T db pg_dump -U monitoring monitoring | gzip > backup-$(date +%F).sql.gz
 ```
+
+### Logs
+
+The services also write their logs to files (Docker volume `logs`, folder `/var/log/ntwrkperf` in the `api` and `checker` containers). Level, files, rotation and minimum free space are set in **Paramètres > Système > Journaux**, which also offers an anonymized archive to attach to a support request. By default the level is "Info" and a file rotates at 10 MB, keeping 5 files. To read the files by hand: `docker compose exec api ls /var/log/ntwrkperf` does not work (the image has no shell), so use the administration archive or `docker run --rm -v <project>_logs:/l alpine cat /l/ntwrkperf.log`.
 
 ### .env settings
 

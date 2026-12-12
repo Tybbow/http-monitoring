@@ -65,4 +65,35 @@ test('groupes : lecture libre, écriture réservée à l\'administration', () =>
   assert.equal(allowed('PATCH', `groups/${G}`, 'public'), false)
   assert.equal(allowed('PATCH', `groups/${G}`, 'admin'), true) // renommer
   assert.equal(allowed('PATCH', 'groups/12', 'admin'), false)
+  // alertes d'un groupe : l'écriture est réservée à l'administration, la lecture de l'état et des incidents est libre
+  assert.equal(allowed('PUT', `groups/${G}/alerts`, 'public'), false)
+  assert.equal(allowed('PUT', `groups/${G}/alerts`, 'admin'), true)
+  assert.equal(allowed('PUT', 'groups/12/alerts', 'admin'), false)
+  for (const p of ['groups/overview', 'groups/series', 'groups/incidents']) {
+    assert.equal(allowed('GET', p, 'public'), true)
+    assert.equal(allowed('POST', p, 'public'), false)
+  }
+})
+
+test('proxy de sortie : réglages et essai réservés à l\'administration', () => {
+  assert.equal(allowed('GET', 'settings/proxy', 'public'), false)
+  assert.equal(allowed('GET', 'settings/proxy', 'admin'), true)
+  assert.equal(allowed('PUT', 'settings/proxy', 'public'), false)
+  assert.equal(allowed('PUT', 'settings/proxy', 'admin'), true)
+  assert.equal(allowed('DELETE', 'settings/proxy', 'admin'), true)
+  assert.equal(allowed('POST', 'settings/proxy/test', 'public'), false)
+  assert.equal(allowed('POST', 'settings/proxy/test', 'admin'), true)
+})
+
+test('journaux : réglages, aperçu et archive réservés à l\'administration, la réception des lignes à personne', () => {
+  for (const p of ['settings/logs', 'logs/preview', 'logs/download']) {
+    assert.equal(allowed('GET', p, 'public'), false)
+    assert.equal(allowed('GET', p, 'admin'), true)
+  }
+  assert.equal(allowed('PUT', 'settings/logs', 'public'), false)
+  assert.equal(allowed('PUT', 'settings/logs', 'admin'), true)
+  assert.equal(allowed('DELETE', 'settings/logs', 'admin'), true)
+  // Le serveur web envoie ses lignes avec la clé d'API : aucune route du relais ne l'expose.
+  assert.equal(allowed('POST', 'logs/ingest', 'admin'), false)
+  assert.equal(allowed('POST', 'logs/ingest', 'public'), false)
 })

@@ -50,6 +50,9 @@ func (s *Server) patchChannel(w http.ResponseWriter, r *http.Request) {
 	for _, d := range cur.Domains {
 		in.DomainIDs = append(in.DomainIDs, d.ID)
 	}
+	for _, g := range cur.Groups {
+		in.GroupIDs = append(in.GroupIDs, g.ID)
+	}
 	if !decodeBody(w, r, &in) {
 		return
 	}

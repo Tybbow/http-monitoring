@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"monitoring/internal/db"
+	"monitoring/internal/proxy"
 )
 
 // Garde-fou « panne de mon réseau » : quand une mesure échoue, le checker vérifie qu'il atteint encore Internet. Si ce
@@ -74,8 +75,12 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// reachable : une des adresses répond.
+// reachable : une des adresses répond. Derrière un proxy, c'est lui qu'on teste : le checker n'a peut-être aucune sortie directe
+// vers Internet, et il le croirait alors toujours interrompu.
 func (g *netGuard) reachable(ctx context.Context, targets []string) bool {
+	if c := proxy.Current(); c != nil {
+		targets = []string{c.URL.Host}
+	}
 	ok := make(chan bool, len(targets))
 	for _, t := range targets {
 		go func() { ok <- g.dial(ctx, t) == nil }()

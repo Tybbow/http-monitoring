@@ -4,10 +4,12 @@
 // là où commence la lecture ; les places libres restent en bas.
 // Intérieur vert = le site répond ; contour rouge = au moins une URL en panne ; contour jaune = au moins une URL lente.
 // Une panne l'emporte sur une lenteur (l'état du domaine est le pire de ses URL). Aucun historique : l'état de l'instant.
-import type { LocationQueryRaw } from 'vue-router'
+import type { LocationQueryRaw, RouteLocationRaw } from 'vue-router'
 import type { CountSeries, DomainSummary } from '~/utils/types'
 
-const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, CountSeries> }>()
+// group : l'affichage par groupe. Chaque entrée est alors un groupe (rangé dans un DomainSummary) et `to` donne son lien.
+const props = defineProps<{ domains: DomainSummary[]; query: LocationQueryRaw; series?: Map<string, CountSeries>; group?: boolean; to?: (d: DomainSummary) => RouteLocationRaw }>()
+const linkOf = (d: DomainSummary): RouteLocationRaw => props.to?.(d) ?? { path: `/domains/${d.id}`, query: props.query }
 
 const MAX_W = 76 // largeur maximale d'une alvéole (pointe en haut) ; elle rétrécit pour que la ruche tienne à l'écran
 const MIN_W = 40 // en dessous, les initiales deviennent illisibles : la ruche défile alors de côté
@@ -96,8 +98,8 @@ const tip = computed(() => {
   <div>
     <ul class="legend muted" aria-label="Légende">
       <li><span class="sw good" aria-hidden="true" />Site disponible</li>
-      <li><span class="sw ring-down" aria-hidden="true" />Contour rouge : une URL au moins en panne</li>
-      <li><span class="sw ring-deg" aria-hidden="true" />Contour jaune : une URL au moins lente</li>
+      <li><span class="sw ring-down" aria-hidden="true" />{{ group ? 'Contour rouge : groupe en panne, selon ses règles' : 'Contour rouge : une URL au moins en panne' }}</li>
+      <li><span class="sw ring-deg" aria-hidden="true" />{{ group ? 'Contour jaune : groupe lent, selon ses règles' : 'Contour jaune : une URL au moins lente' }}</li>
       <li><span class="sw none" aria-hidden="true" />Gris : sans données ou en pause</li>
     </ul>
 
@@ -112,7 +114,7 @@ const tip = computed(() => {
           :style="{ left: `${e.x - W / 2}px`, top: `${e.y - H / 2}px`, width: `${W}px`, height: `${H}px` }"
         />
         <NuxtLink
-          v-for="c in cells" :key="c.d.id" :to="{ path: `/domains/${c.d.id}`, query }"
+          v-for="c in cells" :key="c.d.id" :to="linkOf(c.d)"
           class="cell" :class="[`st-${c.d.status}`, fillClass(c.d)]"
           :style="{ left: `${c.x - W / 2}px`, top: `${c.y - H / 2}px`, width: `${W}px`, height: `${H}px` }" :aria-label="label(c.d)"
           @mouseenter="active = c" @mouseleave="active = null" @focus="active = c" @blur="active = null"
@@ -120,7 +122,7 @@ const tip = computed(() => {
           <span class="ring"><span class="fill"><span class="abbr">{{ domainAbbr(c.d.name) }}</span><span v-if="showPct && c.d.uptime_24h != null" class="pct">{{ pct(c.d) }}</span></span></span>
         </NuxtLink>
 
-        <DomainTip v-if="tip && active" :d="active.d" :series="series?.get(active.d.id)" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
+        <DomainTip v-if="tip && active" :d="active.d" :group="group" :series="series?.get(active.d.id)" :class="{ below: tip.below }" :style="{ left: `${tip.left}px`, top: `${tip.top}px` }" />
       </template>
     </div>
     </div>

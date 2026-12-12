@@ -77,6 +77,7 @@ export async function login(event: H3Event, cfg: AdminConfig) {
   loginByIp.fail(clientIp(event))
   loginAll.fail('all')
   console.warn(`[admin] connexion refusée depuis ${clientIp(event)}`)
+  webLog('warn', 'connexion refusée à l\'administration', { ip: clientIp(event) }) // jamais le mot de passe saisi
   await new Promise(resolve => setTimeout(resolve, 600)) // ralentit aussi les essais en rafale
   throw createError({ statusCode: 401, statusMessage: 'Mot de passe incorrect.' })
 }

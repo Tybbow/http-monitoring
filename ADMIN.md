@@ -41,6 +41,23 @@ Un groupe réunit des domaines sous un nom, par exemple « Production » ou « C
 
 Un domaine peut être dans plusieurs groupes. Supprimer un domaine le retire de ses groupes. Les groupes servent de filtre : quand il en existe, la liste des domaines a un sélecteur « Groupe » à côté de la recherche, qui s'applique aux quatre affichages (`?groupe=<identifiant>` dans l'adresse). La gestion des groupes n'est que dans l'administration, en mode interne comme en mode public, pour ne pas révéler l'adresse secrète.
 
+#### Alertes d'un groupe
+
+Sous les deux rectangles, la carte **Alertes du groupe** décide quand le groupe entier est en panne ou lent. Deux règles par type d'alerte, **ET** ou **OU** :
+
+- **Un domaine est touché** quand une (OU) ou toutes (ET) de ses URL le sont.
+- **Le groupe est touché** quand un (OU) ou tous (ET) de ses domaines le sont.
+
+Exemple : « un domaine est en panne quand une de ses URL l'est » et « le groupe est en panne quand tous ses domaines le sont » alerte seulement quand chaque domaine du groupe a au moins une URL en panne. Les règles de lenteur fonctionnent de même, et une URL en panne compte aussi comme lente. Quand la panne et la lenteur sont toutes deux vraies, la panne l'emporte.
+
+L'état d'une URL pour le groupe se lit dans ses mesures, comme l'ouverture d'un incident d'URL : en panne quand ses N dernières mesures ont échoué, lente quand ses N dernières ont dépassé un seuil (N est le nombre d'échecs de l'URL, 3 par défaut). Il ne dépend pas des cases Panne et Lenteur de l'URL : décochez-les pour ne recevoir que l'alerte du groupe. Les mesures en maintenance et les URL en pause ne comptent pas, ni les URL qui n'ont pas encore assez de mesures.
+
+Un incident de groupe apparaît dans la page Incidents et dans la cloche. Il est annoncé par mail aux abonnés du groupe et à ceux de tous les domaines, et aux connecteurs qui suivent le groupe (page Connecteurs : groupes, en plus des domaines). Les règles servent aussi à l'état du groupe affiché dans la liste, même quand ses alertes sont coupées.
+
+#### Affichage par groupe
+
+À côté du sélecteur de période, **Domaines / Groupes** (visible quand des groupes existent) fait passer la liste en mode groupes : une entrée par groupe dans les quatre affichages (liste, grille, ruche, favicons), avec son état, ses décomptes, sa disponibilité sur la période et son historique. En ET, un groupe peut rester en ligne alors qu'un domaine est en panne : les décomptes le montrent toujours. L'entrée **Sans groupe** réunit les domaines qui ne sont dans aucun groupe (`?groupe=aucun`). Un clic ouvre la liste des domaines du groupe.
+
 ### Alertes
 
 Chaque URL a deux cases dans **URL surveillées** : **Panne** (l'URL ne répond plus) et **Lenteur** (elle répond, mais trop lentement). Les cases en haut de la liste les règlent d'un coup pour toutes les URL affichées, recherche et filtre compris. Les mêmes réglages sont dans le formulaire de l'URL, et leurs valeurs par défaut dans **Paramètres > Valeurs par défaut**.
@@ -56,6 +73,8 @@ Les alertes de certificat et de nom de domaine se coupent dans **Paramètres > N
 ### Mails et abonnés
 
 Les alertes partent d'une boîte mail ordinaire. Le serveur se règle dans **Paramètres > Notifications > Envoi des mails** : serveur, port, identifiant, mot de passe, expéditeur. Un bouton essaie les valeurs du formulaire avant de les enregistrer. Le mot de passe est chiffré dans la base avec `SECRETS_KEY` et ne s'affiche plus. Tant que rien n'y est enregistré, les variables `SMTP_*` du `.env` s'appliquent, et « Revenir au .env » retire le réglage de l'administration.
+
+Chacun s'abonne depuis la page d'un domaine, et l'administration peut aussi abonner une adresse à un **groupe** (Paramètres > Notifications > Abonnés) : elle reçoit alors les incidents du groupe entier. Un abonné à tous les domaines reçoit aussi ceux des groupes.
 
 Chacun s'abonne depuis la page d'un domaine. L'adresse ne reçoit rien tant qu'elle n'a pas cliqué sur le lien de confirmation, et chaque mail contient un lien pour arrêter les alertes. **Paramètres > Notifications > Abonnés** liste les abonnés et peut abonner une adresse à tous les domaines.
 
@@ -80,6 +99,27 @@ Un webhook reçoit :
 
 `status` vaut `down`, `resolved` ou `test`. Avec une clé de signature, l'en-tête `X-Ntwrkperf-Signature: sha256=…` porte le HMAC-SHA256 du corps.
 
+**Tickets Jira et ServiceNow.** Deux connecteurs ouvrent un ticket à chaque incident au lieu d'envoyer un message : un par incident d'URL et un par incident de groupe, ouverts quand l'incident s'ouvre et mis à jour quand il se résout.
+
+- **Jira** (Cloud et Data Center, API REST v2) : adresse, clé du projet, type de ticket (Bug par défaut), priorité facultative, jeton. Cloud : l'e-mail du compte et un jeton d'API Atlassian. Data Center : un jeton personnel, sans e-mail. À la résolution, le ticket reçoit un commentaire, puis il est fermé si vous donnez le numéro de la **transition** de fermeture (il dépend du workflow de votre projet).
+- **ServiceNow** (API Table) : adresse de l'instance, un compte de service, la table (`incident` par défaut), l'urgence et l'impact (1 à 3), un groupe d'affectation facultatif. À la résolution, l'état passe à « résolu » (6 par défaut, réglable) avec un code et une note de clôture.
+- La référence du ticket est notée avant la livraison : une reprise après un échec ne crée jamais un second ticket. Si la fermeture est refusée par votre instance (workflow différent, champ obligatoire), le commentaire ou la note de travail est ajouté et l'erreur s'affiche sur le connecteur : le ticket est à fermer à la main.
+- **Tester** vérifie l'accès (lecture seule) sans créer de ticket. Les alertes de certificat et de nom de domaine ne créent pas de ticket. Pour un autre outil (ITSM, GLPI…), le webhook JSON signé reste la porte d'entrée. Je n'ai pu essayer ces deux connecteurs que contre de faux serveurs, pas contre un vrai Jira ou ServiceNow.
+
+### Proxy
+
+**Paramètres > Surveillance > Proxy** fait passer les mesures, le test d'une URL, la recherche d'icônes, l'annuaire des noms de domaine et les connecteurs par un proxy HTTP. On donne son adresse (`http://hôte:port`), éventuellement un utilisateur et un mot de passe (chiffré avec `SECRETS_KEY`, jamais réaffiché), et les hôtes **exclus** (un hôte, un domaine et ses sous-domaines, une adresse, un réseau `10.0.0.0/8`, ou `*`). Les adresses locales n'y passent jamais. Sans réglage ici, les variables `HTTP_PROXY`, `HTTPS_PROXY` et `NO_PROXY` du `.env` s'appliquent comme avant. **Tester le proxy** se connecte, demande un tunnel et lit la réponse (200, 407 pour des identifiants refusés, 403 pour une destination interdite).
+
+Derrière un proxy, le DNS mesuré est celui du nom du proxy et l'adresse notée est la sienne. La connexion est la connexion TCP au proxy. En HTTPS, la réponse du proxy à sa demande `CONNECT` est une phase de plus, **Proxy**, entre la connexion et le TLS. Trois **affichages**, sans rien perdre (les deux temps sont toujours enregistrés, on peut changer après coup) :
+
+| Affichage | Ce que montrent le graphique et les tableaux |
+|---|---|
+| Détaillé | la connexion au proxy (Connexion) et sa réponse (Proxy) comme deux phases |
+| Proxy (défaut) | une seule phase Proxy : sa connexion et sa réponse ensemble |
+| Aucun | tout est dans la phase Connexion, comme sans proxy |
+
+Le garde-fou « panne de mon réseau » teste le proxy lui-même au lieu d'adresses publiques : un proxy injoignable est annoncé comme une interruption du réseau du checker, et les mesures en échec sont alors ignorées. Le seuil de connexion d'une URL compte la connexion et la réponse du proxy.
+
 ### Fiabilité de la surveillance
 
 - **Garde-fou « panne de mon réseau »** : quand une mesure échoue, le checker vérifie qu'il atteint encore Internet (connexion TCP vers 1.1.1.1, 8.8.8.8 et 9.9.9.9, ou vos adresses). S'il n'y arrive plus, c'est sa connexion qui est tombée, pas vos sites : la mesure est ignorée, sans incident ni alerte. Il ne s'active que si ces adresses ont déjà répondu une fois, donc une installation sans accès à Internet garde toutes ses alertes. Pour des sites internes, mettez l'adresse de votre passerelle.
@@ -87,6 +127,19 @@ Un webhook reçoit :
 - **Réseau du checker** : si son réseau reste interrompu plus de 2 minutes, l'API prévient aussi, puis au retour avec la durée de la coupure.
 
 Ces messages partent vers les adresses « Alertes du système » (**Paramètres > Notifications > Alertes**, 5 au plus) et vers les connecteurs qui suivent tous les domaines. Un bandeau en haut du site le signale aussi, et **Paramètres > Système et sécurité > Version et état** montre l'état du checker.
+
+### Journaux
+
+**Paramètres > Système > Journaux** règle ce que les services écrivent, sans redémarrage (les services relisent le réglage toutes les 10 secondes).
+
+- **Niveau** : *Aucun* (rien n'est écrit), *Erreurs*, *Avertissements* (DNS de secours utilisé, réseau du checker interrompu, connexion refusée à l'administration, espace disque bas), *Info* (par défaut : démarrages, réglages modifiés, incidents, alertes envoyées, cumuls et purges) ou *Debug détaillé* (en plus, chaque mesure et chaque appel de l'API et du serveur web : beaucoup de lignes, à réserver à la recherche d'un problème). Les mots de passe, jetons, clés et cookies ne sont jamais écrits, quel que soit le niveau.
+- **Services** : `api`, `worker` (le checker), `web` (le serveur web de l'interface) et `bdd` (les événements de la base de données vus par ces services : cumuls, purges, partitions). Les journaux internes de PostgreSQL ne se règlent pas d'ici (`docker compose logs db`).
+- **Fichiers** : un seul fichier (`ntwrkperf.log`) ou un fichier par service (`api.log`, `worker.log`, `web.log`, `bdd.log`), dans le dossier `LOG_DIR` (volume Docker `logs`). Chaque ligne reste aussi sur la sortie des conteneurs (`docker compose logs`).
+- **Rotation** : taille d'un fichier (10 Mo par défaut) et nombre de fichiers gardés (5, le fichier courant compris). Un fichier plein devient `.log.1`, le précédent `.log.2`… et le plus ancien disparaît. Plusieurs services peuvent écrire dans le même fichier : la rotation est protégée par un verrou.
+- **Espace libre minimum** (10 % par défaut, ou en Go) : en dessous, les plus vieux fichiers tournés sont supprimés. S'il en manque encore, les fichiers ne reçoivent plus rien jusqu'au retour de l'espace (les conteneurs continuent d'écrire sur leur sortie).
+- **Archive pour le support** : un zip de tous les fichiers, à joindre à une demande d'aide. La case **Anonymiser** (cochée par défaut) remplace les domaines, URL, adresses IP, serveurs DNS et adresses mail par des repères stables (`domaine-001`, `ip-002`, `dns-001`, `url-003`, `email-001`) : la même valeur porte le même repère dans tous les fichiers, donc on suit ce qui se passe sans rien révéler. L'anonymisation est faite au mieux : **Aperçu** montre les dernières lignes telles que l'archive les contiendra.
+
+Le dossier des journaux demande la variable `LOG_DIR` et un volume, déjà dans `docker-compose.yml`. Les requêtes lentes de la base ne sont pas journalisées : seuls les événements ci-dessus le sont.
 
 ### Conservation des données
 
@@ -164,7 +217,28 @@ A group brings domains together under a name, for example "Production" or "Clien
 - **Tous les groupes** (all groups): the list, with each group's number of domains. Click a group to choose it, rename one with "Renommer" (Enter saves, Escape cancels), remove one with "Supprimer" (after confirmation: its domains are not deleted), and create one by typing its name (60 characters at most, unique regardless of case, 200 groups at most).
 - **Two rectangles**: on the left "Domaines" (those not in the chosen group), on the right the group. Each rectangle has a search box and a "Tout sélectionner" (select all) button (the domains that match the search). A selected domain stays displayed when the search changes: search, select, search for something else, select, then click the arrow once. Click domains to select them, then the right arrow to add them or the left arrow to remove them. The arrows only prepare the group: "Enregistrer les domaines" (save the domains) saves it, and a notification confirms it. Groups changed but not yet saved are marked "non enregistré" (unsaved), and leaving the page asks for confirmation.
 
-A domain can be in several groups. Deleting a domain removes it from its groups. Groups work as a filter: when any exist, the domain list has a "Groupe" selector next to the search box, which applies to all four views (`?groupe=<identifier>` in the address). Groups are only managed in the administration area, in internal mode as in public mode, so the secret address is never revealed. in **URL surveillées**: **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once, search and filter included. The same settings are in the URL's form, and their defaults in **Paramètres > Valeurs par défaut** (defaults).
+A domain can be in several groups. Deleting a domain removes it from its groups. Groups work as a filter: when any exist, the domain list has a "Groupe" selector next to the search box, which applies to all four views (`?groupe=<identifier>` in the address). Groups are only managed in the administration area, in internal mode as in public mode, so the secret address is never revealed.
+
+#### Group alerts
+
+Under the two rectangles, the **Alertes du groupe** card decides when the whole group is down or slow. Two rules per alert type, **AND** or **OR**:
+
+- **A domain is hit** when one (OR) or all (AND) of its URLs are.
+- **The group is hit** when one (OR) or all (AND) of its domains are.
+
+Example: "a domain is down when one of its URLs is" and "the group is down when all its domains are" alerts only when every domain of the group has at least one URL down. Slowness rules work the same way, and a URL that is down also counts as slow. When both outage and slowness hold, the outage wins.
+
+A URL's state for the group is read from its measurements, like the opening of a URL incident: down when its last N measurements failed, slow when its last N went over a threshold (N is the URL's failure count, 3 by default). It does not depend on the URL's own Panne and Lenteur boxes: untick them to receive only the group's alert. Measurements in maintenance and paused URLs do not count, nor do URLs without enough measurements yet.
+
+A group incident appears on the Incidents page and in the bell. It is announced by email to the group's subscribers and to those of all domains, and to the connectors that follow the group (Connecteurs page: groups, besides domains). The rules also set the group's state shown in the list, even when its alerts are off.
+
+#### Display by group
+
+Next to the period selector, **Domaines / Groupes** (shown when groups exist) switches the list to groups: one entry per group in the four views (list, grid, honeycomb, favicons), with its state, counts, availability over the period and history. With AND, a group can stay online while a domain is down: the counts always show it. The **Sans groupe** entry gathers domains that are in no group (`?groupe=aucun`). A click opens the group's domains.
+
+### Alerts
+
+Each URL has two checkboxes in **URL surveillées**: **Panne** (outage: the URL stops answering) and **Lenteur** (slowness: it answers, but too slowly). The checkboxes at the top of the list set them for every displayed URL at once, search and filter included. The same settings are in the URL's form, and their defaults in **Paramètres > Valeurs par défaut** (defaults).
 
 - **Outage**: an incident opens after N failures in a row (3 by default) and closes on the first success.
 - **Slowness**: beyond the thresholds set on the URL, phase by phase. With no Total threshold, the URL is compared to its usual time: median and spread of its successful requests over the last 7 days, recomputed every hour, with no alert before 24 hours of measurements. In **Paramètres > Notifications > Alertes**, the *sensitivity* (3 usual spreads by default) and the *minimum gap* (300 ms) tune the trigger.
@@ -177,6 +251,8 @@ Certificate and domain name alerts can be turned off in **Paramètres > Notifica
 ### Emails and subscribers
 
 Alerts are sent from an ordinary mailbox. The server is set in **Paramètres > Notifications > Envoi des mails** (sending emails): server, port, login, password, sender. A button tries the form's values before saving them. The password is encrypted in the database with `SECRETS_KEY` and never shown again. While nothing is saved there, the `SMTP_*` variables of `.env` apply, and "Revenir au .env" (back to .env) removes the administration setting.
+
+Anyone can subscribe from a domain's page, and the administration area can also subscribe an address to a **group** (Paramètres > Notifications > Abonnés): it then receives the whole group's incidents. A subscriber to all domains also receives group incidents.
 
 Anyone can subscribe from a domain's page. The address receives nothing until it clicks the confirmation link, and every email contains a link to stop the alerts. **Paramètres > Notifications > Abonnés** (subscribers) lists subscribers and can subscribe an address to every domain.
 
@@ -201,6 +277,27 @@ A webhook receives:
 
 `status` is `down`, `resolved` or `test`. With a signing key, the `X-Ntwrkperf-Signature: sha256=…` header carries the HMAC-SHA256 of the body.
 
+**Jira and ServiceNow tickets.** Two connectors open a ticket for each incident instead of sending a message: one per URL incident and one per group incident, opened when the incident opens and updated when it resolves.
+
+- **Jira** (Cloud and Data Center, REST API v2): address, project key, issue type (Bug by default), optional priority, token. Cloud: the account's email and an Atlassian API token. Data Center: a personal access token, no email. On resolution the ticket gets a comment, then it is closed if you give the number of the closing **transition** (it depends on your project's workflow).
+- **ServiceNow** (Table API): instance address, a service account, the table (`incident` by default), urgency and impact (1 to 3), an optional assignment group. On resolution the state becomes "resolved" (6 by default, adjustable) with a close code and note.
+- The ticket reference is saved before delivery is recorded: a retry after a failure never creates a second ticket. If your instance refuses the closing (different workflow, mandatory field), the comment or work note is still added and the error shows on the connector: the ticket must be closed by hand.
+- **Tester** checks access (read-only) without creating a ticket. Certificate and domain name alerts do not create tickets. For any other tool (ITSM, GLPI…), the signed JSON webhook remains the entry point. These two connectors were only tried against fake servers, not a real Jira or ServiceNow.
+
+### Proxy
+
+**Paramètres > Surveillance > Proxy** sends measurements, the URL test, icon lookup, the domain name directory and the connectors through an HTTP proxy. Give its address (`http://host:port`), optionally a user and a password (encrypted with `SECRETS_KEY`, never shown again), and the **excluded** hosts (a host, a domain and its subdomains, an address, a `10.0.0.0/8` network, or `*`). Local addresses never go through it. With nothing set here, the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` variables of the `.env` apply as before. **Tester le proxy** connects, asks for a tunnel and reads the answer (200, 407 for refused credentials, 403 for a forbidden destination).
+
+Behind a proxy, the measured DNS is that of the proxy's name and the recorded address is its own. The connection is the TCP connection to the proxy. In HTTPS, the proxy's answer to its `CONNECT` request is one more phase, **Proxy**, between the connection and TLS. Three **displays**, losing nothing (both times are always recorded, you can switch afterwards):
+
+| Display | What the chart and tables show |
+|---|---|
+| Détaillé (detailed) | the connection to the proxy (Connexion) and its answer (Proxy) as two phases |
+| Proxy (default) | a single Proxy phase: its connection and answer together |
+| Aucun (none) | everything in the Connexion phase, as without a proxy |
+
+The "my network is down" safeguard tests the proxy itself instead of public addresses: an unreachable proxy is announced as an interruption of the checker's network, and failed measurements are then ignored. A URL's connection threshold counts the connection and the proxy's answer.
+
 ### Monitoring reliability
 
 - **"My network is down" guard**: when a measurement fails, the checker checks that it can still reach the Internet (a TCP connection to 1.1.1.1, 8.8.8.8 and 9.9.9.9, or your own addresses). If it cannot, its own connection is down, not your sites: the measurement is ignored, with no incident or alert. It only applies once those addresses have answered at least once, so an installation without Internet access keeps all its alerts. For internal sites, enter your gateway's address.
@@ -208,6 +305,19 @@ A webhook receives:
 - **Checker network**: if its network stays down for more than 2 minutes, the API warns too, then again when it is back, with the outage duration.
 
 These messages go to the "Alertes du système" (system alerts) addresses (**Paramètres > Notifications > Alertes**, 5 at most) and to the connectors that follow every domain. A banner at the top of the site shows it as well, and **Paramètres > Système et sécurité > Version et état** shows the checker's state.
+
+### Logs
+
+**Paramètres > Système > Journaux** (logs) sets what the services write, without a restart (services re-read the setting every 10 seconds).
+
+- **Level**: *Aucun* (nothing is written), *Erreurs*, *Avertissements* (fallback DNS used, checker network interrupted, refused administration login, low disk space), *Info* (default: starts, settings changed, incidents, alerts sent, rollups and purges) or *Debug détaillé* (also every measurement and every API and web server call: a lot of lines, only for chasing a problem). Passwords, tokens, keys and cookies are never written, whatever the level.
+- **Services**: `api`, `worker` (the checker), `web` (the interface's web server) and `bdd` (database events seen by these services: rollups, purges, partitions). PostgreSQL's own logs are not set from here (`docker compose logs db`).
+- **Files**: a single file (`ntwrkperf.log`) or one file per service (`api.log`, `worker.log`, `web.log`, `bdd.log`), in the `LOG_DIR` folder (Docker volume `logs`). Every line also stays on the containers' output (`docker compose logs`).
+- **Rotation**: file size (10 MB by default) and number of files kept (5, the current one included). A full file becomes `.log.1`, the previous one `.log.2`… and the oldest disappears. Several services can write to the same file: rotation is protected by a lock.
+- **Minimum free space** (10% by default, or in GB): below it, the oldest rotated files are deleted. If it is still short, the files receive nothing until space returns (containers keep writing to their output).
+- **Support archive**: a zip of all the files, to attach to a help request. The **Anonymiser** box (ticked by default) replaces domains, URLs, IP addresses, DNS servers and email addresses with stable markers (`domaine-001`, `ip-002`, `dns-001`, `url-003`, `email-001`): the same value has the same marker in every file, so you can follow what happens while revealing nothing. Anonymization is best effort: **Aperçu** (preview) shows the last lines as the archive will contain them.
+
+The log folder needs the `LOG_DIR` variable and a volume, both already in `docker-compose.yml`. Slow database queries are not logged: only the events above are.
 
 ### Data retention
 

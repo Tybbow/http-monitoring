@@ -89,11 +89,17 @@ type slowness struct {
 // violations : les phases du check au-delà des seuils réglés sur l'URL ; pour une URL qui alerte sur les lenteurs sans
 // seuil Total, la durée totale est aussi comparée à son temps habituel (voir Store.RefreshBaselines).
 func (s *Scheduler) violations(m model.Monitor, c model.Check) slowness {
+	return s.slowness(m, c, m.AlertSlow)
+}
+
+// slowness : comme violations, avec le choix de comparer ou non la durée au temps habituel (useBaseline). Les alertes d'un
+// groupe s'en servent sans tenir compte de la case « Lenteur » de l'URL.
+func (s *Scheduler) slowness(m model.Monitor, c model.Check, useBaseline bool) slowness {
 	if c.Maintenance {
 		return slowness{}
 	}
 	v := slowness{phases: m.Violations(c)}
-	if !c.Success || !m.AlertSlow || m.MaxTotalMs != nil {
+	if !c.Success || !useBaseline || m.MaxTotalMs != nil {
 		return v
 	}
 	if b, ok := s.baselines.Load().get(m.ID); ok && b.Ready {

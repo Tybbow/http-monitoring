@@ -2,7 +2,7 @@
 // Gestion des groupes : la liste de tous les groupes (choisir, renommer, supprimer, créer), puis deux rectangles, « Domaines »
 // et le groupe choisi, avec une flèche pour ajouter les domaines sélectionnés au groupe et une pour les en retirer. Les
 // flèches préparent le groupe : « Enregistrer les domaines » l'enregistre, et une notification le confirme.
-import type { DomainSummary, Group } from '~/utils/types'
+import type { DomainSummary, Group, GroupAlerts, GroupRule } from '~/utils/types'
 
 const L = adminLabels.groups
 const { api } = useAdmin()
@@ -115,6 +115,7 @@ async function rename(g: Group) {
 async function remove(g: Group) {
   await run(() => api(`groups/${g.id}`, { method: 'DELETE' }), L.removed(g.name))
   delete drafts[g.id]
+  delete alertDrafts[g.id]
   asking.value = null
 }
 
@@ -142,9 +143,32 @@ function cancelChanges() {
   pickedIn.value = []
 }
 
+// Alertes du groupe : un brouillon par groupe, enregistré par son propre bouton.
+const alertDrafts = reactive<Record<string, GroupAlerts>>({})
+const alertsOf = (g: Group): GroupAlerts => alertDrafts[g.id] ?? g.alerts
+const sameAlerts = (a: GroupAlerts, b: GroupAlerts) => (Object.keys(a) as (keyof GroupAlerts)[]).every(k => a[k] === b[k])
+const alertsDirtyOf = (g: Group) => alertDrafts[g.id] !== undefined && !sameAlerts(alertDrafts[g.id]!, g.alerts)
+const alertsDirty = computed(() => !!chosen.value && alertsDirtyOf(chosen.value))
+const alerts = computed(() => (chosen.value ? alertsOf(chosen.value) : null))
+function editAlerts(patch: Partial<GroupAlerts>) {
+  const g = chosen.value
+  if (!g) return
+  const next = { ...alertsOf(g), ...patch }
+  if (sameAlerts(next, g.alerts)) delete alertDrafts[g.id]
+  else alertDrafts[g.id] = next
+}
+const setRule = (key: 'down_domain' | 'down_group' | 'slow_domain' | 'slow_group', rule: GroupRule) => editAlerts({ [key]: rule })
+async function saveAlerts() {
+  const g = chosen.value
+  if (!g || !alertsDirty.value) return
+  const done = await run(() => api<Group>(`groups/${g.id}/alerts`, { method: 'PUT', body: alertsOf(g) }))
+  if (done) { delete alertDrafts[g.id]; message.value = L.alertsSaved(g.name) }
+}
+
 // Des modifications non enregistrées ne se perdent pas sans prévenir.
-onBeforeRouteLeave(() => !anyDirty.value || window.confirm(L.leave))
-const warnUnload = (e: BeforeUnloadEvent) => { if (anyDirty.value) e.preventDefault() }
+const anyUnsaved = computed(() => anyDirty.value || (groups.value ?? []).some(alertsDirtyOf))
+onBeforeRouteLeave(() => !anyUnsaved.value || window.confirm(L.leave))
+const warnUnload = (e: BeforeUnloadEvent) => { if (anyUnsaved.value) e.preventDefault() }
 onMounted(() => window.addEventListener('beforeunload', warnUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
 </script>
@@ -249,6 +273,45 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
           </div>
         </template>
       </section>
+
+      <section v-if="chosen && alerts" class="card" aria-labelledby="g-alerts">
+        <h2 id="g-alerts" class="card-title">{{ L.alertsTitle(chosen.name) }}</h2>
+        <p class="muted help">{{ L.alertsIntro }}</p>
+        <div class="rules">
+          <div class="rule-block">
+            <label class="check"><input type="checkbox" :checked="alerts.down" :disabled="busy" @change="editAlerts({ down: ($event.target as HTMLInputElement).checked })"> {{ L.alertDown }}</label>
+            <fieldset class="rule">
+              <legend>{{ L.ruleDomainDown }}</legend>
+              <label><input type="radio" :name="`dd-${chosen.id}`" :checked="alerts.down_domain === 'any'" :disabled="busy" @change="setRule('down_domain', 'any')"> {{ L.domainAny }}</label>
+              <label><input type="radio" :name="`dd-${chosen.id}`" :checked="alerts.down_domain === 'all'" :disabled="busy" @change="setRule('down_domain', 'all')"> {{ L.domainAll }}</label>
+            </fieldset>
+            <fieldset class="rule">
+              <legend>{{ L.ruleGroupDown }}</legend>
+              <label><input type="radio" :name="`dg-${chosen.id}`" :checked="alerts.down_group === 'any'" :disabled="busy" @change="setRule('down_group', 'any')"> {{ L.groupAny }}</label>
+              <label><input type="radio" :name="`dg-${chosen.id}`" :checked="alerts.down_group === 'all'" :disabled="busy" @change="setRule('down_group', 'all')"> {{ L.groupAll }}</label>
+            </fieldset>
+          </div>
+          <div class="rule-block">
+            <label class="check"><input type="checkbox" :checked="alerts.slow" :disabled="busy" @change="editAlerts({ slow: ($event.target as HTMLInputElement).checked })"> {{ L.alertSlow }}</label>
+            <fieldset class="rule">
+              <legend>{{ L.ruleDomainSlow }}</legend>
+              <label><input type="radio" :name="`sd-${chosen.id}`" :checked="alerts.slow_domain === 'any'" :disabled="busy" @change="setRule('slow_domain', 'any')"> {{ L.domainAny }}</label>
+              <label><input type="radio" :name="`sd-${chosen.id}`" :checked="alerts.slow_domain === 'all'" :disabled="busy" @change="setRule('slow_domain', 'all')"> {{ L.domainAll }}</label>
+            </fieldset>
+            <fieldset class="rule">
+              <legend>{{ L.ruleGroupSlow }}</legend>
+              <label><input type="radio" :name="`sg-${chosen.id}`" :checked="alerts.slow_group === 'any'" :disabled="busy" @change="setRule('slow_group', 'any')"> {{ L.groupAny }}</label>
+              <label><input type="radio" :name="`sg-${chosen.id}`" :checked="alerts.slow_group === 'all'" :disabled="busy" @change="setRule('slow_group', 'all')"> {{ L.groupAll }}</label>
+            </fieldset>
+          </div>
+        </div>
+        <p class="muted help">{{ L.alertsHelp }}</p>
+        <div class="save-row">
+          <button type="button" class="btn primary" :disabled="busy || !alertsDirty" @click="saveAlerts">{{ busy ? L.saving : L.saveAlerts }}</button>
+          <button v-if="alertsDirty" type="button" class="btn" :disabled="busy" @click="delete alertDrafts[chosen.id]">{{ L.cancelChanges }}</button>
+          <span v-if="alertsDirty" class="unsaved-note">{{ L.alertsUnsaved }}</span>
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -298,6 +361,13 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
 .arrows { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .arrow { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; }
 .err { margin: 0; color: var(--down); font-weight: 600; }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+.rule-block { display: grid; gap: 10px; align-content: start; padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--paper); }
+.check { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.rule { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.rule legend { padding: 0; margin-bottom: 4px; font-size: var(--step--1); color: var(--ink-2); }
+.rule label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rule input, .check input { accent-color: var(--ink); }
 @media (max-width: 760px) {
   .item > .btn, .item > .ask { margin-left: 10px; } /* sous le nom, aligné avec lui */
   .shuttle { grid-template-columns: minmax(0, 1fr); }

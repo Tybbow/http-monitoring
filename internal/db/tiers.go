@@ -131,7 +131,7 @@ func (s *Store) rollupBuckets(ctx context.Context, table string, by GroupBy, ids
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+key+`, date_bin($2::interval, r.t, $3::timestamptz),
 		SUM(r.checks)::int, SUM(r.successes)::int, SUM(r.violations)::int,
-		`+strings.Join([]string{wavg("avg_dns_ms"), wavg("avg_connect_ms"), wavg("avg_tls_ms"), wavg("avg_ttfb_ms"),
+		`+strings.Join([]string{wavg("avg_dns_ms"), wavg("avg_connect_ms"), wavg("avg_proxy_ms"), wavg("avg_tls_ms"), wavg("avg_ttfb_ms"),
 		wavg("avg_download_ms"), wavg("avg_total_ms"), wavg("p95_total_ms"), wavg("trim_mean_ms")}, ", ")+`,
 		MIN(r.min_total_ms), MAX(r.max_total_ms), `+wavg("avg_size_bytes")+`
 		FROM `+table+` r JOIN monitors m ON m.id = r.monitor_id
@@ -146,7 +146,7 @@ func (s *Store) rollupBuckets(ctx context.Context, table string, by GroupBy, ids
 			id model.ID
 			b  model.Bucket
 		)
-		if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgTLSMs,
+		if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgProxyMs, &b.AvgTLSMs,
 			&b.AvgTTFBMs, &b.AvgDownload, &b.AvgTotalMs, &b.P95TotalMs, &b.TrimMeanMs, &b.MinTotalMs, &b.MaxTotalMs, &b.AvgSize); err != nil {
 			return err
 		}
@@ -196,7 +196,8 @@ func mergeBuckets(a, b model.Bucket) model.Bucket {
 	return model.Bucket{
 		T: a.T, Checks: wa + wb, Successes: a.Successes + b.Successes, Violations: a.Violations + b.Violations,
 		AvgDNSMs: weighted(a.AvgDNSMs, wa, b.AvgDNSMs, wb), AvgConnect: weighted(a.AvgConnect, wa, b.AvgConnect, wb),
-		AvgTLSMs: weighted(a.AvgTLSMs, wa, b.AvgTLSMs, wb), AvgTTFBMs: weighted(a.AvgTTFBMs, wa, b.AvgTTFBMs, wb),
+		AvgProxyMs: weighted(a.AvgProxyMs, wa, b.AvgProxyMs, wb),
+		AvgTLSMs:   weighted(a.AvgTLSMs, wa, b.AvgTLSMs, wb), AvgTTFBMs: weighted(a.AvgTTFBMs, wa, b.AvgTTFBMs, wb),
 		AvgDownload: weighted(a.AvgDownload, wa, b.AvgDownload, wb), AvgTotalMs: weighted(a.AvgTotalMs, wa, b.AvgTotalMs, wb),
 		P95TotalMs: weighted(a.P95TotalMs, wa, b.P95TotalMs, wb), TrimMeanMs: weighted(a.TrimMeanMs, wa, b.TrimMeanMs, wb),
 		MinTotalMs: lower(a.MinTotalMs, b.MinTotalMs), MaxTotalMs: higher(a.MaxTotalMs, b.MaxTotalMs),
@@ -234,7 +235,7 @@ func (s *Store) EachRollup(ctx context.Context, monitorID model.ID, daily bool, 
 	if daily {
 		table = dailyTable
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT t, checks, successes, violations, avg_dns_ms, avg_connect_ms, avg_tls_ms,
+	rows, err := s.DB.QueryContext(ctx, `SELECT t, checks, successes, violations, avg_dns_ms, avg_connect_ms, avg_proxy_ms, avg_tls_ms,
 			avg_ttfb_ms, avg_download_ms, avg_total_ms, p95_total_ms, trim_mean_ms, min_total_ms, max_total_ms, avg_size_bytes
 		FROM `+table+` WHERE monitor_id = $1 AND t >= $2 AND t < $3 ORDER BY t`, monitorID, from, to)
 	if err != nil {
@@ -243,7 +244,7 @@ func (s *Store) EachRollup(ctx context.Context, monitorID model.ID, daily bool, 
 	defer rows.Close()
 	for rows.Next() {
 		var b model.Bucket
-		if err := rows.Scan(&b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgTLSMs, &b.AvgTTFBMs,
+		if err := rows.Scan(&b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgProxyMs, &b.AvgTLSMs, &b.AvgTTFBMs,
 			&b.AvgDownload, &b.AvgTotalMs, &b.P95TotalMs, &b.TrimMeanMs, &b.MinTotalMs, &b.MaxTotalMs, &b.AvgSize); err != nil {
 			return err
 		}

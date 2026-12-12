@@ -18,10 +18,12 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"monitoring/internal/proxy"
 )
 
 // Kinds : les types de canaux, dans l'ordre où l'interface les propose.
-var Kinds = []string{"webhook", "slack", "discord", "teams", "telegram", "ntfy"}
+var Kinds = []string{"webhook", "slack", "discord", "teams", "telegram", "ntfy", "jira", "servicenow"}
 
 // Config : les réglages d'un canal. Tout y est secret sauf ChatID : l'adresse d'un webhook Slack ou Discord est un
 // mot de passe (qui la connaît peut écrire dans le salon).
@@ -30,11 +32,23 @@ type Config struct {
 	Token  string `json:"token,omitempty"`   // telegram : jeton du bot ; ntfy : jeton d'accès (facultatif)
 	Secret string `json:"secret,omitempty"`  // webhook : clé de signature HMAC-SHA256 (facultative)
 	ChatID string `json:"chat_id,omitempty"` // telegram : identifiant de la conversation ou du canal
+
+	// Tickets (jira, servicenow) : voir tickets.go. L'adresse est URL, le mot de passe ou le jeton Token (jira) ou Secret (servicenow).
+	User        string `json:"user,omitempty"`          // jira : e-mail du compte (Cloud) ; servicenow : identifiant
+	Project     string `json:"project,omitempty"`       // jira : clé du projet (« OPS »)
+	IssueType   string `json:"issue_type,omitempty"`    // jira : type de ticket (« Bug » par défaut)
+	Priority    string `json:"priority,omitempty"`      // jira : priorité (facultative) ; servicenow : urgence 1 à 3 (2 par défaut)
+	Transition  string `json:"transition,omitempty"`    // jira : identifiant de la transition de fermeture (facultatif)
+	Table       string `json:"table,omitempty"`         // servicenow : table (« incident » par défaut)
+	Impact      string `json:"impact,omitempty"`        // servicenow : impact 1 à 3 (2 par défaut)
+	AssignGroup string `json:"assign_group,omitempty"`  // servicenow : groupe d'affectation (facultatif)
+	ResolveCode string `json:"resolve_state,omitempty"` // servicenow : code de l'état « résolu » (6 par défaut)
 }
 
 // Alert : une panne, une lenteur, un certificat qui expire ou un retour à la normale, tels que les reçoit un webhook.
 type Alert struct {
-	// down, resolved (panne finie), slow, slow_resolved (lenteur finie), certificate ou domain (nom de domaine)
+	// down, resolved (panne finie), slow, slow_resolved (lenteur finie), certificate ou domain (nom de domaine),
+	// group_down, group_resolved, group_slow, group_slow_resolved (un groupe entier : Name est le groupe, Domain et URL sont vides)
 	Event      string     `json:"event"`
 	Domain     string     `json:"domain"`
 	MonitorID  string     `json:"monitor_id"`
@@ -88,9 +102,12 @@ func (c *Config) Clean(kind string) error {
 			return errors.New("l'identifiant de la conversation est obligatoire")
 		}
 		c.URL, c.Secret = "", ""
+	case "jira", "servicenow":
+		return c.cleanTicket(kind)
 	default:
 		return errors.New("type de canal inconnu")
 	}
+	c.User, c.Project, c.IssueType, c.Priority, c.Transition, c.Table, c.Impact, c.AssignGroup, c.ResolveCode = "", "", "", "", "", "", "", "", ""
 	if len(c.Token) > 300 || len(c.Secret) > 300 || len(c.ChatID) > 100 {
 		return errors.New("valeur trop longue")
 	}
@@ -125,6 +142,14 @@ func (c Config) Merge(stored Config) Config {
 	if c.ChatID == "" {
 		c.ChatID = stored.ChatID
 	}
+	// Un connecteur de tickets : les réglages laissés vides sont conservés eux aussi (le formulaire ne les réaffiche pas).
+	for _, f := range [][2]*string{{&c.User, &stored.User}, {&c.Project, &stored.Project}, {&c.IssueType, &stored.IssueType},
+		{&c.Priority, &stored.Priority}, {&c.Transition, &stored.Transition}, {&c.Table, &stored.Table}, {&c.Impact, &stored.Impact},
+		{&c.AssignGroup, &stored.AssignGroup}, {&c.ResolveCode, &stored.ResolveCode}} {
+		if *f[0] == "" {
+			*f[0] = *f[1]
+		}
+	}
 	return c
 }
 
@@ -156,11 +181,22 @@ var telegramAPI = "https://api.telegram.org"
 // suivie : le message (et ses jetons) ne part que vers l'adresse enregistrée.
 var client = &http.Client{
 	Timeout:       10 * time.Second,
+	Transport:     outbound(),
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// outbound : le transport par défaut de Go, qui sort par le proxy de l'administration (sinon celui de l'environnement).
+func outbound() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = proxy.For
+	return t
 }
 
 // Send envoie un message. L'erreur est lisible par l'utilisateur et ne contient ni l'adresse ni aucun jeton.
 func Send(ctx context.Context, kind string, cfg Config, msg Message) error {
+	if IsTicket(kind) { // un connecteur de tickets n'envoie pas de message : on vérifie l'accès (le bouton « Tester »)
+		return CheckAccess(ctx, kind, cfg)
+	}
 	if msg.SentAt.IsZero() {
 		msg.SentAt = time.Now().UTC()
 	}

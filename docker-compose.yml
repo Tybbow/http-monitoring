@@ -43,6 +43,9 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
       DNS_SERVER: ${DNS_SERVER:-cloudflare}   # le même que le checker, pour le bouton « Tester »
       SECRETS_KEY: ${SECRETS_KEY:-}           # chiffre les identifiants (le même que le checker)
+      LOG_DIR: /var/log/ntwrkperf             # fichiers de journaux (Paramètres > Système > Journaux)
+    volumes:
+      - logs:/var/log/ntwrkperf               # partagé avec le checker : les deux écrivent dans les mêmes fichiers
     ports:
       # Local uniquement : l'interface (service web) joint l'API par le réseau Docker, et les scripts passent par le
       # port de l'interface avec la clé d'API (en-tête X-API-Key). Pour ouvrir ce port : API_HOST=0.0.0.0.
@@ -60,6 +63,9 @@ services:
       # systeme (DNS de la machine : indispensable pour les noms internes d'une entreprise) ou une adresse IP (10.0.0.53).
       DNS_SERVER: ${DNS_SERVER:-cloudflare}
       SECRETS_KEY: ${SECRETS_KEY:-}           # déchiffre les identifiants des URL
+      LOG_DIR: /var/log/ntwrkperf
+    volumes:
+      - logs:/var/log/ntwrkperf
 
   web:
     build: ./web
@@ -79,3 +85,4 @@ services:
 
 volumes:
   pgdata:
+  logs:

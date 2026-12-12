@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"monitoring/internal/db"
+	"monitoring/internal/model"
+)
+
+// Alertes de groupe. Un groupe peut s'alerter quand il est en panne ou lent, d'après deux règles par type :
+//   - un domaine est touché quand une (OU) ou toutes (ET) de ses URL le sont ;
+//   - le groupe est touché quand un (OU) ou tous (ET) de ses domaines le sont.
+//
+// L'état d'une URL ne dépend pas de ses propres cases Panne et Lenteur : on peut les décocher pour ne recevoir que
+// l'alerte du groupe. Il se lit dans les mesures, comme l'ouverture d'un incident d'URL : en panne quand ses N dernières
+// mesures ont échoué, lente quand ses N dernières ont réussi au-delà d'un seuil (N est le nombre d'échecs de l'URL).
+// Les mesures en maintenance ne comptent pas. Rien n'est gardé en mémoire : l'évaluation relit les mesures, donc un
+// redémarrage du checker ne change rien.
+
+// urlState : l'état d'une URL pour les groupes.
+type urlState int
+
+const (
+	stateUnknown urlState = iota // pas assez de mesures
+	stateOK
+	stateSlow
+	stateDown
+)
+
+// urlStateOf : l'état d'une URL d'après ses dernières mesures (la plus récente d'abord, maintenance exclue).
+func (s *Scheduler) urlStateOf(m model.Monitor, checks []model.Check) urlState {
+	n := max(1, m.FailureThreshold)
+	if len(checks) < n {
+		return stateUnknown
+	}
+	checks = checks[:n]
+	down, slow := true, true
+	for _, c := range checks {
+		down = down && !c.Success
+		slow = slow && c.Success && len(s.slowness(m, c, true).phases) > 0
+	}
+	switch {
+	case down:
+		return stateDown
+	case slow:
+		return stateSlow
+	}
+	return stateOK
+}
+
+// groupVerdict : ce que le groupe vaut d'après l'état de ses URL. kind : "down", "slow" ou "" (rien à signaler) ;
+// detail : les domaines touchés, pour le message.
+func groupVerdict(g db.GroupSet, states map[model.ID]urlState) (kind, detail string) {
+	tallies := make([]model.DomainTally, len(g.Domains))
+	for i, d := range g.Domains {
+		t := model.DomainTally{Name: d.Domain}
+		for _, m := range d.Monitors {
+			switch states[m.ID] {
+			case stateDown:
+				t.Known, t.Down, t.Slow = t.Known+1, t.Down+1, t.Slow+1
+			case stateSlow:
+				t.Known, t.Slow = t.Known+1, t.Slow+1
+			case stateOK:
+				t.Known++
+			}
+		}
+		tallies[i] = t
+	}
+	kind, names, counted := g.Alerts.Evaluate(tallies, true)
+	if kind == "" {
+		return "", ""
+	}
+	return kind, model.DescribeDomains(names, counted)
+}
+
+// evalGroups ouvre, met à jour et ferme les incidents de groupe. Appelée à chaque synchronisation.
+func (s *Scheduler) evalGroups(ctx context.Context) {
+	groups, err := s.store.AlertGroups(ctx)
+	if err != nil {
+		slog.Error("lecture des groupes", "err", err)
+		return
+	}
+	open, err := s.store.OpenGroupIncidents(ctx)
+	if err != nil {
+		slog.Error("lecture des incidents de groupe", "err", err)
+		return
+	}
+	now := time.Now()
+	known := map[model.ID]bool{}
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	// Un groupe sans alerte, sans domaine ou supprimé de la liste : son incident ouvert n'a plus de raison d'être.
+	for gid, inc := range open {
+		if !known[gid] {
+			if err := s.store.ResolveGroupIncident(ctx, inc.ID, now); err != nil {
+				slog.Error("fermeture d'un incident de groupe", "groupe", inc.GroupName, "err", err)
+			}
+			delete(open, gid)
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	var ids []model.ID
+	size := 1
+	byID := map[model.ID]model.Monitor{}
+	for _, g := range groups {
+		for _, d := range g.Domains {
+			for _, m := range d.Monitors {
+				if _, ok := byID[m.ID]; !ok {
+					byID[m.ID] = m
+					ids = append(ids, m.ID)
+					size = max(size, m.FailureThreshold)
+				}
+			}
+		}
+	}
+	recent, err := s.store.RecentStateChecks(ctx, ids, size)
+	if err != nil {
+		slog.Error("lecture des mesures des groupes", "err", err)
+		return
+	}
+	states := make(map[model.ID]urlState, len(ids))
+	for id, m := range byID {
+		states[id] = s.urlStateOf(m, recent[id])
+	}
+	for _, g := range groups {
+		kind, detail := groupVerdict(g, states)
+		cur, has := open[g.ID]
+		switch {
+		case has && kind == "":
+			s.closeGroupIncident(ctx, cur, now)
+		case has && cur.Kind != kind: // une panne qui devient lenteur, ou l'inverse : deux incidents qui se suivent
+			s.closeGroupIncident(ctx, cur, now)
+			s.openGroupIncident(ctx, g, kind, detail, now)
+		case has:
+			if err := s.store.UpdateGroupIncident(ctx, cur.ID, detail); err != nil {
+				slog.Error("mise à jour d'un incident de groupe", "groupe", g.Name, "err", err)
+			}
+		case kind != "":
+			s.openGroupIncident(ctx, g, kind, detail, now)
+		}
+	}
+}
+
+func (s *Scheduler) openGroupIncident(ctx context.Context, g db.GroupSet, kind, detail string, at time.Time) {
+	if err := s.store.StartGroupIncident(ctx, g.ID, kind, detail, at); err != nil {
+		slog.Error("ouverture d'un incident de groupe", "groupe", g.Name, "err", err)
+		return
+	}
+	slog.Warn("incident de groupe", "groupe", g.Name, "type", kind, "détail", detail)
+}
+
+func (s *Scheduler) closeGroupIncident(ctx context.Context, inc model.GroupIncident, at time.Time) {
+	if err := s.store.ResolveGroupIncident(ctx, inc.ID, at); err != nil {
+		slog.Error("fermeture d'un incident de groupe", "groupe", inc.GroupName, "err", err)
+		return
+	}
+	slog.Info("incident de groupe terminé", "groupe", inc.GroupName, "type", inc.Kind)
+}

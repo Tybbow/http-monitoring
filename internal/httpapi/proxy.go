@@ -1,0 +1,183 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"monitoring/internal/db"
+	"monitoring/internal/model"
+	"monitoring/internal/proxy"
+)
+
+// Proxy de sortie (Paramètres > Surveillance > Proxy). Les réglages sont dans app_settings (clé « proxy », mot de passe chiffré
+// avec SECRETS_KEY, jamais renvoyé). Le checker et l'API les relisent toutes les 10 s.
+
+// proxyMode : ce que montrent les mesures faites par le proxy (db.ProxyDetailed, ProxyOne ou ProxyNone). Lu au plus toutes
+// les 5 s : chaque réponse de mesures le consulte.
+var proxyMode struct {
+	mu   sync.Mutex
+	at   time.Time
+	mode string
+}
+
+func (s *Server) proxyDisplay(ctx context.Context) string {
+	proxyMode.mu.Lock()
+	defer proxyMode.mu.Unlock()
+	if proxyMode.mode == "" || time.Since(proxyMode.at) > 5*time.Second {
+		proxyMode.mode, proxyMode.at = s.store.ProxyDisplay(ctx), time.Now()
+	}
+	return proxyMode.mode
+}
+
+// forgetProxyMode : le réglage vient de changer, la prochaine réponse le relit.
+func forgetProxyMode() {
+	proxyMode.mu.Lock()
+	proxyMode.mode = ""
+	proxyMode.mu.Unlock()
+}
+
+// shapeCheck met les temps d'une mesure faite par le proxy selon l'affichage choisi : tels que mesurés (detailed : la
+// connexion au proxy et sa réponse), réunis dans « Proxy » (proxy), ou réunis dans « Connexion » (none). Ce qui est stocké ne
+// change jamais : on peut changer d'avis après coup.
+func shapeCheck(c *model.Check, mode string) {
+	if !c.ViaProxy {
+		return
+	}
+	switch mode {
+	case db.ProxyOne:
+		c.ProxyMs, c.ConnectMs = c.ProxyMs+c.ConnectMs, 0
+	case db.ProxyNone:
+		c.ConnectMs, c.ProxyMs = c.ConnectMs+c.ProxyMs, 0
+	}
+}
+
+func shapeChecks(cs []model.Check, mode string) {
+	for i := range cs {
+		shapeCheck(&cs[i], mode)
+	}
+}
+
+// shapeAvgs : la même mise en forme pour les moyennes d'une tranche ou d'une période. Une tranche sans temps de proxy n'est
+// pas touchée (elle ne contient pas de mesure faite par le proxy, ou seulement en HTTP simple).
+func shapeAvgs(connect, prox **float64, mode string) {
+	if *prox == nil || **prox <= 0 {
+		return
+	}
+	c := 0.0
+	if *connect != nil {
+		c = **connect
+	}
+	switch mode {
+	case db.ProxyOne:
+		v, z := **prox+c, 0.0
+		*prox, *connect = &v, &z
+	case db.ProxyNone:
+		v := **prox + c
+		*connect, *prox = &v, nil
+	}
+}
+
+func shapeBucket(b *model.Bucket, mode string) { shapeAvgs(&b.AvgConnect, &b.AvgProxyMs, mode) }
+
+func shapeSeries(list []model.Series, mode string) {
+	if mode == db.ProxyDetailed {
+		return
+	}
+	for i := range list {
+		for j := range list[i].Buckets {
+			shapeBucket(&list[i].Buckets[j], mode)
+		}
+	}
+}
+
+// proxySettings : GET /api/settings/proxy. Le mot de passe n'est jamais renvoyé.
+func (s *Server) proxySettings(w http.ResponseWriter, r *http.Request) {
+	in, found, err := s.store.LoadProxy(r.Context())
+	out := map[string]any{"secrets_key": s.store.Secrets != nil, "enabled": false, "display": db.ProxyOne}
+	if err != nil {
+		slog.Error("réglages du proxy", "err", err)
+		out["error"] = "Les réglages enregistrés sont illisibles (le mot de passe a été chiffré avec une autre SECRETS_KEY ?). Enregistrez-les de nouveau."
+	}
+	if found {
+		out["enabled"], out["url"], out["user"], out["no_proxy"], out["display"] = in.Enabled, in.URL, in.User, in.NoProxy, in.Display
+		out["password_set"] = in.Password != ""
+	}
+	out["active"] = proxy.Current() != nil // le proxy de l'administration s'applique en ce moment
+	writeJSON(w, http.StatusOK, out)
+}
+
+// keepProxyPassword : un mot de passe laissé vide reste celui qui est enregistré.
+func (s *Server) keepProxyPassword(ctx context.Context, in *db.ProxyInput) {
+	if in.Password == "" && in.User != "" {
+		if cur, found, err := s.store.LoadProxy(ctx); err == nil && found {
+			in.Password = cur.Password
+		}
+	}
+}
+
+// putProxy : PUT /api/settings/proxy.
+func (s *Server) putProxy(w http.ResponseWriter, r *http.Request) {
+	in := db.ProxyInput{Display: db.ProxyOne}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	s.keepProxyPassword(r.Context(), &in)
+	if err := s.store.SaveProxy(r.Context(), in); err != nil {
+		dbErr(w, err)
+		return
+	}
+	if err := s.store.SyncProxy(r.Context()); err != nil {
+		slog.Error("application du proxy", "err", err)
+	}
+	forgetProxyMode()
+	s.proxySettings(w, r)
+}
+
+// deleteProxy : DELETE /api/settings/proxy : retour aux variables d'environnement.
+func (s *Server) deleteProxy(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.ResetProxy(r.Context()); err != nil {
+		dbErr(w, err)
+		return
+	}
+	_ = s.store.SyncProxy(r.Context())
+	forgetProxyMode()
+	s.proxySettings(w, r)
+}
+
+// testProxy : POST /api/settings/proxy/test {config?}. Essaie le proxy du formulaire (ou celui qui est enregistré) : se
+// connecte, demande un tunnel et lit la réponse. Répond {ok, connect_ms, proxy_ms, status, message}.
+func (s *Server) testProxy(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Config *db.ProxyInput `json:"config"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	cur, _, err := s.store.LoadProxy(r.Context())
+	if err != nil {
+		cur = db.ProxyInput{}
+	}
+	use := cur
+	if in.Config != nil {
+		use = *in.Config
+		s.keepProxyPassword(r.Context(), &use)
+	}
+	use.Enabled = true
+	cfg, err := db.ProxyConfig(use)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := proxy.Check(r.Context(), *cfg)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": res.Status >= 200 && res.Status < 300, "status": res.Status, "connect_ms": res.ConnectMs, "proxy_ms": res.ProxyMs,
+		"message": proxy.Explain(res.Status),
+	})
+}

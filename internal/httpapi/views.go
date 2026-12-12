@@ -50,6 +50,7 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 		}
 	}
 	now := time.Now()
+	mode := s.proxyDisplay(ctx)
 	out := make([]model.MonitorView, len(monitors))
 	for i, m := range monitors {
 		v := model.MonitorView{Monitor: m, Violations: []string{}}
@@ -67,8 +68,9 @@ func (s *Server) views(ctx context.Context, monitors []model.Monitor, detail boo
 		rc := recent[m.ID]
 		if len(rc) > 0 {
 			c := rc[0]
+			v.Violations = m.Violations(c) // sur les temps mesurés, avant leur mise en forme
+			shapeCheck(&c, mode)
 			v.LastCheck = &c
-			v.Violations = m.Violations(c)
 		}
 		for _, c := range rc { // du plus récent au plus ancien : l'incident de panne s'ouvre quand ce nombre atteint le seuil
 			if c.Success {
@@ -289,6 +291,7 @@ func (s *Server) monitorSeries(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	shapeSeries(series, s.proxyDisplay(r.Context()))
 	writeJSON(w, http.StatusOK, series[0])
 }
 
@@ -322,6 +325,7 @@ func (s *Server) domainSeries(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	shapeSeries(series, s.proxyDisplay(r.Context()))
 	writeJSON(w, http.StatusOK, series)
 }
 
@@ -367,6 +371,7 @@ func (s *Server) allDomainsSeries(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, light)
 		return
 	}
+	shapeSeries(series, s.proxyDisplay(r.Context()))
 	writeJSON(w, http.StatusOK, series)
 }
 

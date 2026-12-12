@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"monitoring/internal/proxy"
 )
 
 func fakeGuard(reach *atomic.Bool, calls *atomic.Int32) *netGuard {
@@ -113,5 +115,36 @@ func TestNetGuardConcurrentFailures(t *testing.T) {
 	}
 	if calls.Load() != 3 {
 		t.Fatalf("%d connexions, attendu 3 (un seul test)", calls.Load())
+	}
+}
+
+// Derrière un proxy, le garde-fou teste le proxy : le checker n'a peut-être aucune sortie directe vers Internet.
+func TestNetGuardTestsTheProxy(t *testing.T) {
+	u, err := proxy.Parse("http://proxy.interne.example:3128")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy.Set(&proxy.Config{Enabled: true, URL: u})
+	defer proxy.Set(nil)
+	var asked []string
+	var mu sync.Mutex
+	g := newNetGuard()
+	g.dial = func(ctx context.Context, addr string) error {
+		mu.Lock()
+		asked = append(asked, addr)
+		mu.Unlock()
+		if addr == "proxy.interne.example:3128" {
+			return nil
+		}
+		return errors.New("pas de sortie directe")
+	}
+	g.refresh(context.Background(), true)
+	if g.Down(context.Background()) {
+		t.Fatal("le proxy répond : le réseau n'est pas interrompu")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || asked[0] != "proxy.interne.example:3128" {
+		t.Fatalf("adresses testées : %v (seulement le proxy)", asked)
 	}
 }

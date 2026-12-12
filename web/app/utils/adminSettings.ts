@@ -10,6 +10,7 @@ export const settingsMenu: SettingsGroup[] = [
       { slug: 'identifiants', label: 'Identifiants', summary: 'Authentification des URL (Basic, Bearer, en-tête)' },
       { slug: 'valeurs-par-defaut', label: 'Valeurs par défaut', summary: 'Ce que propose l\'ajout d\'une URL' },
       { slug: 'dns', label: 'Résolution DNS', summary: 'Serveur DNS interrogé par les requêtes' },
+      { slug: 'proxy', label: 'Proxy', summary: 'Sortie par un proxy, affichage de ses temps' },
     ],
   },
   {
@@ -36,6 +37,7 @@ export const settingsMenu: SettingsGroup[] = [
     id: 'systeme', title: 'Système et sécurité', icon: 'shield', items: [
       { slug: 'acces', label: 'Accès à l\'administration', summary: 'Session, mot de passe, essais' },
       { slug: 'cles', label: 'Clés et chiffrement', summary: 'Clé d\'API, SECRETS_KEY' },
+      { slug: 'journaux', label: 'Journaux', summary: 'Niveau, fichiers, rotation, archive pour le support' },
       { slug: 'version', label: 'Version et état', summary: 'Version, état et battement du checker' },
     ],
   },
@@ -83,6 +85,25 @@ export const settingsHelp: Record<string, HelpEntry[]> = {
     { term: 'Adresse IP', text: 'Un serveur DNS précis (10.0.0.53, ou 10.0.0.53:5353). Une adresse IPv6 est acceptée.' },
     { term: 'Serveurs de secours', text: 'Jusqu\'à deux serveurs de secours. Ils ne servent que si le principal ne répond pas (erreur, ou rien au bout de 3 secondes) : jamais quand le principal dit qu\'un nom n\'existe pas. Le temps perdu avec le principal est compté dans la phase DNS, et chaque requête note le serveur qui a répondu.' },
     { term: 'Revenir au .env', text: 'Retire le choix fait ici : la variable DNS_SERVER du fichier .env s\'applique de nouveau.' },
+  ],
+  journaux: [
+    { term: 'Niveaux', text: 'Aucun : rien n\'est écrit. Erreurs : ce qui ne marche pas. Avertissements : ce qui mérite attention (DNS de secours utilisé, réseau du checker interrompu, échec de connexion à l\'administration, espace disque bas). Info (par défaut) : le démarrage et l\'arrêt, les réglages modifiés, les incidents, les alertes envoyées, les cumuls et les purges. Debug : en plus, chaque mesure et chaque appel de l\'API et du serveur web (beaucoup de lignes : à réserver à la recherche d\'un problème).' },
+    { term: 'Services', text: 'api (l\'API), worker (le checker, qui fait les mesures), web (le serveur web de l\'interface) et bdd (les événements de la base de données vus par nos services : cumuls, purges, partitions). Les journaux internes de PostgreSQL ne se règlent pas d\'ici : ils sont dans « docker compose logs db ».' },
+    { term: 'Fichiers et rotation', text: 'Un seul fichier (ntwrkperf.log) ou un fichier par service. Quand un fichier atteint la taille réglée, il devient .log.1, le précédent .log.2, etc. ; le plus ancien disparaît. Le nombre de fichiers compte le fichier courant. Chaque ligne reste aussi sur la sortie des conteneurs (docker compose logs).' },
+    { term: 'Espace libre', text: 'Sous le minimum, les plus vieux fichiers tournés sont supprimés. S\'il en manque encore, les fichiers ne reçoivent plus rien (les conteneurs continuent d\'écrire sur leur sortie) jusqu\'au retour de l\'espace.' },
+    { term: 'Jamais dans les journaux', text: 'Les mots de passe, jetons, clés et cookies ne sont jamais écrits, quel que soit le niveau : les champs qui portent ce genre de nom sont masqués.' },
+    { term: 'Archive pour le support', text: 'Un zip de tous les fichiers, à joindre à une demande d\'aide. L\'anonymisation (activée par défaut) remplace les domaines, les URL, les adresses IP, les serveurs DNS et les adresses mail par des repères stables (domaine-001, ip-002…) : la même valeur a le même repère dans tous les fichiers, donc on peut suivre ce qui se passe sans rien révéler. Elle est faite au mieux : relisez l\'aperçu avant d\'envoyer.' },
+    { term: 'Dossier', text: 'Les fichiers sont écrits dans le dossier donné par la variable LOG_DIR (docker-compose.yml : volume « logs »). Sans LOG_DIR, il n\'y a que la sortie des conteneurs.' },
+  ],
+  proxy: [
+    { term: 'Qui est concerné', text: 'Les mesures, le bouton « Tester », la recherche d\'icônes, l\'annuaire des noms de domaine et les connecteurs sortent par le proxy. Le changement s\'applique en moins de dix secondes, sans redémarrage. Les envois de mail (SMTP) ne passent pas par un proxy HTTP.' },
+    { term: 'Adresse', text: 'http://hôte:port ou https://hôte:port. Les identifiants ne se mettent pas dans l\'adresse : ils ont leurs propres champs. Le mot de passe est chiffré dans la base (SECRETS_KEY) et n\'est jamais réaffiché ; un champ laissé vide le conserve.' },
+    { term: 'Exclusions', text: 'Les hôtes qui ne passent pas par le proxy : un hôte (wiki.entreprise.fr), un domaine et ses sous-domaines (entreprise.fr), une adresse, un réseau (10.0.0.0/8) ou * pour tout. Les adresses locales (localhost, 127.0.0.1) n\'y passent jamais.' },
+    { term: 'Sans réglage ici', text: 'Les variables HTTP_PROXY, HTTPS_PROXY et NO_PROXY du .env s\'appliquent comme avant. « Revenir à l\'environnement » retire les réglages d\'ici.' },
+    { term: 'Ce qui est mesuré', text: 'Derrière un proxy, le DNS mesuré est celui du nom du proxy (c\'est lui qui résout le site), l\'adresse notée est celle du proxy et la connexion est la connexion TCP au proxy. En HTTPS, le proxy répond ensuite à la demande CONNECT : ce temps-là est la réponse du proxy. En HTTP simple, il n\'y a pas de CONNECT.' },
+    { term: 'Affichage', text: 'Les deux temps sont toujours enregistrés : changer d\'affichage ne perd rien et s\'applique aussi aux mesures passées. « Détaillé » montre la connexion au proxy et sa réponse comme deux phases, « Proxy » les réunit en une seule phase Proxy, « Aucun » les compte dans la phase Connexion, comme avant.' },
+    { term: 'Réseau du checker', text: 'Derrière un proxy, le garde-fou « panne de mon réseau » teste le proxy lui-même et non plus des adresses publiques : un proxy injoignable est annoncé comme une interruption du réseau du checker, et les mesures en échec sont alors ignorées.' },
+    { term: 'Tester', text: 'Se connecte au proxy, lui demande un tunnel et lit sa réponse : 200 (il accepte), 407 (identifiants refusés), 403 (destination interdite par ses règles). Rien d\'autre n\'est envoyé.' },
   ],
   alertes: [
     { term: 'Panne et lenteur', text: 'Chaque URL a deux cases dans la liste des URL : Panne (l\'URL ne répond plus) et Lenteur (elle répond, mais trop lentement). Les cases du haut de la liste les règlent pour toutes les URL affichées. Les alertes partent par mail et vers les connecteurs.' },

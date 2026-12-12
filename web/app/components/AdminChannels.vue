@@ -1,18 +1,21 @@
 <script setup lang="ts">
 // Connecteurs d'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne sont jamais renvoyés par
 // le serveur : à la modification, un champ laissé vide conserve la valeur enregistrée. « Tester » envoie un vrai message.
-import type { Channel, ChannelKind, DomainSummary } from '~/utils/types'
+import type { Channel, ChannelKind, DomainSummary, Group } from '~/utils/types'
 
 const L = adminLabels.channels
 const { api } = useAdmin()
 const { data: list, error, refresh } = useAdminData<Channel[]>('channels')
 const { data: domains } = useAdminData<DomainSummary[]>('domains')
+const { data: groups } = useAdminData<Group[]>('groups')
 
 type Draft = {
-  id: string | null; name: string; kind: ChannelKind; enabled: boolean; all_domains: boolean; domain_ids: string[]
+  id: string | null; name: string; kind: ChannelKind; enabled: boolean; all_domains: boolean; domain_ids: string[]; group_ids: string[]
   url: string; token: string; secret: string; chat_id: string
+  user: string; project: string; issue_type: string; priority: string; transition: string; table: string; impact: string; assign_group: string; resolve_state: string
 }
-const blank = (): Draft => ({ id: null, name: '', kind: 'slack', enabled: true, all_domains: true, domain_ids: [], url: '', token: '', secret: '', chat_id: '' })
+const blank = (): Draft => ({ id: null, name: '', kind: 'slack', enabled: true, all_domains: true, domain_ids: [], group_ids: [], url: '', token: '', secret: '', chat_id: '',
+  user: '', project: '', issue_type: '', priority: '', transition: '', table: '', impact: '', assign_group: '', resolve_state: '' })
 const draft = ref<Draft | null>(null)
 const asking = ref<string | null>(null) // connecteur dont on demande la confirmation de suppression
 const { message, failed } = useFeedback(m => /SECRETS_KEY/.test(m)) // notification ; le cas SECRETS_KEY a son encadré
@@ -21,21 +24,27 @@ const testing = ref<string | null>(null) // 'form' ou l'identifiant d'un connect
 
 const hasUrl = computed(() => draft.value?.kind !== 'telegram')
 const isTelegram = computed(() => draft.value?.kind === 'telegram')
-const tokenLabel = computed(() => (isTelegram.value ? L.tokenTelegram : L.tokenNtfy))
-const tokenHelp = computed(() => (isTelegram.value ? L.tokenTelegramHelp : L.tokenNtfyHelp))
-const hasToken = computed(() => draft.value?.kind === 'telegram' || draft.value?.kind === 'ntfy')
+const tokenLabel = computed(() => (isTelegram.value ? L.tokenTelegram : isJira.value ? L.tokenJira : L.tokenNtfy))
+const tokenHelp = computed(() => (isTelegram.value ? L.tokenTelegramHelp : isJira.value ? L.tokenJiraHelp : L.tokenNtfyHelp))
+const isJira = computed(() => draft.value?.kind === 'jira')
+const isSnow = computed(() => draft.value?.kind === 'servicenow')
+const isTicket = computed(() => isJira.value || isSnow.value)
+const hasToken = computed(() => draft.value?.kind === 'telegram' || draft.value?.kind === 'ntfy' || isJira.value)
 
 function open(c?: Channel) {
   message.value = ''
   asking.value = null
   draft.value = c
-    ? { ...blank(), id: c.id, name: c.name, kind: c.kind, enabled: c.enabled, all_domains: c.all_domains, domain_ids: c.domains.map(d => d.id) }
+    ? { ...blank(), id: c.id, name: c.name, kind: c.kind, enabled: c.enabled, all_domains: c.all_domains, domain_ids: c.domains.map(d => d.id), group_ids: (c.groups ?? []).map(g => g.id) }
     : blank()
 }
 
 // Seuls les champs remplis partent : à la modification, un champ vide garde la valeur enregistrée.
 function configOf(d: Draft) {
-  const all = { url: d.url, token: d.token, secret: d.secret, chat_id: d.chat_id }
+  const all = {
+    url: d.url, token: d.token, secret: d.secret, chat_id: d.chat_id, user: d.user, project: d.project, issue_type: d.issue_type,
+    priority: d.priority, transition: d.transition, table: d.table, impact: d.impact, assign_group: d.assign_group, resolve_state: d.resolve_state,
+  }
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v.trim() !== ''))
 }
 
@@ -59,12 +68,12 @@ async function run(job: () => Promise<unknown>, done: string) {
 
 async function save() {
   const d = draft.value!
-  if (!d.all_domains && !d.domain_ids.length) {
+  if (!d.all_domains && !d.domain_ids.length && !d.group_ids.length) {
     failed.value = true
     message.value = L.pickDomains
     return
   }
-  const body = { name: d.name, kind: d.kind, enabled: d.enabled, all_domains: d.all_domains, domain_ids: d.all_domains ? [] : d.domain_ids, config: configOf(d) }
+  const body = { name: d.name, kind: d.kind, enabled: d.enabled, all_domains: d.all_domains, domain_ids: d.all_domains ? [] : d.domain_ids, group_ids: d.all_domains ? [] : d.group_ids, config: configOf(d) }
   const ok = await run(() => (d.id ? api(`channels/${d.id}`, { method: 'PATCH', body }) : api('channels', { method: 'POST', body })), L.saved)
   if (ok) draft.value = null
 }
@@ -95,7 +104,13 @@ async function test(c?: Channel) {
 }
 
 const hasKeyProblem = computed(() => failed.value && /SECRETS_KEY/.test(message.value))
-const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.domains.length))
+const scope = (c: Channel) => {
+  if (c.all_domains) return L.allShort
+  const parts = []
+  if (c.domains.length) parts.push(L.domainsShort(c.domains.length))
+  if (c.groups?.length) parts.push(L.groupsShort(c.groups.length))
+  return parts.join(', ')
+}
 </script>
 
 <template>
@@ -147,7 +162,7 @@ const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.dom
         </label>
         <label v-if="hasToken" class="field">
           <span>{{ tokenLabel }}</span>
-          <input v-model="draft.token" type="password" class="input mono" :required="isTelegram && !draft.id" autocomplete="new-password" spellcheck="false"
+          <input v-model="draft.token" type="password" class="input mono" :required="(isTelegram || isJira) && !draft.id" autocomplete="new-password" spellcheck="false"
                  :placeholder="draft.id ? L.keep : ''">
           <span class="help">{{ tokenHelp }}</span>
         </label>
@@ -157,6 +172,66 @@ const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.dom
                  :placeholder="draft.id ? L.keep : '-1001234567890'">
           <span class="help">{{ L.chatIdHelp }}</span>
         </label>
+        <template v-if="isTicket">
+          <label class="field">
+            <span>{{ isJira ? L.userJira : L.user }}</span>
+            <input v-model="draft.user" type="text" class="input" :required="isSnow && !draft.id" autocomplete="off" spellcheck="false" :placeholder="draft.id ? L.keep : ''">
+            <span class="help">{{ isJira ? L.userHelpJira : L.userHelpServicenow }}</span>
+          </label>
+          <label v-if="isSnow" class="field">
+            <span>{{ L.password }}</span>
+            <input v-model="draft.secret" type="password" class="input mono" :required="!draft.id" autocomplete="new-password" spellcheck="false" :placeholder="draft.id ? L.keep : ''">
+          </label>
+          <template v-if="isJira">
+            <label class="field">
+              <span>{{ L.project }}</span>
+              <input v-model="draft.project" type="text" class="input mono" :required="!draft.id" autocomplete="off" spellcheck="false" placeholder="OPS" :aria-describedby="draft.id ? undefined : 'tk-project'">
+              <span id="tk-project" class="help">{{ L.projectHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.issueType }}</span>
+              <input v-model="draft.issue_type" type="text" class="input" autocomplete="off" placeholder="Bug">
+              <span class="help">{{ L.issueTypeHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.priorityJira }}</span>
+              <input v-model="draft.priority" type="text" class="input" autocomplete="off" placeholder="High">
+              <span class="help">{{ L.priorityJiraHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.transition }}</span>
+              <input v-model="draft.transition" type="text" inputmode="numeric" class="input mono" autocomplete="off" placeholder="31">
+              <span class="help">{{ L.transitionHelp }}</span>
+            </label>
+          </template>
+          <template v-else>
+            <label class="field">
+              <span>{{ L.table }}</span>
+              <input v-model="draft.table" type="text" class="input mono" autocomplete="off" spellcheck="false" placeholder="incident">
+              <span class="help">{{ L.tableHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.urgency }}</span>
+              <input v-model="draft.priority" type="text" inputmode="numeric" class="input" autocomplete="off" placeholder="2">
+              <span class="help">{{ L.levelHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.impact }}</span>
+              <input v-model="draft.impact" type="text" inputmode="numeric" class="input" autocomplete="off" placeholder="2">
+            </label>
+            <label class="field">
+              <span>{{ L.assignGroup }}</span>
+              <input v-model="draft.assign_group" type="text" class="input mono" autocomplete="off" spellcheck="false">
+              <span class="help">{{ L.assignGroupHelp }}</span>
+            </label>
+            <label class="field">
+              <span>{{ L.resolveState }}</span>
+              <input v-model="draft.resolve_state" type="text" inputmode="numeric" class="input" autocomplete="off" placeholder="6">
+              <span class="help">{{ L.resolveStateHelp }}</span>
+            </label>
+          </template>
+          <p class="help">{{ L.ticketsHelp }}</p>
+        </template>
         <label v-if="draft.kind === 'webhook'" class="field">
           <span>{{ L.secret }}</span>
           <input v-model="draft.secret" type="password" class="input mono" autocomplete="new-password" spellcheck="false" :placeholder="draft.id ? L.keep : ''">
@@ -167,11 +242,20 @@ const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.dom
           <legend>{{ L.domains }}</legend>
           <label class="check"><input v-model="draft.all_domains" type="radio" :value="true" name="scope"> {{ L.allDomains }}</label>
           <label class="check"><input v-model="draft.all_domains" type="radio" :value="false" name="scope"> {{ L.someDomains }}</label>
-          <ul v-if="!draft.all_domains" class="doms">
-            <li v-for="d in domains ?? []" :key="d.id">
-              <label class="check"><input v-model="draft.domain_ids" type="checkbox" :value="d.id"> {{ d.name }}</label>
-            </li>
-          </ul>
+          <template v-if="!draft.all_domains">
+            <p v-if="groups?.length" class="sub-legend">{{ L.groupsTitle }}</p>
+            <ul v-if="groups?.length" class="doms">
+              <li v-for="g in groups" :key="g.id">
+                <label class="check"><input v-model="draft.group_ids" type="checkbox" :value="g.id"> {{ g.name }}</label>
+              </li>
+            </ul>
+            <p v-if="groups?.length" class="sub-legend">{{ L.domainsTitle }}</p>
+            <ul class="doms">
+              <li v-for="d in domains ?? []" :key="d.id">
+                <label class="check"><input v-model="draft.domain_ids" type="checkbox" :value="d.id"> {{ d.name }}</label>
+              </li>
+            </ul>
+          </template>
         </fieldset>
         <label class="check"><input v-model="draft.enabled" type="checkbox"> {{ L.enabled }}</label>
 
@@ -205,6 +289,7 @@ const scope = (c: Channel) => (c.all_domains ? L.allShort : L.domainsShort(c.dom
 .scope legend { padding: 0; margin-bottom: 4px; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: var(--step-0); }
 .doms { list-style: none; margin: 6px 0 0; padding: 8px 12px; max-height: 14rem; overflow: auto; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius); }
+.sub-legend { margin: 10px 0 0; font-size: var(--step--1); color: var(--ink-2); }
 .mono { font-family: var(--font-mono); font-size: var(--step--1); }
 .up-t { color: var(--up); }
 .down-t { color: var(--down); }

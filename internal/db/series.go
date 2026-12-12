@@ -15,7 +15,7 @@ func (s *Store) RecentChecks(ctx context.Context, ids []model.ID, n int) (map[mo
 		return out, nil
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.monitor_id, c.checked_at, c.success, c.status_code,
-		c.error, c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.tls_expiry, c.ip, c.dns_server, c.maintenance
+		c.error, c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes, c.tls_expiry, c.ip, c.dns_server, c.maintenance, c.proxy_ms, c.via_proxy
 		FROM unnest($1::bigint[]) AS mid
 		CROSS JOIN LATERAL (SELECT * FROM checks WHERE monitor_id = mid ORDER BY checked_at DESC LIMIT $2) c
 		ORDER BY c.monitor_id, c.checked_at DESC`, ids, n)
@@ -104,7 +104,7 @@ func (s *Store) SeriesCounts(ctx context.Context, by GroupBy, ids []model.ID, fr
 
 // violationsSQL : la mesure d'une URL (c = checks, m = monitors) réussie mais au-delà d'un de ses seuils.
 const violationsSQL = `c.success AND (
-			c.dns_ms > m.max_dns_ms OR c.connect_ms > m.max_connect_ms OR c.tls_ms > m.max_tls_ms OR
+			c.dns_ms > m.max_dns_ms OR c.connect_ms + c.proxy_ms > m.max_connect_ms OR c.tls_ms > m.max_tls_ms OR
 			c.ttfb_ms > m.max_ttfb_ms OR c.download_ms > m.max_download_ms OR c.total_ms > m.max_total_ms)`
 
 func (s *Store) series(ctx context.Context, by GroupBy, ids []model.ID, from, to time.Time, step time.Duration, f StatusFilter, light bool) ([]model.Series, error) {
@@ -190,7 +190,7 @@ func (s *Store) series(ctx context.Context, by GroupBy, ids []model.ID, from, to
 	rows, err := s.DB.QueryContext(ctx, `WITH x AS (
 			SELECT `+key+` AS gid, date_bin($2::interval, c.checked_at, $3::timestamptz) AS t, c.success,
 				(c.success OR c.total_ms > 0) AS measured,
-				c.dns_ms, c.connect_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
+				c.dns_ms, c.connect_ms, c.proxy_ms, c.tls_ms, c.ttfb_ms, c.download_ms, c.total_ms, c.size_bytes,
 				m.max_dns_ms, m.max_connect_ms, m.max_tls_ms, m.max_ttfb_ms, m.max_download_ms, m.max_total_ms
 			FROM checks c JOIN monitors m ON m.id = c.monitor_id
 			WHERE `+key+` = ANY($1) AND c.checked_at >= $7 AND c.checked_at < $4
@@ -203,9 +203,9 @@ func (s *Store) series(ctx context.Context, by GroupBy, ids []model.ID, from, to
 		SELECT gid, t,
 		COUNT(*), COUNT(*) FILTER (WHERE success),
 		COUNT(*) FILTER (WHERE success AND (
-			dns_ms > max_dns_ms OR connect_ms > max_connect_ms OR tls_ms > max_tls_ms OR
+			dns_ms > max_dns_ms OR connect_ms + proxy_ms > max_connect_ms OR tls_ms > max_tls_ms OR
 			ttfb_ms > max_ttfb_ms OR download_ms > max_download_ms OR total_ms > max_total_ms)),
-		AVG(dns_ms) FILTER (WHERE measured), AVG(connect_ms) FILTER (WHERE measured),
+		AVG(dns_ms) FILTER (WHERE measured), AVG(connect_ms) FILTER (WHERE measured), AVG(proxy_ms) FILTER (WHERE measured),
 		AVG(tls_ms) FILTER (WHERE measured), AVG(ttfb_ms) FILTER (WHERE measured),
 		AVG(download_ms) FILTER (WHERE measured), AVG(total_ms) FILTER (WHERE measured),
 		percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE measured),
@@ -221,7 +221,7 @@ func (s *Store) series(ctx context.Context, by GroupBy, ids []model.ID, from, to
 			id model.ID
 			b  model.Bucket
 		)
-		if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect,
+		if err := rows.Scan(&id, &b.T, &b.Checks, &b.Successes, &b.Violations, &b.AvgDNSMs, &b.AvgConnect, &b.AvgProxyMs,
 			&b.AvgTLSMs, &b.AvgTTFBMs, &b.AvgDownload, &b.AvgTotalMs, &b.P95TotalMs, &b.TrimMeanMs, &b.MinTotalMs, &b.MaxTotalMs, &b.AvgSize); err != nil {
 			return nil, err
 		}

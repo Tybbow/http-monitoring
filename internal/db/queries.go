@@ -126,12 +126,12 @@ func (s *Store) DeleteMonitor(ctx context.Context, id model.ID) error {
 // ---------- checks ----------
 
 const checkCols = `id, monitor_id, checked_at, success, status_code, error, dns_ms, connect_ms,
-	tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server, maintenance`
+	tls_ms, ttfb_ms, download_ms, total_ms, size_bytes, tls_expiry, ip, dns_server, maintenance, proxy_ms, via_proxy`
 
 func scanCheck(sc interface{ Scan(...any) error }) (model.Check, error) {
 	var c model.Check
 	err := sc.Scan(&c.ID, &c.MonitorID, &c.CheckedAt, &c.Success, &c.StatusCode, &c.Error, &c.DNSMs,
-		&c.ConnectMs, &c.TLSMs, &c.TTFBMs, &c.DownloadMs, &c.TotalMs, &c.SizeBytes, &c.TLSExpiry, &c.IP, &c.DNSServer, &c.Maintenance)
+		&c.ConnectMs, &c.TLSMs, &c.TTFBMs, &c.DownloadMs, &c.TotalMs, &c.SizeBytes, &c.TLSExpiry, &c.IP, &c.DNSServer, &c.Maintenance, &c.ProxyMs, &c.ViaProxy)
 	return c, err
 }
 
@@ -180,7 +180,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 	rawFrom := plan.raw
 	err = s.DB.QueryRowContext(ctx, `SELECT
 		COUNT(*), COUNT(*) FILTER (WHERE success), COUNT(*) FILTER (WHERE maintenance),
-		AVG(dns_ms) FILTER (WHERE success), AVG(connect_ms) FILTER (WHERE success),
+		AVG(dns_ms) FILTER (WHERE success), AVG(connect_ms) FILTER (WHERE success), AVG(proxy_ms) FILTER (WHERE success),
 		AVG(tls_ms) FILTER (WHERE success), AVG(ttfb_ms) FILTER (WHERE success),
 		AVG(download_ms) FILTER (WHERE success), AVG(total_ms) FILTER (WHERE success),
 		MIN(total_ms) FILTER (WHERE success),
@@ -189,7 +189,7 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 		percentile_cont(0.99) WITHIN GROUP (ORDER BY total_ms) FILTER (WHERE success),
 		MAX(total_ms) FILTER (WHERE success), AVG(size_bytes) FILTER (WHERE success)
 		FROM checks WHERE monitor_id=$1 AND checked_at >= $2 AND checked_at < $3`, monitorID, rawFrom, to).Scan(
-		&st.Checks, &st.Successes, &st.Maintenance, &st.AvgDNSMs, &st.AvgConnectMs, &st.AvgTLSMs, &st.AvgTTFBMs,
+		&st.Checks, &st.Successes, &st.Maintenance, &st.AvgDNSMs, &st.AvgConnectMs, &st.AvgProxyMs, &st.AvgTLSMs, &st.AvgTTFBMs,
 		&st.AvgDownload, &st.AvgTotalMs, &st.MinTotalMs, &st.P50TotalMs, &st.P95TotalMs, &st.P99TotalMs,
 		&st.MaxTotalMs, &st.AvgSizeBytes)
 	if err != nil {
@@ -217,20 +217,21 @@ func (s *Store) MonitorStats(ctx context.Context, monitorID model.ID, from, to t
 // addRollupStats ajoute aux statistiques des mesures brutes celles des cumuls de [from, plan.raw[.
 func (s *Store) addRollupStats(ctx context.Context, st *model.Stats, monitorID model.ID, from time.Time, plan tierPlan) error {
 	var checks, successes, measured int
-	var dns, connect, tls, ttfb, download, total, p95, trim, minMs, maxMs, size *float64
+	var dns, connect, proxy, tls, ttfb, download, total, p95, trim, minMs, maxMs, size *float64
 	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(checks), 0), COALESCE(SUM(successes), 0), COALESCE(SUM(measured), 0),
-			`+strings.Join([]string{wavg("avg_dns_ms"), wavg("avg_connect_ms"), wavg("avg_tls_ms"), wavg("avg_ttfb_ms"),
+			`+strings.Join([]string{wavg("avg_dns_ms"), wavg("avg_connect_ms"), wavg("avg_proxy_ms"), wavg("avg_tls_ms"), wavg("avg_ttfb_ms"),
 		wavg("avg_download_ms"), wavg("avg_total_ms"), wavg("p95_total_ms"), wavg("trim_mean_ms")}, ", ")+`,
 			MIN(r.min_total_ms), MAX(r.max_total_ms), `+wavg("avg_size_bytes")+`
 		FROM (SELECT * FROM checks_daily WHERE monitor_id = $1 AND t >= $2 AND t < $3
 			UNION ALL SELECT * FROM checks_hourly WHERE monitor_id = $1 AND t >= $3 AND t < $4) r`,
-		monitorID, from, plan.hourly, plan.raw).Scan(&checks, &successes, &measured, &dns, &connect, &tls, &ttfb, &download,
+		monitorID, from, plan.hourly, plan.raw).Scan(&checks, &successes, &measured, &dns, &connect, &proxy, &tls, &ttfb, &download,
 		&total, &p95, &trim, &minMs, &maxMs, &size)
 	if err != nil || checks == 0 {
 		return err
 	}
 	w := st.Successes // les moyennes des mesures brutes ne portent que sur les requêtes réussies
 	st.AvgDNSMs, st.AvgConnectMs = weighted(st.AvgDNSMs, w, dns, measured), weighted(st.AvgConnectMs, w, connect, measured)
+	st.AvgProxyMs = weighted(st.AvgProxyMs, w, proxy, measured)
 	st.AvgTLSMs, st.AvgTTFBMs = weighted(st.AvgTLSMs, w, tls, measured), weighted(st.AvgTTFBMs, w, ttfb, measured)
 	st.AvgDownload, st.AvgTotalMs = weighted(st.AvgDownload, w, download, measured), weighted(st.AvgTotalMs, w, total, measured)
 	st.P95TotalMs, st.TrimMeanMs = weighted(st.P95TotalMs, w, p95, measured), weighted(st.TrimMeanMs, w, trim, measured)

@@ -469,6 +469,7 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 	for i := range checks {
 		checks[i].Trace = kept[checks[i].ID]
 	}
+	shapeChecks(checks, s.proxyDisplay(r.Context()))
 	writeJSON(w, http.StatusOK, checks)
 }
 
@@ -487,6 +488,7 @@ func (s *Server) monitorStats(w http.ResponseWriter, r *http.Request) {
 		dbErr(w, err)
 		return
 	}
+	shapeAvgs(&st.AvgConnectMs, &st.AvgProxyMs, s.proxyDisplay(r.Context()))
 	writeJSON(w, http.StatusOK, st)
 }
 

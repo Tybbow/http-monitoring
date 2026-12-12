@@ -193,3 +193,62 @@ func TestRetentionSettings(t *testing.T) {
 	}
 	s.ResetRetention(ctx)
 }
+
+// Le temps de réponse du proxy est cumulé comme les autres phases : une heure terminée se lit dans les cumuls avec sa moyenne.
+func TestRollupKeepsProxyTime(t *testing.T) {
+	s, ctx := openRetentionStore(t)
+	m := &model.Monitor{Name: "test-cumul-proxy", URL: "https://test-cumul-proxy.example/", Enabled: true}
+	if err := s.CreateMonitor(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.Exec(`DELETE FROM checks_hourly`)
+	s.DB.Exec(`DELETE FROM checks_daily`)
+	t.Cleanup(func() {
+		s.DB.Exec(`DELETE FROM domains WHERE name = 'test-cumul-proxy.example'`)
+		s.DB.Exec(`DELETE FROM checks_hourly`)
+		s.DB.Exec(`DELETE FROM checks_daily`)
+	})
+	at := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2).Add(10 * time.Hour)
+	for i, p := range []float64{30, 50} {
+		c := &model.Check{MonitorID: m.ID, CheckedAt: at.Add(time.Duration(i) * time.Minute), Success: true, StatusCode: 200,
+			ConnectMs: 4, ProxyMs: p, TotalMs: 100, ViaProxy: true}
+		if err := s.InsertCheck(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// La mesure relue garde ses deux temps et son indicateur.
+	got, err := s.ListChecks(ctx, m.ID, nil, nil, nil, 10)
+	if err != nil || len(got) != 2 || !got[0].ViaProxy || got[0].ProxyMs == 0 {
+		t.Fatalf("mesures relues : %+v %v", got, err)
+	}
+	if err := s.RollupChecks(ctx, model.DefaultRetention()); err != nil {
+		t.Fatal(err)
+	}
+	var avg float64
+	if err := s.DB.QueryRow(`SELECT avg_proxy_ms FROM checks_hourly WHERE monitor_id = $1`, m.ID).Scan(&avg); err != nil || math.Abs(avg-40) > 0.01 {
+		t.Fatalf("moyenne du proxy dans le cumul : %v %v", avg, err)
+	}
+	var seen *float64
+	err = s.EachRollup(ctx, m.ID, false, at.Add(-time.Hour), at.Add(2*time.Hour), func(b model.Bucket) error { seen = b.AvgProxyMs; return nil })
+	if err != nil || seen == nil || math.Abs(*seen-40) > 0.01 {
+		t.Fatalf("lecture du cumul : %v %v", seen, err)
+	}
+	// Les statistiques et les séries en tiennent compte.
+	st, err := s.MonitorStats(ctx, m.ID, at.Add(-time.Hour), time.Now())
+	if err != nil || st.AvgProxyMs == nil || math.Abs(*st.AvgProxyMs-40) > 0.01 {
+		t.Fatalf("statistiques : %+v %v", st.AvgProxyMs, err)
+	}
+	series, err := s.Series(ctx, ByMonitor, []model.ID{m.ID}, at.Add(-time.Hour), at.Add(2*time.Hour), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum float64
+	for _, b := range series[0].Buckets {
+		if b.AvgProxyMs != nil {
+			sum = *b.AvgProxyMs
+		}
+	}
+	if math.Abs(sum-40) > 0.01 {
+		t.Fatalf("série : %v", sum)
+	}
+}

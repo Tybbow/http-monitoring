@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Légende du graphique de latence. Survoler une entrée la met en surbrillance ;
 // cliquer dessus n'affiche plus que les entrées choisies (plusieurs possibles, re-cliquer pour retirer).
-const props = withDefaults(defineProps<{ avg?: boolean; min?: boolean; max?: boolean; p95?: boolean; trim?: boolean; selected?: string[] }>(), { avg: true, selected: () => [] })
+const props = withDefaults(defineProps<{ avg?: boolean; min?: boolean; max?: boolean; p95?: boolean; trim?: boolean; selected?: string[]; proxy?: boolean }>(), { avg: true, selected: () => [] })
+const phases = computed(() => phasesWith(!!props.proxy))
 const emit = defineEmits<{ hover: [name: string | null]; toggle: [name: string] }>()
 const on = (name: string) => ({
   onMouseenter: () => emit('hover', name), onMouseleave: () => emit('hover', null),
@@ -16,7 +17,7 @@ const on = (name: string) => ({
 <template>
   <ul class="legend" aria-label="Légende du graphique">
     <template v-if="avg">
-      <li v-for="p in PHASES" :key="p.key" :title="p.hint" tabindex="0" v-bind="on(p.label)">
+      <li v-for="p in phases" :key="p.key" :title="p.hint" tabindex="0" v-bind="on(p.label)">
         <span class="sw" :style="{ background: p.color }" aria-hidden="true" />{{ p.label }}
       </li>
     </template>

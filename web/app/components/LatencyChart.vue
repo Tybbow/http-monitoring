@@ -16,6 +16,8 @@ const props = defineProps<{
   zeroEmpty?: boolean // filtre par code HTTP : un intervalle sans requête retenue tombe à 0 au lieu de relier ses voisins
 }>()
 const c = useChartColors()
+// Le proxy est une couche de plus, seulement quand les données ont un temps de proxy.
+const phases = computed(() => phasesWith(bucketsUseProxy(props.buckets)))
 
 // Zoom vertical, depuis la base : la glissière à droite abaisse le haut de l'axe. Un pic isolé (timeout de 10 s)
 // n'écrase plus les valeurs normales ; en remontant la glissière, tout redevient visible. Échelle logarithmique :
@@ -29,7 +31,7 @@ const values = computed(() => {
   for (const b of props.buckets) {
     if (!b.checks) continue
     // Seules les séries affichées comptent : si la légende isole « Connexion », l'axe suit la connexion.
-    if (props.avg) vals.push(PHASES.filter(p => shows(p.label)).reduce((n, p) => n + (p.bucket(b) ?? 0), 0))
+    if (props.avg) vals.push(phases.value.filter(p => shows(p.label)).reduce((n, p) => n + (p.bucket(b) ?? 0), 0))
     const lines: Array<[string, number | null | false | undefined]> = [
       ['Minimum', props.min && b.min_total_ms], ['Maximum', props.max && b.max_total_ms],
       ['p95', props.p95 && b.p95_total_ms], ['Moyenne tronquée', props.trim && b.trim_mean_total_ms],
@@ -77,7 +79,7 @@ const option = computed(() => {
 
   const series: any[] = []
   if (props.avg) {
-    PHASES.forEach((p, i) => series.push({
+    phases.value.forEach((p, i) => series.push({
       name: p.label, type: 'line', stack: 'phases', connectNulls: false, symbol: 'none',
       lineStyle: { width: 0 }, itemStyle: { color: col[`--phase-${p.key}`] },
       areaStyle: { color: col[`--phase-${p.key}`], opacity: dim(p.label) ? 0.15 : 1 },

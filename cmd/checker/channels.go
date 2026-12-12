@@ -59,7 +59,16 @@ func channelsOnce(ctx context.Context, store *db.Store, cfg mail.Config, send se
 		if w := wait[job.ID]; w != nil && now.Before(w.next) {
 			continue
 		}
-		if err := deliver(ctx, store, cfg, job, send); err != nil {
+		var err error
+		if channel.IsTicket(job.Kind) { // un ticket par incident, au lieu d'un message regroupé
+			err = deliverTickets(ctx, store, cfg, job, realTickets)
+		} else {
+			err = deliver(ctx, store, cfg, job, send)
+			if gerr := deliverGroups(ctx, store, cfg, job, send); err == nil {
+				err = gerr
+			}
+		}
+		if err != nil {
 			w := wait[job.ID]
 			if w == nil {
 				w = &retry{}

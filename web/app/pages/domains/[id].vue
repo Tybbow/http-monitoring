@@ -97,6 +97,8 @@ const sublines = computed(() => {
   return lines
 })
 
+// Le proxy est une colonne de plus, seulement quand une URL du domaine en a un.
+const tablePhases = computed(() => phasesWith((domain.value?.urls ?? []).some(u => (u.last_check?.proxy_ms ?? 0) > 0)))
 const lines = computed(() => (domain.value?.urls ?? []).map(u => ({
   name: u.name,
   points: (seriesById.value.get(u.id)?.buckets ?? []).map(b => [b.t, b.p95_total_ms] as [string, number | null]),
@@ -149,7 +151,7 @@ const bars = computed<Bars>(() => {
               <tr>
                 <th>URL</th>
                 <th class="r">Code</th>
-                <th v-for="p in PHASES" :key="p.key" class="r hide-sm" :class="`c-${p.key}`" :title="p.hint">{{ p.label }}</th>
+                <th v-for="p in tablePhases" :key="p.key" class="r hide-sm" :class="`c-${p.key}`" :title="p.hint">{{ p.label }}</th>
                 <th class="r hide-sm c-total">Total</th>
                 <th class="r">p95 (24 h)</th>
                 <th class="r hide-md">Taille</th>
@@ -170,7 +172,7 @@ const bars = computed<Bars>(() => {
                   <div v-if="u.status === 'down'" class="cause">{{ failureCause(u.last_check) }}</div>
                 </td>
                 <td class="r num" :class="{ 'down-t': u.last_check && !u.last_check.success }">{{ u.last_check?.status_code || '—' }}</td>
-                <td v-for="p in PHASES" :key="p.key" class="r num hide-sm" :class="{ 'deg-t': slow(u, p), 'down-t': stalled(u, p) }"
+                <td v-for="p in tablePhases" :key="p.key" class="r num hide-sm" :class="{ 'deg-t': slow(u, p), 'down-t': stalled(u, p) }"
                     :title="stalled(u, p) ? `Bloqué ici : ${u.last_check?.error}` : undefined">{{ phaseMs(u, p) }}</td>
                 <td class="r num hide-sm" :class="{ 'down-t': u.last_check && !u.last_check.status_code }">{{ u.last_check?.total_ms ? fmtMs(u.last_check.total_ms) : '—' }}</td>
                 <td class="r num">{{ fmtMs(u.p95_total_24h) }}</td>

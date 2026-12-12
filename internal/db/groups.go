@@ -18,7 +18,8 @@ const (
 
 // ListGroups : tous les groupes par nom, chacun avec les domaines qu'il réunit.
 func (s *Store) ListGroups(ctx context.Context) ([]model.Group, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT g.id, g.name, g.created_at, m.domain_id
+	rows, err := s.DB.QueryContext(ctx, `SELECT g.id, g.name, g.created_at, m.domain_id,
+			g.alert_down, g.alert_slow, g.down_domain_rule, g.down_group_rule, g.slow_domain_rule, g.slow_group_rule
 		FROM domain_groups g LEFT JOIN domain_group_members m ON m.group_id = g.id
 		ORDER BY lower(g.name), g.id, m.domain_id`)
 	if err != nil {
@@ -31,7 +32,8 @@ func (s *Store) ListGroups(ctx context.Context) ([]model.Group, error) {
 			g model.Group
 			d sql.NullInt64
 		)
-		if err := rows.Scan(&g.ID, &g.Name, &g.CreatedAt, &d); err != nil {
+		a := &g.Alerts
+		if err := rows.Scan(&g.ID, &g.Name, &g.CreatedAt, &d, &a.Down, &a.Slow, &a.DownDomain, &a.DownGroup, &a.SlowDomain, &a.SlowGroup); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].ID != g.ID {
@@ -71,7 +73,8 @@ func (s *Store) CreateGroup(ctx context.Context, name string) (model.Group, erro
 	if count >= maxGroups {
 		return model.Group{}, invalid("200 groupes au plus : supprimez-en un avant d'en créer")
 	}
-	g := model.Group{Name: name, DomainIDs: []model.ID{}}
+	g := model.Group{Name: name, DomainIDs: []model.ID{}, Alerts: model.GroupAlerts{
+		DownDomain: model.RuleAny, DownGroup: model.RuleAny, SlowDomain: model.RuleAny, SlowGroup: model.RuleAny}}
 	err = s.DB.QueryRowContext(ctx, `INSERT INTO domain_groups (name) VALUES ($1) RETURNING id, created_at`, name).Scan(&g.ID, &g.CreatedAt)
 	if err != nil && strings.Contains(err.Error(), "domain_groups_name_key") {
 		return model.Group{}, invalid("un groupe porte déjà ce nom")
@@ -160,4 +163,28 @@ func (s *Store) group(ctx context.Context, id model.ID) (model.Group, error) {
 		}
 	}
 	return model.Group{}, sql.ErrNoRows
+}
+
+// SetGroupAlerts enregistre les règles d'alerte du groupe. Les règles doivent valoir « any » ou « all ».
+func (s *Store) SetGroupAlerts(ctx context.Context, id model.ID, a model.GroupAlerts) (model.Group, error) {
+	for _, r := range []string{a.DownDomain, a.DownGroup, a.SlowDomain, a.SlowGroup} {
+		if !model.ValidRule(r) {
+			return model.Group{}, invalid("règle inconnue : any (un seul suffit) ou all (tous ensemble)")
+		}
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE domain_groups SET alert_down = $2, alert_slow = $3, down_domain_rule = $4,
+		down_group_rule = $5, slow_domain_rule = $6, slow_group_rule = $7 WHERE id = $1`,
+		id, a.Down, a.Slow, a.DownDomain, a.DownGroup, a.SlowDomain, a.SlowGroup)
+	if err != nil {
+		return model.Group{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.Group{}, sql.ErrNoRows
+	}
+	return s.group(ctx, id)
+}
+
+// GetGroup : un groupe avec ses domaines et ses règles d'alerte (sql.ErrNoRows s'il n'existe pas).
+func (s *Store) GetGroup(ctx context.Context, id model.ID) (model.Group, error) {
+	return s.group(ctx, id)
 }

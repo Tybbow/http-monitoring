@@ -36,7 +36,7 @@ func (m Monitor) Violations(c Check) []string {
 		}
 	}
 	add("dns", m.MaxDNSMs, c.DNSMs)
-	add("connect", m.MaxConnectMs, c.ConnectMs)
+	add("connect", m.MaxConnectMs, c.ConnectMs+c.ProxyMs) // via un proxy : la connexion et la réponse du proxy au CONNECT
 	add("tls", m.MaxTLSMs, c.TLSMs)
 	add("ttfb", m.MaxTTFBMs, c.TTFBMs)
 	add("download", m.MaxDownloadMs, c.DownloadMs)

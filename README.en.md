@@ -42,7 +42,9 @@ Every request is broken down phase by phase (**DNS, TCP connection, TLS, server 
 - Availability per site (home page) and per URL, median, trimmed mean, p95 and p99.
 - Per-phase latency charts over 1 h, 6 h, 24 h, 7 days or 30 days, averaged or as raw data (one request, one point). On hover, a dot marks the measurement and the tooltip gives the date and every value. A "?" button explains the chart.
 - "Favicons" view: the icon of every site, looked up automatically when a URL is added (the sharpest one is kept) or entered by hand.
-- Domain groups ("Production", "Clients"…): move a group's domains with two rectangles and arrows, in the administration area. The domain list can then be filtered by group.
+- Configurable logs (level, one file or one per service, rotation, minimum free space) and an anonymized archive to attach to a support request.
+- Outbound proxy (address, encrypted credentials, excluded hosts) with three displays of its timings, and a Jira or ServiceNow ticket per incident, in the administration area.
+- Domain groups ("Production", "Clients"…): move a group's domains with two rectangles and arrows, in the administration area. The domain list can then be filtered by group, or shown by group, and a group can alert when it is entirely down or slow (AND / OR rules).
 - Duplicate detection (`www.` included).
 
 **Alerts**

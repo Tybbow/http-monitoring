@@ -1,0 +1,141 @@
+<script setup lang="ts">
+// Proxy de sortie : par où passent les mesures, le test d'une URL, la recherche d'icônes, l'annuaire des noms de domaine et les
+// connecteurs. Le mot de passe est chiffré en base et jamais réaffiché. « Revenir à l'environnement » retire ces réglages :
+// HTTP_PROXY, HTTPS_PROXY et NO_PROXY s'appliquent de nouveau.
+import type { ProxySettings } from '~/utils/types'
+
+const S = settingsLabels
+const L = adminLabels.proxy
+useHead({ title: `Proxy · ${S.title} · Administration · ntwrkperf` })
+
+const { api } = useAdmin()
+const { data, error, refresh } = useAdminData<ProxySettings>('settings/proxy')
+
+const form = reactive({ enabled: false, url: '', user: '', password: '', no_proxy: '', display: 'proxy' as ProxySettings['display'] })
+const stored = ref('') // le formulaire tel qu'il a été chargé : sert à savoir s'il a changé
+function load(d: ProxySettings) {
+  Object.assign(form, { enabled: d.enabled, url: d.url ?? '', user: d.user ?? '', password: '', no_proxy: d.no_proxy ?? '', display: d.display })
+  stored.value = JSON.stringify(form)
+}
+watch(data, (d) => { if (d) load(d) }, { immediate: true })
+const dirty = computed(() => JSON.stringify(form) !== stored.value)
+
+const DISPLAYS = [
+  { value: 'detailed', label: L.detailed, note: L.detailedNote },
+  { value: 'proxy', label: L.one, note: L.oneNote },
+  { value: 'none', label: L.none, note: L.noneNote },
+] as const
+
+const saving = ref(false)
+const testing = ref(false)
+const { message, failed } = useFeedback() // les résultats s'affichent en notification
+const { toast } = useToasts()
+async function save() {
+  saving.value = true
+  message.value = ''
+  failed.value = false
+  try {
+    data.value = await api<ProxySettings>('settings/proxy', { method: 'PUT', body: { ...form } })
+    load(data.value)
+    message.value = S.saved
+  } catch (e) {
+    failed.value = true
+    message.value = apiError(e)
+  } finally {
+    saving.value = false
+  }
+}
+async function reset() {
+  saving.value = true
+  try {
+    data.value = await api<ProxySettings>('settings/proxy', { method: 'DELETE' })
+    load(data.value)
+    message.value = L.reset
+  } catch (e) {
+    failed.value = true
+    message.value = apiError(e)
+  } finally {
+    saving.value = false
+  }
+}
+async function test() {
+  testing.value = true
+  try {
+    const r = await api<{ ok: boolean; message: string; connect_ms?: number; proxy_ms?: number }>('settings/proxy/test', { method: 'POST', body: { config: { ...form } } })
+    const times = r.ok ? ` (connexion ${fmtMs(r.connect_ms ?? 0)}, réponse ${fmtMs(r.proxy_ms ?? 0)})` : ''
+    toast({ kind: r.ok ? 'ok' : 'error', title: r.ok ? L.testOk : L.testFailed, text: `${r.message}${times}`, ms: r.ok ? 5000 : 9000 })
+  } catch (e) {
+    toast({ kind: 'error', title: apiError(e) })
+  } finally {
+    testing.value = false
+  }
+}
+</script>
+
+<template>
+  <SettingsPanel title="Proxy" :intro="L.intro" :help="settingsHelp.proxy">
+    <p v-if="error" class="sp-msg sp-bad" role="alert">{{ adminLabels.common.error }}</p>
+    <LoadingSpinner v-else-if="!data" />
+    <template v-else>
+      <p v-if="data.error" class="sp-msg sp-bad" role="alert">{{ data.error }}</p>
+      <p v-else-if="!data.secrets_key" class="sp-msg sp-warn" role="alert">{{ L.noKey }}</p>
+
+      <div class="sp-card">
+        <div class="sp-card-head">{{ L.current }}</div>
+        <div class="sp-card-body">
+          <div class="sp-row"><span class="sp-label">{{ L.state }}</span><span class="sp-value"><span class="sp-tag">{{ data.active ? L.active : L.envOnly }}</span></span></div>
+        </div>
+      </div>
+
+      <form class="sp-card" @submit.prevent="save">
+        <div class="sp-card-head">{{ L.settings }}</div>
+        <div class="sp-card-body">
+          <label class="sp-row pick">
+            <input v-model="form.enabled" type="checkbox">
+            <span class="sp-value">{{ L.enable }}</span>
+          </label>
+          <div class="sp-row">
+            <label class="sp-label" for="px-url">{{ L.url }}</label>
+            <div class="sp-value"><input id="px-url" v-model="form.url" class="input mono" placeholder="http://proxy.entreprise.fr:3128" autocomplete="off" spellcheck="false" :required="form.enabled"></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="px-user">{{ L.user }}</label>
+            <div class="sp-value"><input id="px-user" v-model="form.user" class="input" autocomplete="off" spellcheck="false"></div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="px-pass">{{ L.password }}</label>
+            <div class="sp-value">
+              <input id="px-pass" v-model="form.password" type="password" class="input" autocomplete="new-password" :placeholder="data.password_set ? L.keep : ''" :disabled="!form.user">
+            </div>
+          </div>
+          <div class="sp-row">
+            <label class="sp-label" for="px-no">{{ L.noProxy }}</label>
+            <div class="sp-value"><textarea id="px-no" v-model="form.no_proxy" class="input mono" rows="3" placeholder="intranet.entreprise.fr, 10.0.0.0/8" spellcheck="false" /></div>
+          </div>
+        </div>
+
+        <div class="sp-card-head sub">{{ L.displayTitle }}</div>
+        <div class="sp-card-body">
+          <label v-for="d in DISPLAYS" :key="d.value" class="sp-row pick">
+            <input v-model="form.display" type="radio" name="px-display" :value="d.value">
+            <span class="sp-value">{{ d.label }} <span class="muted">· {{ d.note }}</span></span>
+          </label>
+        </div>
+
+        <div class="sp-actions">
+          <button type="submit" class="btn primary" :disabled="saving || !dirty">{{ saving ? S.saving : S.save }}</button>
+          <button type="button" class="btn" :disabled="testing || !form.url.trim()" @click="test">{{ testing ? L.testing : L.test }}</button>
+          <button v-if="data.enabled || data.url" type="button" class="btn" :disabled="saving" @click="reset">{{ L.resetButton }}</button>
+        </div>
+      </form>
+    </template>
+  </SettingsPanel>
+</template>
+
+<style scoped>
+.pick { grid-template-columns: auto minmax(0, 1fr); cursor: pointer; }
+.pick input { margin: 0; }
+.sub { border-top: 1px solid var(--line); border-radius: 0; font-weight: 600; }
+.mono { font-family: var(--font-mono); font-size: var(--step--1); }
+textarea.input { resize: vertical; min-height: 4.5rem; }
+</style>

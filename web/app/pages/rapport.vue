@@ -71,9 +71,9 @@ const RESUME_JSON = `{
   },
   "dossier": "/srv/rapports/donnees"
 }`
-const MESURES_CSV = `domaine_id,url_id,heure_utc,succes,code,erreur,dns_ms,connexion_ms,tls_ms,ttfb_ms,download_ms,total_ms,taille_octets,ip,serveur_dns
-FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:03:29Z,false,503,"statut 503, erreur ""serveur""",8,15,25,143.3,10,153.4,40000,203.0.113.7,1.1.1.1
-FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:38:29Z,true,200,,8,15,25,121.6,10,179.6,40000,203.0.113.7,1.1.1.1`
+const MESURES_CSV = `domaine_id,url_id,heure_utc,succes,code,erreur,dns_ms,connexion_ms,tls_ms,ttfb_ms,download_ms,total_ms,taille_octets,ip,serveur_dns,proxy_ms,via_proxy
+FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:03:29Z,false,503,"statut 503, erreur ""serveur""",8,15,25,143.3,10,153.4,40000,203.0.113.7,1.1.1.1,0,false
+FAz5q3b9Sx,1a9lrXRwQs,2026-12-08T10:38:29Z,true,200,,8,15,25,121.6,10,179.6,40000,203.0.113.7,1.1.1.1,0,false`
 
 const CRON = `# Chaque nuit à 0 h 15 : hier, et le mois précédent la première fois
 15 0 * * *  python3 /srv/rapports/rapport_ntwrkperf.py`
@@ -299,7 +299,8 @@ p95 total (ms) = CALCULATE(PERCENTILE.INC(mesures[total_ms], 0.95), mesures[succ
                   <th scope="row"><code>mesures_2026-12-08.csv</code></th>
                   <td>
                     Une ligne par requête : domaine_id, url_id, heure_utc, succes, code, erreur, dns_ms, connexion_ms,
-                    tls_ms, ttfb_ms, download_ms, total_ms, taille_octets, ip, serveur_dns.
+                    tls_ms, ttfb_ms, download_ms, total_ms, taille_octets, ip, serveur_dns, proxy_ms, via_proxy (les deux derniers
+                    servent aux mesures faites par un proxy).
                   </td>
                 </tr>
                 <tr>

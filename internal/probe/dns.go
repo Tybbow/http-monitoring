@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -105,6 +107,18 @@ func resolverFor(server string, onServer func(host string)) *net.Resolver {
 	}
 }
 
+// warnFallback écrit un avertissement quand un serveur de secours a répondu à la place du principal, au plus une fois par minute :
+// une panne du principal toucherait chaque mesure et noierait les journaux.
+var lastFallbackWarn atomic.Int64
+
+func warnFallback(primary, used string) {
+	now := time.Now().Unix()
+	if last := lastFallbackWarn.Load(); now-last < 60 || !lastFallbackWarn.CompareAndSwap(last, now) {
+		return
+	}
+	slog.Warn("serveur DNS de secours utilisé : le principal ne répond pas", "principal", primary, "secours", used)
+}
+
 // lookupWithFallback résout un nom avec le premier serveur, puis le suivant seulement si celui-ci ne répond pas
 // (erreur, ou rien au bout de fallbackAfter). « Ce nom n'existe pas » est une réponse : un autre serveur dirait la
 // même chose, et le dernier mot revient au principal.
@@ -118,6 +132,9 @@ func lookupWithFallback(ctx context.Context, servers []string, host string, onSe
 		ips, err := resolverFor(srv, onServer).LookupIPAddr(actx, host)
 		cancel()
 		if err == nil {
+			if i > 0 {
+				warnFallback(servers[0], srv)
+			}
 			return ips, nil
 		}
 		var de *net.DNSError

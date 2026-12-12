@@ -10,6 +10,8 @@ export interface Check {
   error?: string
   dns_ms: number
   connect_ms: number
+  proxy_ms?: number // réponse du proxy au CONNECT (voir PROXY_PHASE)
+  via_proxy?: boolean
   tls_ms: number
   ttfb_ms: number
   download_ms: number
@@ -98,7 +100,47 @@ export interface Monitor {
 export interface Counts { up: number; degraded: number; down: number; nodata: number; paused: number }
 
 // Un groupe de domaines, avec les identifiants des domaines qu'il réunit.
-export interface Group { id: string; name: string; created_at: string; domain_ids: string[] }
+/** Règle ET / OU : « any » (un seul suffit : OU) ou « all » (tous ensemble : ET). */
+export type GroupRule = 'any' | 'all'
+
+/** Quand un groupe est en panne ou lent, et ce qui déclenche son alerte. */
+export interface GroupAlerts {
+  down: boolean
+  slow: boolean
+  down_domain: GroupRule
+  down_group: GroupRule
+  slow_domain: GroupRule
+  slow_group: GroupRule
+}
+
+export interface Group { id: string; name: string; created_at: string; domain_ids: string[]; alerts: GroupAlerts }
+
+/** L'état d'un groupe tel que la liste le montre (GET /api/groups/overview). */
+export interface GroupOverview {
+  id: string
+  ungrouped: boolean // l'entrée « Sans groupe » : ses domaines ne sont dans aucun groupe
+  name: string
+  domain_ids: string[]
+  domains: number
+  monitors: number
+  counts: Counts
+  domains_down: number
+  domains_degraded: number
+  status: Status
+  open_incident: '' | 'down' | 'slow'
+  alerts: GroupAlerts
+}
+
+/** Une panne ou une lenteur d'un groupe entier. */
+export interface GroupIncident {
+  id: string
+  group_id: string
+  group_name: string
+  kind: 'down' | 'slow'
+  started_at: string
+  resolved_at: string | null
+  detail: string
+}
 
 export interface DomainSummary {
   id: string
@@ -136,6 +178,7 @@ export interface Bucket {
   violations: number
   avg_dns_ms: number | null
   avg_connect_ms: number | null
+  avg_proxy_ms?: number | null
   avg_tls_ms: number | null
   avg_ttfb_ms: number | null
   avg_download_ms: number | null
@@ -164,6 +207,7 @@ export interface Stats {
   maintenance_pct: number | null
   avg_dns_ms: number | null
   avg_connect_ms: number | null
+  avg_proxy_ms?: number | null
   avg_tls_ms: number | null
   avg_ttfb_ms: number | null
   avg_download_ms: number | null
@@ -198,6 +242,7 @@ export interface Subscriber {
   confirmed: boolean
   all_domains: boolean
   domains: { id: string; name: string }[]
+  groups: { id: string; name: string }[]
   created_at: string
 }
 
@@ -311,7 +356,43 @@ export interface CheckerBeat { at: string; started: string; network_down_since?:
 export interface SystemInfo { version: string; go_version: string; secrets_key: boolean; mail_configured: boolean; checker: CheckerBeat | null }
 
 /** Canal d'alerte (webhook, Slack, Discord, Teams, Telegram, ntfy). L'adresse et les jetons ne sont jamais renvoyés : `hint` ne dit que le serveur. */
-export type ChannelKind = 'webhook' | 'slack' | 'discord' | 'teams' | 'telegram' | 'ntfy'
+export type ChannelKind = 'webhook' | 'slack' | 'discord' | 'teams' | 'telegram' | 'ntfy' | 'jira' | 'servicenow'
+/** Les journaux (Paramètres > Système > Journaux). */
+export interface LogsConfig {
+  level: 'none' | 'error' | 'warn' | 'info' | 'debug'
+  files: 'single' | 'split'
+  max_size_mb: number
+  max_files: number
+  min_free_unit: 'percent' | 'gb'
+  min_free: number
+}
+export interface LogsSettings {
+  config: LogsConfig
+  defaults: LogsConfig
+  stored: boolean
+  status: {
+    dir: string // vide : aucun dossier de journaux (LOG_DIR), tout reste sur la sortie des conteneurs
+    files: { name: string; size: number; modified: string }[]
+    total_bytes: number
+    free_bytes: number
+    disk_bytes: number
+    low: boolean // l'espace libre est sous le minimum : les fichiers ne reçoivent plus rien
+  }
+}
+
+/** Le proxy de sortie (Paramètres > Surveillance > Proxy) ; le mot de passe n'est jamais renvoyé. */
+export interface ProxySettings {
+  secrets_key: boolean
+  enabled: boolean
+  url?: string
+  user?: string
+  password_set?: boolean
+  no_proxy?: string
+  display: 'detailed' | 'proxy' | 'none'
+  active: boolean // le proxy de l'administration s'applique en ce moment
+  error?: string
+}
+
 export interface Channel {
   id: string
   name: string
@@ -319,6 +400,7 @@ export interface Channel {
   enabled: boolean
   all_domains: boolean
   domains: { id: string; name: string }[]
+  groups: { id: string; name: string }[]
   hint: string
   last_attempt_at: string | null
   last_sent_at: string | null

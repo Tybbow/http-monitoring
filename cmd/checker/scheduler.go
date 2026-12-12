@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,10 +22,11 @@ type Scheduler struct {
 	DNSEnv    string // DNS_SERVER du .env : repli quand rien n'est choisi dans Paramètres
 
 	// Réglages d'alerte communs et temps habituel des URL (relus à chaque synchronisation, voir syncAlerts).
-	alerts    atomic.Pointer[model.AlertGlobals]
-	baselines atomic.Pointer[baselineSet]
-	guard     *netGuard // garde-fou « panne de mon réseau » (voir network.go)
-	certSeen  sync.Map  // URL -> dernière alerte de certificat enregistrée (évite d'écrire à chaque requête)
+	alerts      atomic.Pointer[model.AlertGlobals]
+	baselines   atomic.Pointer[baselineSet]
+	guard       *netGuard    // garde-fou « panne de mon réseau » (voir network.go)
+	proxyWarned atomic.Int64 // dernier avertissement « proxy » écrit (secondes Unix)
+	certSeen    sync.Map     // URL -> dernière alerte de certificat enregistrée (évite d'écrire à chaque requête)
 
 	wg      sync.WaitGroup
 	running map[model.ID]*job
@@ -64,6 +66,14 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// syncProxy applique le proxy réglé dans l'administration. Sur une erreur de lecture, le dernier réglage valide reste en
+// vigueur : un proxy obligatoire n'est pas abandonné parce que la base a eu un hoquet.
+func (s *Scheduler) syncProxy(ctx context.Context) {
+	if err := s.store.SyncProxy(ctx); err != nil {
+		slog.Error("réglages du proxy illisibles : les derniers réglages valides restent appliqués", "err", err)
+	}
+}
+
 // syncDNS applique le serveur DNS choisi dans Paramètres (sinon celui du .env) ; relu à chaque synchronisation, donc
 // un changement prend effet en moins de dix secondes, sans redémarrer.
 func (s *Scheduler) syncDNS(ctx context.Context) {
@@ -85,7 +95,9 @@ func (s *Scheduler) syncDNS(ctx context.Context) {
 
 func (s *Scheduler) sync(ctx context.Context) {
 	s.syncDNS(ctx)
+	s.syncProxy(ctx)
 	s.syncAlerts(ctx)
+	s.evalGroups(ctx)
 	monitors, err := s.store.ListEnabledMonitors(ctx)
 	if err != nil {
 		slog.Error("lecture des monitors", "err", err)
@@ -223,6 +235,19 @@ func (s *Scheduler) loop(ctx context.Context, m model.Monitor) {
 	}
 }
 
+// warnProxy écrit un avertissement quand une mesure échoue à cause du proxy (injoignable, identifiants refusés), au plus une fois
+// toutes les 5 minutes : une panne du proxy touche chaque mesure et noierait les journaux.
+func (s *Scheduler) warnProxy(m model.Monitor, c model.Check) {
+	if c.Success || !strings.Contains(c.Error, "proxy") {
+		return
+	}
+	now := time.Now().Unix()
+	if last := s.proxyWarned.Load(); now-last < 300 || !s.proxyWarned.CompareAndSwap(last, now) {
+		return
+	}
+	slog.Warn("proxy : une mesure a échoué à cause du proxy", "monitor", m.Name, "err", c.Error)
+}
+
 func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 	c, page := probe.RunTrace(ctx, m)
 	if ctx.Err() != nil { // arrêt en cours : résultat non fiable
@@ -237,12 +262,13 @@ func (s *Scheduler) check(ctx context.Context, m model.Monitor) {
 	wctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.store.InsertCheck(wctx, &c); err != nil {
-		slog.Error("écriture du check", "monitor", m.Name, "err", err)
+		dblog().Error("écriture du check", "monitor", m.Name, "err", err)
 		return
 	}
 	s.keepPage(wctx, m, c, page)
+	s.warnProxy(m, c)
 	s.certAlert(wctx, m, c)
-	slog.Info("check", "monitor", m.Name, "ok", c.Success, "status", c.StatusCode,
+	slog.Debug("check", "monitor", m.Name, "ok", c.Success, "status", c.StatusCode,
 		"total_ms", round(c.TotalMs), "dl_ms", round(c.DownloadMs), "err", c.Error)
 	s.trackIncident(wctx, m, c)
 }
@@ -271,25 +297,25 @@ func (s *Scheduler) purge(ctx context.Context) {
 	}
 	// Les partitions des prochains jours : une mesure n'attend pas la création de la sienne.
 	if err := s.store.EnsurePartitions(ctx, 2); err != nil {
-		slog.Error("création des partitions de mesures", "err", err)
+		dblog().Error("création des partitions de mesures", "err", err)
 	}
 	// Les cumuls d'abord : une mesure brute ne se purge qu'une fois cumulée.
 	if err := s.store.RollupChecks(ctx, ret); err != nil {
-		slog.Error("cumul des mesures (rien n'est purgé)", "err", err)
+		dblog().Error("cumul des mesures (rien n'est purgé)", "err", err)
 		return
 	}
 	n, err := s.store.PurgeChecks(ctx, time.Duration(ret.RawDays)*24*time.Hour)
 	if err != nil {
-		slog.Error("purge", "err", err)
+		dblog().Error("purge", "err", err)
 		return
 	}
 	if n > 0 {
-		slog.Info("purge des anciens checks", "supprimés", n)
+		dblog().Info("purge des anciens checks", "supprimés", n)
 	}
 	if n, err := s.store.PurgeRollups(ctx, ret); err != nil {
-		slog.Error("purge des cumuls", "err", err)
+		dblog().Error("purge des cumuls", "err", err)
 	} else if n > 0 {
-		slog.Info("purge des anciens cumuls", "supprimés", n)
+		dblog().Info("purge des anciens cumuls", "supprimés", n)
 	}
 	// Chaque heure aussi : le temps habituel des URL qui alertent sur les lenteurs, et le ménage des alertes de certificat.
 	if err := s.store.RefreshBaselines(ctx); err != nil {
@@ -297,6 +323,9 @@ func (s *Scheduler) purge(ctx context.Context) {
 	}
 	if err := s.store.PurgeCertAlerts(ctx); err != nil {
 		slog.Error("purge des alertes de certificat", "err", err)
+	}
+	if err := s.store.PurgeTickets(ctx); err != nil {
+		slog.Error("purge des tickets", "err", err)
 	}
 	hours, err := s.store.TraceKeepHours(ctx)
 	if err != nil {
@@ -306,8 +335,11 @@ func (s *Scheduler) purge(ctx context.Context) {
 	if n, err := s.store.PurgeTraces(ctx, time.Duration(hours)*time.Hour); err != nil {
 		slog.Error("purge des pages", "err", err)
 	} else if n > 0 {
-		slog.Info("purge des pages gardées", "supprimées", n)
+		dblog().Info("purge des pages gardées", "supprimées", n)
 	}
 }
+
+// dblog : les lignes de la base de données (cumuls, purges, partitions), dans leur propre fichier en mode « un fichier par service ».
+func dblog() *slog.Logger { return slog.With("service", "bdd") } // relu à chaque appel : le logger par défaut est installé au démarrage
 
 func round(f float64) float64 { return float64(int(f*100)) / 100 }

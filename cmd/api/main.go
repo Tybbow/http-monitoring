@@ -16,6 +16,7 @@ import (
 
 	"monitoring/internal/db"
 	"monitoring/internal/httpapi"
+	"monitoring/internal/logging"
 	"monitoring/internal/mail"
 	"monitoring/internal/probe"
 	"monitoring/internal/secrets"
@@ -29,6 +30,11 @@ func main() {
 		dns  = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS du bouton « Tester » : le même que le checker")
 	)
 	flag.Parse()
+
+	// Journaux : sortie d'erreur et, si LOG_DIR est défini, fichiers (niveau, rotation… réglés dans l'administration).
+	logs := logging.New(logging.ServiceAPI, os.Getenv("LOG_DIR"))
+	defer logs.Close()
+	slog.SetDefault(slog.New(logs.Handler()))
 
 	// Même serveur DNS que le checker : sinon « Tester » pourrait réussir (DNS de la machine) pour une URL interne
 	// que le checker mettrait ensuite en panne (DNS public).
@@ -72,6 +78,7 @@ func main() {
 
 	api := httpapi.New(store, apiKey, *cors, mailCfg)
 	api.DNSEnv = *dns
+	api.Logs = logs
 	// Le serveur DNS choisi dans Paramètres l'emporte sur DNS_SERVER.
 	if stored, err := store.DNSSetting(context.Background()); err != nil {
 		slog.Error("lecture du serveur DNS enregistré", "err", err)
@@ -91,6 +98,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go watchLoop(ctx, store, mailCfg)
+	go proxyLoop(ctx, store)
+	go store.LogLoop(ctx, logs)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -111,4 +120,21 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// proxyLoop applique le proxy réglé dans l'administration, au démarrage puis toutes les 10 s (comme le checker), pour que le
+// test d'une URL, la recherche d'icônes et les connecteurs sortent par le même chemin que les mesures.
+func proxyLoop(ctx context.Context, store *db.Store) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		if err := store.SyncProxy(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("réglages du proxy illisibles : les derniers réglages valides restent appliqués", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

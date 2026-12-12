@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"monitoring/internal/db"
+	"monitoring/internal/logging"
 	"monitoring/internal/mail"
 	"monitoring/internal/model"
 	"monitoring/internal/probe"
@@ -31,6 +32,11 @@ func main() {
 		dnsName   = flag.String("dns", envOr("DNS_SERVER", ""), "serveur DNS : systeme (défaut hors Docker), cloudflare, google ou adresse IP")
 	)
 	flag.Parse()
+
+	// Journaux : sortie d'erreur et, si LOG_DIR est défini, fichiers (réglés dans l'administration).
+	logs := logging.New(logging.ServiceWorker, os.Getenv("LOG_DIR"))
+	defer logs.Close()
+	slog.SetDefault(slog.New(logs.Handler()))
 
 	addr, err := probe.DNSServerFor(*dnsName)
 	if err != nil {
@@ -74,6 +80,7 @@ func main() {
 	} else {
 		slog.Info("mails d'alerte désactivés (aucun serveur SMTP réglé)")
 	}
+	go store.LogLoop(ctx, logs)
 	sched := NewScheduler(store, *syncEvery)
 	sched.DNSEnv = *dnsName
 	icons, notices, channels, beats, expiry := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})

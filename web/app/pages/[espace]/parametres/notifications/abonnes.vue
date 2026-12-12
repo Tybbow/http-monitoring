@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Abonnés aux alertes : la liste, l'ajout d'une adresse à tous les domaines, le retrait.
-import type { MailSettings, Subscriber } from '~/utils/types'
+import type { Group, MailSettings, Subscriber } from '~/utils/types'
 
 const S = settingsLabels
 const L = adminLabels.mail
@@ -9,7 +9,10 @@ useHead({ title: `Abonnés · ${S.title} · Administration · ntwrkperf` })
 const { api } = useAdmin()
 const { data: settings } = useAdminData<MailSettings>('settings/mail')
 const { data: subscribers, error, refresh } = useAdminData<Subscriber[]>('subscribers')
+const { data: groups } = useAdminData<Group[]>('groups')
 const { now } = useLiveState()
+const groupId = ref('') // groupe choisi pour abonner une adresse
+const groupName = computed(() => (groups.value ?? []).find(g => g.id === groupId.value)?.name)
 
 const removing = ref<string | null>(null)
 const busy = ref(false)
@@ -26,7 +29,11 @@ async function remove(id: string) {
     busy.value = false
   }
 }
-const domainsOf = (s: Subscriber) => s.all_domains ? L.allDomains : s.domains.map(d => d.name).join(', ') || '—'
+const domainsOf = (s: Subscriber) => {
+  if (s.all_domains) return L.allDomains
+  const parts = [...s.domains.map(d => d.name), ...(s.groups ?? []).map(g => `${L.groupWord} ${g.name}`)]
+  return parts.join(', ') || '—'
+}
 </script>
 
 <template>
@@ -37,6 +44,20 @@ const domainsOf = (s: Subscriber) => s.all_domains ? L.allDomains : s.domains.ma
       <div v-if="settings?.configured" class="sp-card">
         <div class="sp-card-head">Abonner une adresse</div>
         <div class="sp-card-body pad"><SubscribeForm all :label="L.subscribeAll" @done="refresh()" /></div>
+      </div>
+
+      <div v-if="settings?.configured && groups?.length" class="sp-card">
+        <div class="sp-card-head">{{ L.subscribeGroup }}</div>
+        <div class="sp-card-body pad">
+          <label class="pick">
+            <span>{{ L.pickGroup }}</span>
+            <select v-model="groupId" class="input">
+              <option value="">{{ L.pickGroupNone }}</option>
+              <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+            </select>
+          </label>
+          <SubscribeForm v-if="groupId" :key="groupId" :group-id="groupId" :group-name="groupName" :label="L.subscribeGroup" @done="refresh()" />
+        </div>
       </div>
 
       <div class="sp-card">
@@ -71,6 +92,7 @@ const domainsOf = (s: Subscriber) => s.all_domains ? L.allDomains : s.domains.ma
 
 <style scoped>
 .count { font-weight: 400; font-size: var(--step--1); }
+.pick { display: grid; gap: 4px; max-width: 360px; margin-bottom: 14px; font-size: var(--step--1); color: var(--ink-2); }
 .scroll { overflow-x: auto; padding: 0 18px 8px; }
 .subs td { vertical-align: middle; }
 .email { font-weight: 600; overflow-wrap: anywhere; }

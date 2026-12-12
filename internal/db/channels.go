@@ -22,6 +22,7 @@ type ChannelInput struct {
 	Enabled    bool           `json:"enabled"`
 	AllDomains bool           `json:"all_domains"`
 	DomainIDs  []model.ID     `json:"domain_ids"`
+	GroupIDs   []model.ID     `json:"group_ids"`
 	Config     channel.Config `json:"config"`
 }
 
@@ -33,12 +34,12 @@ func (in *ChannelInput) clean() error {
 	case len(in.Name) > 80:
 		return invalid("nom trop long (80 caractères au plus)")
 	case !validKind(in.Kind):
-		return invalid("type inconnu (webhook, slack, discord, teams, telegram ou ntfy)")
-	case !in.AllDomains && len(in.DomainIDs) == 0:
-		return invalid("choisissez au moins un domaine, ou tous les domaines")
+		return invalid("type inconnu (webhook, slack, discord, teams, telegram, ntfy, jira ou servicenow)")
+	case !in.AllDomains && len(in.DomainIDs) == 0 && len(in.GroupIDs) == 0:
+		return invalid("choisissez au moins un domaine ou un groupe, ou tous les domaines")
 	}
 	if in.AllDomains {
-		in.DomainIDs = nil
+		in.DomainIDs, in.GroupIDs = nil, nil
 	}
 	return nil
 }
@@ -92,6 +93,7 @@ func scanChannel(sc interface{ Scan(...any) error }) (model.Channel, error) {
 		c.LastSentAt = &sent.Time
 	}
 	c.Domains = []model.DomainRef{}
+	c.Groups = []model.GroupRef{}
 	return c, err
 }
 
@@ -146,7 +148,26 @@ func (s *Store) channels(ctx context.Context, where string, args ...any) ([]mode
 			out[i].Domains = append(out[i].Domains, d)
 		}
 	}
-	return out, ds.Err()
+	if err := ds.Err(); err != nil {
+		return nil, err
+	}
+	gs, err := s.DB.QueryContext(ctx, `SELECT cg.channel_id, g.id, g.name FROM channel_groups cg
+		JOIN domain_groups g ON g.id = cg.group_id ORDER BY lower(g.name)`)
+	if err != nil {
+		return nil, err
+	}
+	defer gs.Close()
+	for gs.Next() {
+		var cid model.ID
+		var g model.GroupRef
+		if err := gs.Scan(&cid, &g.ID, &g.Name); err != nil {
+			return nil, err
+		}
+		if i, ok := pos[cid]; ok {
+			out[i].Groups = append(out[i].Groups, g)
+		}
+	}
+	return out, gs.Err()
 }
 
 func channelNameTaken(err error) error {
@@ -161,6 +182,25 @@ func unknownDomain(err error) error {
 		return invalid("domaine inconnu")
 	}
 	return err
+}
+
+func unknownGroup(err error) error {
+	if err != nil && strings.Contains(err.Error(), "channel_groups_group_id_fkey") {
+		return invalid("groupe inconnu")
+	}
+	return err
+}
+
+func setGroups(ctx context.Context, tx *sql.Tx, id model.ID, ids []model.ID) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_groups WHERE channel_id = $1`, id); err != nil {
+		return err
+	}
+	for _, g := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_groups (channel_id, group_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, g); err != nil {
+			return unknownGroup(err)
+		}
+	}
+	return nil
 }
 
 func setDomains(ctx context.Context, tx *sql.Tx, id model.ID, ids []model.ID) error {
@@ -199,6 +239,9 @@ func (s *Store) CreateChannel(ctx context.Context, in ChannelInput) (model.Chann
 		return model.Channel{}, channelNameTaken(err)
 	}
 	if err := setDomains(ctx, tx, id, in.DomainIDs); err != nil {
+		return model.Channel{}, err
+	}
+	if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
 		return model.Channel{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -261,6 +304,9 @@ func (s *Store) UpdateChannel(ctx context.Context, id model.ID, in ChannelInput)
 		return model.Channel{}, sql.ErrNoRows
 	}
 	if err := setDomains(ctx, tx, id, in.DomainIDs); err != nil {
+		return model.Channel{}, err
+	}
+	if err := setGroups(ctx, tx, id, in.GroupIDs); err != nil {
 		return model.Channel{}, err
 	}
 	if err := tx.Commit(); err != nil {

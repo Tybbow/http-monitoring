@@ -12,7 +12,7 @@ const rows = computed(() => {
   const c = props.check
   const total = c.total_ms || 1
   let start = 0
-  return PHASES.map(p => {
+  return phasesWith((c.proxy_ms ?? 0) > 0).map(p => {
     const ms = p.check(c)
     const limit = p.limit(props.monitor)
     const row = {

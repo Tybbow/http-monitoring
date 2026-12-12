@@ -1,6 +1,6 @@
 // Couleurs des graphiques lues dans les variables CSS, mises à jour si le thème (clair/sombre) change.
 const NAMES = ['--font', '--ink', '--ink-2', '--ink-3', '--line', '--line-soft', '--surface', '--paper',
-  '--phase-dns', '--phase-connect', '--phase-tls', '--phase-ttfb', '--phase-download',
+  '--phase-dns', '--phase-connect', '--phase-proxy', '--phase-tls', '--phase-ttfb', '--phase-download',
   '--up', '--degraded', '--down'] as const
 
 export function useChartColors() {

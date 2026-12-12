@@ -13,14 +13,15 @@ import (
 	"monitoring/internal/model"
 )
 
+// proxy_ms et via_proxy sont à la fin : un script qui lit les colonnes par leur place n'est pas dérangé.
 var exportHeader = []string{"heure_utc", "succes", "code", "erreur", "dns_ms", "connexion_ms", "tls_ms",
-	"ttfb_ms", "download_ms", "total_ms", "taille_octets", "ip", "serveur_dns"}
+	"ttfb_ms", "download_ms", "total_ms", "taille_octets", "ip", "serveur_dns", "proxy_ms", "via_proxy"}
 
 func exportRow(c model.Check) []string {
 	f := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 	return []string{c.CheckedAt.UTC().Format(time.RFC3339Nano), strconv.FormatBool(c.Success), strconv.Itoa(c.StatusCode),
 		csvText(c.Error), f(c.DNSMs), f(c.ConnectMs), f(c.TLSMs), f(c.TTFBMs), f(c.DownloadMs), f(c.TotalMs),
-		strconv.FormatInt(c.SizeBytes, 10), csvText(c.IP), csvText(c.DNSServer)}
+		strconv.FormatInt(c.SizeBytes, 10), csvText(c.IP), csvText(c.DNSServer), f(c.ProxyMs), strconv.FormatBool(c.ViaProxy)}
 }
 
 // csvText neutralise un texte qu'un tableur prendrait pour une formule (=, +, -, @, tabulation, retour chariot au début) :
@@ -35,7 +36,7 @@ func csvText(s string) string {
 // Résumés par heure ou par jour (precision=hour ou day) : la même tranche que les graphiques, pour les périodes plus
 // anciennes que les mesures brutes.
 var exportSummaryHeader = []string{"heure_utc", "requetes", "reussies", "depassements", "dns_ms", "connexion_ms", "tls_ms", "ttfb_ms",
-	"download_ms", "total_ms", "p95_ms", "moyenne_tronquee_ms", "min_ms", "max_ms", "taille_octets"}
+	"download_ms", "total_ms", "p95_ms", "moyenne_tronquee_ms", "min_ms", "max_ms", "taille_octets", "proxy_ms"}
 
 func exportSummaryRow(b model.Bucket) []string {
 	f := func(v *float64) string {
@@ -47,7 +48,7 @@ func exportSummaryRow(b model.Bucket) []string {
 	n := strconv.Itoa
 	return []string{b.T.UTC().Format(time.RFC3339), n(b.Checks), n(b.Successes), n(b.Violations), f(b.AvgDNSMs), f(b.AvgConnect),
 		f(b.AvgTLSMs), f(b.AvgTTFBMs), f(b.AvgDownload), f(b.AvgTotalMs), f(b.P95TotalMs), f(b.TrimMeanMs), f(b.MinTotalMs),
-		f(b.MaxTotalMs), f(b.AvgSize)}
+		f(b.MaxTotalMs), f(b.AvgSize), f(b.AvgProxyMs)}
 }
 
 // exportName : nom du fichier téléchargé. L'identifiant est celui que montre l'API, jamais le numéro interne.
@@ -137,9 +138,11 @@ func (s *Server) exportChecks(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if precision == "" {
-		err = s.store.EachCheck(r.Context(), id, from, to, func(c model.Check) error { return write(exportRow(c), c) })
+		mode := s.proxyDisplay(r.Context())
+		err = s.store.EachCheck(r.Context(), id, from, to, func(c model.Check) error { shapeCheck(&c, mode); return write(exportRow(c), c) })
 	} else {
-		err = s.store.EachRollup(r.Context(), id, precision == "day", from, to, func(b model.Bucket) error { return write(exportSummaryRow(b), b) })
+		mode := s.proxyDisplay(r.Context())
+		err = s.store.EachRollup(r.Context(), id, precision == "day", from, to, func(b model.Bucket) error { shapeBucket(&b, mode); return write(exportSummaryRow(b), b) })
 	}
 	if err != nil {
 		// Les en-têtes sont déjà partis : on ne peut plus changer le code de réponse.
